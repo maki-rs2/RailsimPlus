@@ -23,14 +23,32 @@
 #include "BrowserKindCatalog.h"
 #include "../plugin_session/RailTieHeights.h"
 #include "PluginCatalog.h"
+#include "TemplateProfileCatalog.h"
 #include "ThumbnailView.h"
 
 namespace rs::app::plugin_browser {
 
+enum class ImageKind { Icon, Thumbnail, LayingSet, TrainTemplate, RailTemplate, SceneryTemplate };
 
-// LayingSet: 敷設プラグインセットの合成プレビュー(複数フォルダを1枚に撮る)。
-// TrainTemplate・RailTemplate: テンプレートのカードの画像(編成・敷設のテンプレートのファイル1本を1枚に撮る)。
-enum class ImageKind { Icon, Thumbnail, LayingSet, TrainTemplate, RailTemplate };
+struct TemplateImageTraits {
+    TemplateImageKind kind;
+    ImageKind imageKind;
+    ThumbnailView view;
+};
+inline constexpr TemplateImageTraits kTemplateImageTraits[] = {
+    {TemplateImageKind::Train, ImageKind::TrainTemplate, ThumbnailView::TrainTemplate},
+    {TemplateImageKind::Rail, ImageKind::RailTemplate, ThumbnailView::RailTemplate},
+    {TemplateImageKind::Scenery, ImageKind::SceneryTemplate, ThumbnailView::SceneryTemplate},
+};
+static_assert(std::size(kTemplateImageTraits) == magic_enum::enum_count<TemplateImageKind>());
+static_assert(rs::app::workspace::IsCatalogInEnumOrder(kTemplateImageTraits, &TemplateImageTraits::kind));
+
+inline bool IsTemplateImageKind(ImageKind kind) {
+    for (const TemplateImageTraits& traits : kTemplateImageTraits) {
+        if (traits.imageKind == kind) return true;
+    }
+    return false;
+}
 
 struct PluginImageRequest {
     EntryId id = 0;
@@ -45,9 +63,10 @@ struct PluginImageRequest {
     std::vector<std::string> layingFolders;
     rs::app::RailTieHeights layingHeights;
     std::uint64_t layingSerial = 0; // 要求の通し番号(結果にそのまま返す)
-    // TrainTemplate・RailTemplate のときの材料。テンプレートのファイルとプラグインルート、結果に返す識別子。
+    // テンプレートの材料。ファイルとプラグインルート、結果に返す識別子。
     std::string templatePathUtf8;
     std::string templateRootUtf8;
+    std::vector<std::string> templatePluginRoots;
     std::uint64_t templateKey = 0;
 };
 
@@ -57,7 +76,7 @@ struct PluginImageResult {
     ImageKind kind = ImageKind::Icon;
     ThumbnailView view = ThumbnailView::Standard;
     std::uint64_t layingSerial = 0; // LayingSet のとき、要求の通し番号
-    std::uint64_t templateKey = 0;  // TrainTemplate・RailTemplate のとき、要求の識別子
+    std::uint64_t templateKey = 0;  // テンプレートの要求の識別子
     bool ok = false;
     rs::render::ImageData image;
 };
@@ -67,9 +86,6 @@ struct PluginImageResult {
 inline bool IsLayingSetRequest(const PluginImageRequest& request) { return request.kind == ImageKind::LayingSet; }
 inline bool IsBrowserImageRequest(const PluginImageRequest& request) {
     return request.kind == ImageKind::Icon || request.kind == ImageKind::Thumbnail;
-}
-inline bool IsTemplateImageKind(ImageKind kind) {
-    return kind == ImageKind::TrainTemplate || kind == ImageKind::RailTemplate;
 }
 
 // 優先度(小さいほど先)。アイコンはサムネイルより先に出す。

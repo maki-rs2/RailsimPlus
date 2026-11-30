@@ -8,8 +8,13 @@
 #include "MeshBrdfShader.h"
 #include "MeshFogShader.h"
 #include "MeshIblShader.h"
+#include "../effects/LocalLightGridShader.h"
+#include "MeshLocalLightOcclusionShader.h"
+#include "MeshLocalLightShader.h"
+#include "../postprocess/DepthReconstructShader.h"
 #include "MeshShadeSurfaceShader.h"
 #include "ShaderColor.h"
+#include "../shadow/CloudShadowShader.h"
 #include "../shadow/ShadowShader.h"
 #include "../sky/ExposureShader.h"
 #include "../effects/VolumetricFogCommonShader.h"
@@ -60,7 +65,7 @@ cbuffer Constants : register(b0) {
     uint4 gPluginIblIndex;      // x=焼き済み拡散 y=焼き済み鏡面 z=焼き済みBRDF LUT のSRV絶対番号
     float4 gPluginMeshLightScale;  // xyz=焼き済み拡散・鏡面キューブに掛けるRGB(リニア。max(Directional, Ambient))
     float4 gMoonLight;              // xyz=観測者から見た月の方向 w=太陽に対する月の放射照度の比(0=月なし)
-    uint4 gAdaptation;              // x=暗順応の結果(1x1)のSRV絶対番号 y=標準の空の暗順応が有効か(0/1) z=画面のAO(R8)のSRV絶対番号(0=AOなし) w=描画先の大きさ(幅 | 高さ<<16)
+    uint4 gAdaptation;              // x=暗順応の結果のSRV絶対番号 y=0:無効、1:暗順応、2:撮影中 z=画面のAO(R8)のSRV絶対番号(0=AOなし) w=描画先の大きさ(幅 | 高さ<<16)
     uint4 gHeightFogParams;         // xy=C++側の影定数のアドレス(CPUだけが読む。読まない) z=高さフォグが有効か(0/1) w=霧の反射率(asfloat)
     // 大気遠近(AP)と高さフォグ。ApplyAerialPerspective・ApplyHeightFog(MeshFogShader.h)が使う。
     uint4 gApIndex;                 // x=LUTのSRV絶対番号 y=スライス数 z=タイルの大きさ(px) w=有効か(0/1)。カメラの基底は ViewConstants(gAp*)
@@ -69,6 +74,10 @@ cbuffer Constants : register(b0) {
     float4 gApScaleAndFog;
     uint4 gVolumetricFogIndex;      // x=ボリュメトリックフォグの積分の結果のSRV絶対番号(0=使わない)
     float4 gVolumetricFogParams;    // x=格子の奥行きの範囲[m] y=位相関数の偏り z=太陽の光の倍率
+    uint4 gLocalLights;             // x=生バッファのSRV絶対番号 y=光源数 z=マスの見出しのバイト位置 w=番号の一覧のバイト位置
+    float4 gLocalLightGrid;         // xy=格子の原点(XZ) z=マスの大きさ[m] w=一辺のマス数
+    uint4 gLocalLightOcclusion;     // x=深度プリパスの深度のSRV絶対番号(0=遮蔽なし) y=深度の大きさ(幅 | 高さ<<16) z=歩数 | 光源数の上限<<8 w=歩の始まりをずらす種(0=ずらさない)
+    float4 gLocalLightOcclusionParams;  // x=たどる距離の上限[m] y=厚み[m] zw=深度の線形化の係数(A, B)
 };
 SamplerState gSmp : register(s0);
 SamplerState gSmpPoint : register(s3);
@@ -141,7 +150,7 @@ float2 PSVelocity(VelPSIn i) : SV_Target {
     return i.prevClipOld.xy / i.prevClipOld.w - i.prevClipNew.xy / i.prevClipNew.w;
 }
 
-)" + kSrgbTransferShader + BuildMeshIblShader() + BuildMeshBrdfShader() + std::string(kShadowConstantsShader) + kShadowReceiveShader + kExposureShader + kMeshShadeSurfaceShader +
+)" + kSrgbTransferShader + BuildMeshIblShader() + BuildMeshBrdfShader() + std::string(kShadowConstantsShader) + kShadowReceiveShader + kCloudShadowShader + kExposureShader + kLocalLightGridShader + kMeshLocalLightShader + kDepthReconstructShader + kMeshLocalLightOcclusionShader + kMeshShadeSurfaceShader + kMeshLocalLightShadeShader + kMeshShadeSurfaceMainShader +
                                      std::string(kVolumetricFogCommonShader) + kMeshFogShader + R"(
 // マテリアル1件分の定数。半透明パスとインスタンスごとの上書きで共用する。
 // C++ の MatData(MeshPipelineTypes.h)と float4 単位でレイアウトを一致させる(static_assert で確かめる)。
@@ -268,7 +277,7 @@ float4 PSMain(PSIn i) : SV_TARGET {
     if (alpha >= max(kCutoutOccluderAlphaThreshold, gMaterial.x)) screenAo = SampleScreenAo(i.pos);
     SurfaceShading shading = ShadeSurface(i.wpos, i.nrm, tuv, albedo, ambientAlbedo, texRgb * emissive.rgb,
                                           sampledN, flags.x > 0.5, sampledOrm, flags.y > 0.5,
-                                          specular.rgb, specular.w, flags.z > 0.5, flags.w > 0.5, screenAo);
+                                          specular.rgb, specular.w, flags.z > 0.5, flags.w > 0.5, screenAo, alpha);
     ApplyAerialPerspective(shading, i.wpos);
     ApplyHeightFog(shading, i.wpos);
 #ifdef RS_DEBUG_ORM_TINT
@@ -381,7 +390,7 @@ float4 PSMainTrans(PSIn i, uint primId : SV_PrimitiveID) : SV_TARGET {
 
     SurfaceShading shading = ShadeSurface(i.wpos, i.nrm, tuv, albedo, ambientAlbedo, texRgb * m.emissive.rgb,
                                           sampledN, useNormal, sampledOrm, useOrm,
-                                          m.specular.rgb, m.specular.w, m.flags.z > 0.5, gUseTexture.w > 0.5);
+                                          m.specular.rgb, m.specular.w, m.flags.z > 0.5, gUseTexture.w > 0.5, 1.0, alpha);
     ApplyAerialPerspective(shading, i.wpos);
     ApplyHeightFog(shading, i.wpos);
 #ifdef RS_DEBUG_ORM_TINT
@@ -460,7 +469,7 @@ PSOutWBOIT PSMainTransWBOIT(PSIn i, uint primId : SV_PrimitiveID) {
 
     SurfaceShading shading = ShadeSurface(i.wpos, i.nrm, tuv, albedo, ambientAlbedo, texRgb * emissive.rgb,
                                           sampledN, useNormal, sampledOrm, useOrm,
-                                          specular.rgb, specular.w, flags.z > 0.5, gUseTexture.w > 0.5);
+                                          specular.rgb, specular.w, flags.z > 0.5, gUseTexture.w > 0.5, 1.0, alpha);
     ApplyAerialPerspective(shading, i.wpos);
     ApplyHeightFog(shading, i.wpos);
     // プリマルチプライ: 拡散側にだけ材質・テクスチャのアルファを掛け、鏡面(映り込み)は薄めずに足す。
@@ -470,13 +479,11 @@ PSOutWBOIT PSMainTransWBOIT(PSIn i, uint primId : SV_PrimitiveID) {
                            shading.specularSide * (SpecularAlphaCoverage(surfaceAlpha) * gMaterial.w);
 
     // 深度依存の重み(McGuire eq.9)。手前ほど重く、遠方の半透明が飽和して
-    // 奥の色を潰さないようにする。厳密なビュー空間深度への置換(clip.w経由)を
-    // 一度試したが、近距離のリーフ同士の重みの効き方が変わり、重なり合う
-    // 半透明の混合色が全体的に薄く見えるリグレッションを
-    // 招いたため、視点依存(画面端で同じ奥行きでも値が変わる)という理論上の
-    // 欠点を承知の上でカメラからの直線距離に戻す。分母のスケール(200)は
-    // シーンの奥行きレンジに依存する調整パラメータ(必要なら見た目を見て調整)。
-    float z = length(gCameraPos.xyz - i.wpos);
+    // 奥の色を潰さないようにする。z はカメラ光軸方向の奥行き(ビュー空間Z)。
+    // カメラからの直線距離だと、同じ奥行きでも画面端ほど値が大きくなり、カメラの
+    // 回転や画角で混合結果が変わる。透視投影の clip.w はビュー空間Zに一致する。
+    // 分母のスケール(200)はシーンの奥行きレンジに依存する調整パラメータ。
+    float z = ProjectToClip(float4(i.wpos, 1.0)).w;
     float w = alpha * clamp(0.03 / (1e-5 + pow(z / 200.0, 4.0)), 1e-2, 3e3);
     // 蓄積バッファはRGBA16F(最大65504)。近距離(重み3e3)で太陽の鏡面ハイライトのような大きな値が来ると
     // premultiplied * w が上限を超えて inf になり、合成で NaN(黒い点)になる。1画素の蓄積値が
@@ -541,7 +548,7 @@ float4 PSMainSolidFade(PSIn i) : SV_TARGET {
 
     SurfaceShading shading = ShadeSurface(i.wpos, i.nrm, tuv, albedo, ambientAlbedo, texRgb * emissive.rgb,
                                           sampledN, flags.x > 0.5, sampledOrm, flags.y > 0.5,
-                                          specular.rgb, specular.w, flags.z > 0.5, flags.w > 0.5);
+                                          specular.rgb, specular.w, flags.z > 0.5, flags.w > 0.5, 1.0, alpha);
     ApplyAerialPerspective(shading, i.wpos);
     ApplyHeightFog(shading, i.wpos);
     // 被覆率はフェード乗数gMaterial.wだけを源にする。不透明submeshのdiffuse.a/

@@ -6,6 +6,7 @@
 #include <cstdlib>
 
 #include "DiaPanelActionResolve.h"
+#include "RoutineListEdit.h"
 #include "DiaPanelBranchAction.h"
 #include "../workspace/DiaPanelFormat.h"
 
@@ -14,10 +15,7 @@ namespace {
 
 using rs::world::PlatformRoutineElement;
 
-template <typename T>
-const T* At(const std::vector<T>& values, int index) {
-    return index >= 0 && static_cast<std::size_t>(index) < values.size() ? &values[static_cast<std::size_t>(index)] : nullptr;
-}
+using routine_list_edit::At;
 
 const PlatformRoutineElement* Element(const std::vector<PlatformRoutineElement>& routine, int index) {
     return At(routine, index);
@@ -45,7 +43,7 @@ void AddLayer(const Refs& refs, const Request& request) {
     if (choice->key_ == workspace::kDiaFormationLayerKey) {
         action.AddFormationRoutine(choice->id_);
     } else {
-        action.AddTagRoutine(-(choice->key_ + 2));
+        action.AddTagRoutine(rs::world::TagIdOfLayerKey(choice->key_));
     }
 }
 

@@ -3,6 +3,8 @@
 //
 #pragma once
 
+#include "../../core/LayoutWarning.h"
+
 #include <string>
 #include <vector>
 
@@ -29,7 +31,7 @@ struct ImportedWorldAnchoredPole {
 
 rs::world::ManualPlacementOverlay NormalizeImportedPlacements(
     rs::world::TrackGraph& graph, const std::vector<ImportedWireLine>& lines,
-    std::vector<std::string>& warnings,
+    std::vector<rs::core::LayoutWarning>& warnings,
     const std::vector<ImportedWorldAnchoredPole>& worldAnchoredPoles = {});
 
 } // namespace rs::app

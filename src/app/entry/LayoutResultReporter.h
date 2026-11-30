@@ -9,7 +9,6 @@ struct AppRuntimeState;
 class LayoutDocumentController;
 
 // LayoutPersistenceActionが終えた読込・新規の結果をすべて取り出し、1件ずつ次へ通知する。
-//  - 読込ログと、セーブデータパネルのエラー表示(ImGui)
 //  - ワークスペース(RmlUi)の失敗ダイアログ(controller経由)と警告のトースト
 //  - 起動時に指定したレイアウトの失敗(終了コード)
 // controllerはフレームループの中でだけ渡せる。nullptr(ループの前の同期読込)のときは、その通知を省く。

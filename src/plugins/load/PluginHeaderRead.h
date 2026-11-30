@@ -19,11 +19,13 @@ struct PluginHeaderReadResult {
     bool ok = false;           // 定義ファイルを読めて、PluginHeaderがあった
     bool noDefinition = false; // *2.txt / *2k.txt が無い(共有リソースのフォルダなど)
     rs::legacy_pi::PluginHeader header;
+    std::string definitionPathUtf8; // 読込対象の定義ファイルのパス。候補が無ければ空
     std::string iconPathUtf8;  // IconTextureを定義ファイルのフォルダ基準で絶対パスにしたもの。ファイルが無ければ空
     bool hasSignal = false;    // 種別がStationで、station.jsonにsignalキーがある
 };
 
 PluginHeaderReadResult ReadPluginHeader(const std::wstring& folder);
+PluginHeaderReadResult ReadPluginHeader(const std::wstring& folder, const std::wstring& definitionFileName);
 
 // 定義ファイルの本文(UTF-8)のうち、最上位のPluginHeaderブロックの閉じ括弧の直後までの
 // 長さを返す。文字列(\"のエスケープを含む)とコメント(//、/* */)の中の括弧や語は数えない。

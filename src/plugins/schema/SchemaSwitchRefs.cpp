@@ -3,6 +3,9 @@
 //
 // 走査で集めた TriggerInfo を読むだけで、パーツ走査そのものには依存しない。
 //
+#include "PluginTriggers.h"
+
+#include <algorithm>
 #include "SchemaInternal.h"
 
 namespace rs::legacy_pi {
@@ -22,6 +25,20 @@ bool TriggerReferencesAnySwitch(const TriggerInfo& trig, const std::vector<std::
     return false;
 }
 
+bool CollectTriggerSwitchRefs(const TriggerInfo& trig, std::vector<std::string>& out) {
+    bool ok = true;
+    for (const TriggerStep& step : trig.chain) {
+        if (step.trigger == TriggerKind::Condition) {
+            ok = CollectSwitchRefs(step.condition, out) && ok;
+        } else if (step.switchIsExpression) {
+            ok = CollectSwitchRefs(step.switchName, out) && ok;
+        } else if (std::find(out.begin(), out.end(), step.switchName) == out.end()) {
+            out.push_back(step.switchName);
+        }
+    }
+    return ok;
+}
+
 void AddReferencedSwitches(const TriggerInfo& trig, const std::vector<std::string>& candidates,
                            std::set<std::string>& referenced) {
     for (const std::string& name : candidates) {
@@ -30,61 +47,12 @@ void AddReferencedSwitches(const TriggerInfo& trig, const std::vector<std::strin
     }
 }
 
-namespace {
-
-bool PartReferencesAnySwitch(const ModelPart& part, const std::vector<std::string>& names) {
-    for (const ChangeModelRef& r : part.changeModels) {
-        if (TriggerReferencesAnySwitch(r.trig, names)) return true;
-    }
-    for (const ChangeMaterialCustomizer& r : part.changeMaterials) {
-        if (TriggerReferencesAnySwitch(r.trig, names)) return true;
-    }
-    for (const TextureStep& step : part.textureSteps) {
-        if (TriggerReferencesAnySwitch(step.Trig(), names)) return true;
-    }
-    for (const ChangeAlphaCustomizer& r : part.changeAlphas) {
-        if (TriggerReferencesAnySwitch(r.trig, names)) return true;
-    }
-    for (const MaterialFlagCustomizer& r : part.envMaps) {
-        if (TriggerReferencesAnySwitch(r.trig, names)) return true;
-    }
-    for (const MaterialFlagCustomizer& r : part.bumpMaps) {
-        if (TriggerReferencesAnySwitch(r.trig, names)) return true;
-    }
-    for (const MaterialFlagCustomizer& r : part.alphaZeroTests) {
-        if (TriggerReferencesAnySwitch(r.trig, names)) return true;
-    }
-    for (const MaterialFlagCustomizer& r : part.transparents) {
-        if (TriggerReferencesAnySwitch(r.trig, names)) return true;
-    }
-    for (const MaterialFlagCustomizer& r : part.noCastShadows) {
-        if (TriggerReferencesAnySwitch(r.trig, names)) return true;
-    }
-    for (const MaterialFlagCustomizer& r : part.noReceiveShadows) {
-        if (TriggerReferencesAnySwitch(r.trig, names)) return true;
-    }
-    for (const StaticCustomizer& r : part.customizers) {
-        if (TriggerReferencesAnySwitch(r.trig, names)) return true;
-    }
-    return false;
-}
-
-} // namespace
-
 bool DefinitionReferencesAnySwitch(const PluginDefinition& def, const std::vector<std::string>& names) {
-    for (const ModelPart& part : def.parts) {
-        if (PartReferencesAnySwitch(part, names)) return true;
-    }
-    for (const SoundEffectRef& sound : def.soundEffects) {
-        if (TriggerReferencesAnySwitch(sound.trig, names)) return true;
-    }
-    for (const HeadlightDef& headlight : def.headlights) {
-        if (TriggerReferencesAnySwitch(headlight.trig, names)) return true;
-    }
-    for (const ParticleDef& particle : def.particles) {
-        if (TriggerReferencesAnySwitch(particle.trig, names)) return true;
-    }
-    return false;
+    bool found = false;
+    ForEachTrigger(def, [&](const TriggerInfo& trig) {
+        if (!found) found = TriggerReferencesAnySwitch(trig, names);
+    });
+    return found;
 }
 
 } // namespace rs::legacy_pi

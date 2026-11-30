@@ -2,7 +2,7 @@
 // RmlUiLayingEditorView.h - 敷設エディタ(レールモードの移動できるウィンドウ)の敷設タブを
 // データモデル"workspace"へ結ぶ。
 //
-// 値の読み書きはImGui版と同じTrackLayingActionを通す。表示用の文・選択肢・色はImGui版と共用の
+// 値の読み書きはTrackLayingActionを通す。表示用の文・選択肢・色は
 // TrackLayingText.h/TrackLayingPreviewColor.h、入力欄ごとの違いはRmlUiLayingFields.hの表にある。
 // RmlUiWorkspaceViewがメンバとして持ち、CreateDataModelの中でRegisterModelを呼んで
 // 同じデータモデルへ変数とイベントを足す(別のdata-modelは作らない)。

@@ -132,7 +132,7 @@ void RestorePluginReferences(PluginReferenceContext& context, const PluginReplac
         if (cursor >= log.items.size() || log.items[cursor].ordinal != current) return false;
         const PluginReplaceLog::Item& item = log.items[cursor++];
         if (PluginFolderKey(slot.folder) != log.appliedKey) {
-            spdlog::warn("[plugin_replace] reference {} no longer holds the replaced plugin; left as is", current);
+            spdlog::warn("[plugin_replace] 参照{}は置換対象のプラグインを持たなくなったため、そのままにしました", current);
             return false;
         }
         slot.folder = item.folderUtf8;

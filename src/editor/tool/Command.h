@@ -56,6 +56,35 @@ void RestoreOptionalField(const std::optional<T>& savedOld, T& target) {
     if (savedOld.has_value()) target = *savedOld;
 }
 
+// delta の std::optional メンバーと、それを書き込む先のメンバーの組。
+template <class Delta, class Target, class Value>
+struct FieldLink {
+    std::optional<Value> Delta::*delta;
+    Value Target::*target;
+};
+
+template <class Delta, class Target, class Value>
+constexpr FieldLink<Delta, Target, Value> MakeFieldLink(std::optional<Value> Delta::*delta,
+                                                        Value Target::*target) {
+    return {delta, target};
+}
+
+// visitFields(visit) は、対象の FieldLink を1つずつ visit へ渡す関数。
+// 全項目に ApplyOptionalField をかけ、1つでも値が変わったら true を返す。
+template <class Delta, class Target, class VisitFields>
+bool ApplyFieldLinks(const Delta& delta, Target& target, Delta& savedOld, VisitFields visitFields) {
+    bool changed = false;
+    visitFields([&](const auto& link) {
+        changed |= ApplyOptionalField(delta.*link.delta, target.*link.target, savedOld.*link.delta);
+    });
+    return changed;
+}
+
+template <class Delta, class Target, class VisitFields>
+void RestoreFieldLinks(const Delta& savedOld, Target& target, VisitFields visitFields) {
+    visitFields([&](const auto& link) { RestoreOptionalField(savedOld.*link.delta, target.*link.target); });
+}
+
 // 編集コマンドの基底インタフェース。
 struct ICommand {
     virtual ~ICommand() = default;

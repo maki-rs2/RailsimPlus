@@ -19,15 +19,14 @@
 
 namespace rs::app {
 
+struct ViewportPointer;
+
 // マウス座標がビューポート(ゲームウィンドウのクライアント領域)内かどうか。
-// Win32のImGuiバックエンドはウィンドウがフォーカスを持つ限り、カーソルが
-// クライアント領域外(デスクトップの他ウィンドウ上等)にあってもGetCursorPos
-// ベースでio.MousePosを更新し続けるため、これをチェックせずにPick*へ座標を
-// そのまま渡すと、ウィンドウ外にマウスがあってもホバー判定が反応してしまう。各ホバー/ピック系ハンドラの入口で共通に使う。
+// ウィンドウ外のポインタ座標をホバーやピックへ渡さないため、各ハンドラの入口で確認する。
 bool IsMouseInViewport(rs::app::input::PointerPos mouse, UINT width, UINT height);
 
 bool PickSceneEntity(SceneRenderer& sceneRenderer, const rs::world::SceneRegistry& registry,
-                     const rs::world::TrackGraph& graph, std::vector<std::string>& log,
+                     const rs::world::TrackGraph& graph,
                      const rs::core::Ray& ray, float screenX, float screenY,
                      const rs::core::Mat4& viewProj, UINT width, UINT height, float pxRadius,
                      rs::world::Guid& outEntityId);
@@ -38,35 +37,34 @@ bool PickSceneEntity(SceneRenderer& sceneRenderer, const rs::world::SceneRegistr
 // PlacementDragInput.cppからRail/Scenery両モード共通で使うため公開する。
 bool PickTrackPluginPlacement(const std::vector<TrackPluginPlacementItem>& items,
                              const rs::world::TrackGraph& graph, const PluginSelector& selector,
-                             SceneRenderer& sceneRenderer,
-                             std::vector<std::string>& log, const rs::core::Ray& ray,
+                             SceneRenderer& sceneRenderer, const rs::core::Ray& ray,
                              float screenX, float screenY, const rs::core::Mat4& viewProj,
                              UINT width, UINT height, float pxRadius, size_t& outIndex);
 
-// folderUtf8の種別(Pier/Pole)から、手動追加/移動時に実体化済み個体へ与えるべき
-// keepUpright/verticalOffsetMを決める。CollectTrackPluginPlacements(自動配置)が
-// 同じfolderへ与える値と揃える(Pier/Poleは直立、Poleは架線支持点の高さ=edge上で
+// folderUtf8の種類(Pole)から、手動追加/移動時に実体化済み個体へ与えるべき
+// verticalOffsetMを決める。CollectTrackPluginPlacements(自動配置)が
+// 同じfolderへ与える値と揃える(Poleは架線支持点の高さ=edge上で
 // 組になっているLineのTrolleyAlt+Height)。これを省くと手動追加/移動したPoleが
 // Lineの高さから外れて描画される。PlacementDragInput.cppが
 // クロスエッジ移動の候補edgeごとの再解決にも使うため公開する。
 struct PlacementAttrs {
-    bool keepUpright = false;
     float verticalOffsetM = 0.0f;
 };
 PlacementAttrs ResolvePlacementAttrs(const std::string& folderUtf8, const rs::world::Guid& edge,
                                      const rs::world::TrackGraph& graph,
-                                     const std::vector<rs::app::TrackPluginEntry>& entries);
+                                     const rs::app::PluginSelector& selector);
 
 // マウス/キーボード入力によるnode/edge/配置物の選択・ドラッグ・Undo/Redo・削除を処理する。
 void HandleEditorInput(const EditorViewportContext& ctx, const rs::app::ViewProjResult& vpr,
-                      rs::app::input::PointerPos mouse, bool editingEnabled);
+                       const ViewportPointer& pointer, bool editingEnabled);
 
 // Scenery(駅舎/施設等)のホバー/選択判定。SceneryモードのみでPickSceneEntityを
 // 評価する(Railモードのnode/edge/配置物選択とは選択対象が排他、表示モードで
 // プラグイン種別を分離する)。選択+ハイライトのみで削除/移動は対象外。
+// placing(配置待ち)の間は、範囲選択だけを受ける(クリックは置く操作に使うので、選択・解除・ギズモは出さない)。
 void HandleSceneEntitySelectionInput(const EditorViewportContext& ctx,
                                      const rs::app::ViewProjResult& vpr, rs::app::input::PointerPos mouse,
-                                     bool sceneEntitySelectionEnabled);
+                                     bool sceneEntitySelectionEnabled, bool placing);
 
 // Train(編成車両)のホバーハイライト判定。Trainモードのみで評価する。RailSim II では
 // 「配置・撤去のハイライト」と「配置プラグインのスイッチ編集」が別の選択系統で、

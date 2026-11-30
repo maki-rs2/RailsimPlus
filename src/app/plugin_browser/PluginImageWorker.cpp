@@ -11,6 +11,7 @@
 #include "IconRectCrop.h"
 #include "PluginThumbnailRecipe.h"
 #include "TemplateThumbnailRecipe.h"
+#include <algorithm>
 
 namespace rs::app::plugin_browser {
 namespace {
@@ -78,6 +79,7 @@ PluginImageWorker::PluginImageWorker(rs::rhi::Device device, const rs::render::M
                       return RenderLayingSet(request, stopToken);
                   case ImageKind::TrainTemplate:
                   case ImageKind::RailTemplate:
+                  case ImageKind::SceneryTemplate:
                       return RenderTemplate(request, stopToken);
                   case ImageKind::Thumbnail:
                       break;
@@ -115,7 +117,7 @@ rs::render::ThumbnailRenderer* PluginImageWorker::RendererFor(std::uint32_t widt
         if (renderer->Init(device_, *shared_, *tonemap_, MakeThumbnailConfig(width, height))) {
             entry.renderer = std::move(renderer);
         } else {
-            spdlog::warn("[plugin_browser] サムネイルの撮影({}x{})を初期化できませんでした。カードはアイコンのままです",
+            spdlog::warn("[plugin_browser] サムネイルの撮影({}x{})の初期化に失敗したため、カードはアイコンのままにします",
                          width, height);
         }
     }
@@ -162,14 +164,18 @@ PluginImageResult PluginImageWorker::RenderLayingSet(const PluginImageRequest& r
 PluginImageResult PluginImageWorker::RenderTemplate(const PluginImageRequest& request, std::stop_token stopToken) {
     PluginImageResult result = MakeResult(request, request.kind);
     if (stopToken.stop_requested()) return result;
-    const bool train = request.kind == ImageKind::TrainTemplate;
-    const ThumbnailViewTraits& viewTraits =
-        GetThumbnailView(train ? ThumbnailView::TrainTemplate : ThumbnailView::RailTemplate);
+    const TemplateImageTraits* traits = std::ranges::find(kTemplateImageTraits, request.kind, &TemplateImageTraits::imageKind);
+    if (traits == std::end(kTemplateImageTraits)) return result;
+    const ThumbnailViewTraits& viewTraits = GetThumbnailView(traits->view);
     rs::render::ThumbnailRenderer* renderer = RendererFor(viewTraits.width, viewTraits.height);
     if (renderer == nullptr) return result;
 
     const ThumbnailRecipeResult recipe =
-        train ? BuildTrainTemplateRecipe(request.templatePathUtf8, request.templateRootUtf8, viewTraits.width,
+        request.kind == ImageKind::SceneryTemplate
+            ? BuildSceneryTemplateRecipe(request.templatePathUtf8, request.templatePluginRoots, viewTraits.width,
+                                         viewTraits.height, stopToken)
+            : request.kind == ImageKind::TrainTemplate
+            ? BuildTrainTemplateRecipe(request.templatePathUtf8, request.templateRootUtf8, viewTraits.width,
                                          viewTraits.height, stopToken)
               : BuildRailTemplateRecipe(request.templatePathUtf8, request.templateRootUtf8, viewTraits.width,
                                         viewTraits.height, stopToken);

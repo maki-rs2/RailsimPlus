@@ -18,6 +18,7 @@
 #include "../../world/scene/ScenePlacement.h"
 #include "../scene/SceneRenderer.h"
 #include "../scene/TrackPluginPlacement.h"
+#include "../../render/resource/RenderTuning.h"
 #include "WireConnectPoints.h"
 
 namespace rs::app {
@@ -45,17 +46,23 @@ const rs::render::Mesh* GetOrLoadHangerModel(HangerModelCache& cache,
 
 } // namespace
 
-// 1径間ぶんのワイヤーメッシュとハンガー(碍子)モデルを assembler へ積む。
-void AppendWireAndHangers(const TrackPluginEntry& lineEntry, const std::wstring& lineBaseDir,
+void AppendWire(const TrackPluginEntry& lineEntry, const std::wstring& lineBaseDir,
                           const rs::core::Vec3& baseA, const rs::core::Vec3& upA,
                           const rs::core::Vec3& baseB, const rs::core::Vec3& upB,
-                          HangerModelCache& hangerModelCache, rs::render::MeshAssembler& assembler,
-                          std::vector<std::string>& log, int& missing,
+                          rs::render::MeshAssembler& assembler,
+                          int& missing,
                           rs::legacy_plugin::TrackingTargetTable* trackingTargets) {
+    std::vector<std::string> log;
     rs::render::Mesh wire = rs::legacy_plugin::BuildLineWireMesh(
         lineEntry.def.line, lineBaseDir, baseA, upA, baseB, upB, log, missing, trackingTargets);
     if (!wire.Empty()) assembler.Append(wire, true);
+}
 
+void AppendHangers(const TrackPluginEntry& lineEntry, const std::wstring& lineBaseDir,
+                   const rs::core::Vec3& baseA, const rs::core::Vec3& upA,
+                   const rs::core::Vec3& baseB, const rs::core::Vec3& upB,
+                   HangerModelCache& hangerModelCache, rs::render::MeshAssembler& assembler,
+                   TrackLights* lights) {
     // ハンガー(碍子): Wireframe(ハンガー取付点トラッキング)のラベル付き
     // Vertexと、Interval{WireTracking;ModelFileName}を突き合わせて
     // 得た配置点ごとに.xモデルを配置する。
@@ -68,7 +75,15 @@ void AppendWireAndHangers(const TrackPluginEntry& lineEntry, const std::wstring&
         if (!hangerMesh) continue;
         rs::render::Mesh inst = rs::legacy_plugin::PlaceMeshInstance(
             *hangerMesh, hp.interval->modelScale, hp.pos, hp.fwd, hp.up);
-        if (!inst.Empty()) assembler.Append(inst, true);
+        if (inst.Empty()) continue;
+        assembler.Append(inst, true);
+        if (lights == nullptr) continue;
+        ModelLights modelLights;
+        modelLights.emissive = lights->models.Get(rs::platform_text::WideToUtf8(modelPath), *hangerMesh,
+                                                  hp.interval->modelScale);
+        if (!modelLights.emissive) continue;
+        AppendPlacedLights(modelLights, rs::legacy_plugin::MeshInstanceWorld(hp.pos, hp.fwd, hp.up),
+                           rs::render::LocalLightTuningFrom(rs::render::RenderTuning::Embedded()), lights->extruded);
     }
 }
 
@@ -97,7 +112,6 @@ void AppendMaterializedWireSpans(const EditorViewportContext& ctx,
     const auto isLinePole = [&linePoleIds](const rs::world::PlacedIndividual& pole) {
         return linePoleIds.find(pole.id) != linePoleIds.end();
     };
-    std::vector<std::string> tmpLog;
     int tmpMissing = 0;
     for (const rs::world::WireSpan& span : overlay.lines) {
         const std::unordered_map<rs::world::Guid, const rs::world::PlacedIndividual*,
@@ -158,9 +172,10 @@ void AppendMaterializedWireSpans(const EditorViewportContext& ctx,
             ctx.wireEditCache.spans.push_back({{*refA, *refB}, baseA, baseB, span.lineFolderUtf8});
         }
         const std::wstring lineBaseDir = rs::platform_text::Utf8ToWide(span.lineFolderUtf8);
-        AppendWireAndHangers(*lineEntry, lineBaseDir, baseA, frameA.up, baseB, frameB.up,
-                             hangerModelCache, assembler, tmpLog, tmpMissing,
-                             &ctx.sceneRenderer.TrackingTargets());
+        AppendWire(*lineEntry, lineBaseDir, baseA, frameA.up, baseB, frameB.up,
+                   assembler, tmpMissing, &ctx.sceneRenderer.TrackingTargets());
+        AppendHangers(*lineEntry, lineBaseDir, baseA, frameA.up, baseB, frameB.up,
+                      hangerModelCache, assembler, &ctx.sceneRenderer.TrackLightSources());
     }
 
     // 径間を持たない柱も含め、実体化済みの柱の接続点をすべて積む。

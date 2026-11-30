@@ -12,7 +12,7 @@ namespace rs::render {
 size_t MeshAssembler::FindOrAddMaterial(const Material& material, bool thinShadow, bool vertexAlpha) {
     for (size_t i = 0; i < materialBuckets_.size(); ++i) {
         if (materialBuckets_[i].thinShadow == thinShadow && materialBuckets_[i].vertexAlpha == vertexAlpha &&
-            MaterialsEqualExceptAmbientAndName(materialBuckets_[i].material, material))
+            MaterialsEqualForMerge(materialBuckets_[i].material, material))
             return i;
     }
     MaterialBucket bucket;
@@ -27,7 +27,7 @@ void MeshAssembler::Append(const Mesh& mesh, bool thinShadow) {
     constexpr size_t kMaxUint32 = std::numeric_limits<uint32_t>::max();
     if (vertices_.size() > kMaxUint32 ||
         mesh.vertices.size() > kMaxUint32 - vertices_.size()) {
-        spdlog::warn("[mesh] assembler skipped mesh because combined vertex count exceeds uint32 range");
+        spdlog::warn("[mesh] 頂点数の合計がuint32の範囲を超えたため、メッシュを飛ばしました");
         return;
     }
     const uint32_t vertexBase = static_cast<uint32_t>(vertices_.size());
@@ -43,13 +43,13 @@ void MeshAssembler::Append(const Mesh& mesh, bool thinShadow) {
     for (const SubMesh& submesh : mesh.submeshes) {
         ++sourceSubmeshCount_;
         if (submesh.materialIndex >= mesh.materials.size()) {
-            spdlog::warn("[mesh] assembler skipped submesh with invalid material index {} (materials={})",
+            spdlog::warn("[mesh] 材質番号{}が範囲外のため、サブメッシュを飛ばしました(materials={})",
                          submesh.materialIndex, mesh.materials.size());
             continue;
         }
         if (submesh.indexOffset > mesh.indices.size() ||
             submesh.indexCount > mesh.indices.size() - submesh.indexOffset) {
-            spdlog::warn("[mesh] assembler skipped submesh with invalid index range offset={} count={} (indices={})",
+            spdlog::warn("[mesh] 索引の範囲が不正なため、サブメッシュを飛ばしました(offset={} count={} indices={})",
                          submesh.indexOffset, submesh.indexCount, mesh.indices.size());
             continue;
         }
@@ -61,7 +61,7 @@ void MeshAssembler::Append(const Mesh& mesh, bool thinShadow) {
             }
         }
         if (hasInvalidVertexIndex) {
-            spdlog::warn("[mesh] assembler skipped submesh with vertex index outside vertex range (vertices={})",
+            spdlog::warn("[mesh] 頂点番号が頂点数の範囲外のため、サブメッシュを飛ばしました(vertices={})",
                          mesh.vertices.size());
             continue;
         }

@@ -4,20 +4,20 @@
 namespace rs::app {
 SignalPhaseOutputs RunSignalBlockPhase(
     const std::function<rs::world::TrackGraph*(size_t)>& graphForScene, size_t sceneCount,
-    const std::vector<rs::sim::OccupancyTrain>& occupancyTrains,
+    const rs::sim::OccupancyFootprintIndex& occupancy,
     rs::sim::BlockOccupancyTracker& blockOccupancyTracker) {
     rs::sim::BlockOccupancySnapshot mergedOccupancy;
     for (size_t sceneIndex = 0; sceneIndex < sceneCount; ++sceneIndex) {
         rs::world::TrackGraph* graph = graphForScene(sceneIndex);
         if (graph == nullptr) break;
         rs::sim::BlockOccupancySnapshot sceneOccupancy =
-            rs::sim::ComputeBlockOccupancy(*graph, occupancyTrains, sceneIndex);
+            rs::sim::ComputeBlockOccupancy(*graph, occupancy, sceneIndex);
         mergedOccupancy.insert(sceneOccupancy.begin(), sceneOccupancy.end());
     }
     blockOccupancyTracker.Update(std::move(mergedOccupancy));
     SignalPhaseOutputs outputs;
-    for (const auto& [blockGuid, occupancy] : blockOccupancyTracker.Previous()) {
-        if (!occupancy.occupantTrainIds.empty()) outputs.previousOccupiedBlockGuids.insert(blockGuid);
+    for (const auto& [blockGuid, blockOccupancy] : blockOccupancyTracker.Previous()) {
+        if (!blockOccupancy.occupantTrainIds.empty()) outputs.previousOccupiedBlockGuids.insert(blockGuid);
     }
     return outputs;
 }

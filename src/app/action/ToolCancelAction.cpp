@@ -8,6 +8,7 @@
 
 #include "EdgeSectionEditAction.h"
 #include "EditToolScope.h"
+#include "SceneryPlacementAction.h"
 
 namespace rs::app {
 
@@ -50,9 +51,7 @@ constexpr CancelableOperation kTrackOperations[] = {
      }},
     {[](const rs::editor::Editor& editor) { return editor.sceneryPlacementMode; },
      [](rs::editor::Editor& editor) {
-         editor.sceneryPlacementMode = false;
-         editor.sceneryPlacementFolder.clear();
-         editor.sceneryPlacementHeightOffset = 0.0f;
+         SceneryPlacementAction(editor).End();
      }},
     {[](const rs::editor::Editor& editor) { return editor.placementAddMode; },
      [](rs::editor::Editor& editor) { editor.placementAddMode = false; }},

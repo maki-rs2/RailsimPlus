@@ -61,16 +61,15 @@ std::optional<size_t> SceneIndexOfEdge(const std::vector<LayoutSceneCache>& scen
 // 列車の先頭の位置(order が最小の車両)も、読み込めなかった車両を含めて決めて heads に入れる。
 std::vector<rs::world::SceneEntity> RestoreCars(const nlohmann::json& world,
                                                 const std::vector<LayoutSceneCache>& scenes,
-                                                RslTrainHeads& heads, std::vector<std::string>& warnings) {
+                                                RslTrainHeads& heads, std::vector<rs::core::LayoutWarning>& warnings) {
     std::vector<rs::world::SceneEntity> result;
     const nlohmann::json cars = world.value("cars", nlohmann::json::array());
     if (!cars.is_array()) {
-        spdlog::warn("[rsl_layout_serialize] trains is not an array; skipping it.");
+        warnings.push_back({"車両一覧の書式が正しくありません", "cars", true});
         return result;
     }
 
     std::map<rs::world::TrainId, int> headOrders;
-    size_t droppedCount = 0;
     for (const nlohmann::json& item : cars) {
         rs::world::SceneEntity entity = rs::world::CarEntityFromJson(item);
         entity.category = rs::world::SceneEntityCategory::Car;
@@ -87,16 +86,11 @@ std::vector<rs::world::SceneEntity> RestoreCars(const nlohmann::json& world,
             }
         }
         if (!sceneIndex) {
-            spdlog::warn("[rsl_layout_serialize] car {} is on an edge that is in no scene (or several); skipping it.",
-                         rs::world::GuidToHex(entity.guid));
-            ++droppedCount;
+            warnings.push_back({"車両の線路があるシーンがわかりません",
+                                rs::world::GuidToHex(entity.guid), true});
             continue;
         }
         result.push_back(std::move(entity));
-    }
-    if (droppedCount > 0) {
-        warnings.push_back("線路のedgeが特定のSceneに無い車両" + std::to_string(droppedCount) +
-                           "両は、読み込みませんでした");
     }
     return result;
 }
@@ -147,10 +141,14 @@ rs::editor::TrackLayingSettings LayingSettingsFromJson(const nlohmann::json& jso
     settings.angleSnapEnabled = json.value("angleSnapAlways", settings.angleSnapEnabled);
     settings.angleSnapDeg = rs::editor::TrackLayingSettings::ClampAngleSnapDegrees(
         json.value("angleSnap", settings.angleSnapDeg));
+    settings.heightSnapEnabled = json.value("heightSnapAlways", settings.heightSnapEnabled);
+    settings.heightSnapM = rs::editor::TrackLayingSettings::ClampHeightSnapM(
+        json.value("heightSnap", settings.heightSnapM));
     settings.trackCount = rs::editor::TrackLayingSettings::ClampTrackCount(
         json.value("trackCount", settings.trackCount));
     settings.trackSpacing = rs::editor::TrackLayingSettings::ClampTrackSpacing(
         json.value("trackSpacing", settings.trackSpacing));
+    settings.cantEnabled = json.value("cantEnabled", settings.cantEnabled);
     settings.transEnabled = json.value("transitionEnabled", settings.transEnabled);
     const std::string transShape = json.value("transitionShape", std::string{});
     settings.transShape = rs::world::TransitionShapeFromJson(
@@ -158,6 +156,7 @@ rs::editor::TrackLayingSettings LayingSettingsFromJson(const nlohmann::json& jso
     settings.transLen = rs::editor::TrackLayingSettings::ClampTransitionLength(
         json.value("transitionLength", settings.transLen));
     settings.defaultTrackPlugins = json.value("defaultPlugins", settings.defaultTrackPlugins);
+    settings.disabledTrackPlugins = json.value("disabledPlugins", settings.disabledTrackPlugins);
     return settings;
 }
 
@@ -172,18 +171,18 @@ LayoutActionResult DecodeRsl(const std::string& pathUtf8, const RslPersistenceRe
         const std::filesystem::path path(rs::platform_text::Utf8ToWide(pathUtf8));
         std::ifstream stream(path, std::ios::binary);
         if (!stream.is_open()) {
-            result = LayoutActionResult::Failure(LayoutActionStatus::FileNotFound, pathUtf8, "Could not open the layout file for reading.");
+            result = LayoutActionResult::Failure(LayoutActionStatus::FileNotFound, pathUtf8, "レイアウトファイルを開けませんでした");
             return result;
         }
         nlohmann::json document = nlohmann::json::parse(stream);
         if (!document.contains("info") || !document.at("info").is_object() ||
             !document.at("info").contains("appVersion") || !document.at("info").at("appVersion").is_string()) {
             result = LayoutActionResult::Failure(LayoutActionStatus::InvalidFormat, pathUtf8,
-                                                 "The layout file does not contain info.appVersion.");
+                                                 "レイアウトファイルに info.appVersion がありません。");
             return result;
         }
-        if (document.value("specVersion", 0) != 2) {
-            result = LayoutActionResult::Failure(LayoutActionStatus::InvalidFormat, pathUtf8, "Unsupported layout specVersion.");
+        if (document.value("specVersion", 0) != kRslSpecVersion) {
+            result = LayoutActionResult::Failure(LayoutActionStatus::InvalidFormat, pathUtf8, "レイアウトのspecVersionが未対応です");
             return result;
         }
         ReplaceSceneGuidsWithIndices(document);
@@ -207,7 +206,7 @@ LayoutActionResult DecodeRsl(const std::string& pathUtf8, const RslPersistenceRe
         loadedScenes.reserve(scenes.size());
         for (const nlohmann::json& scene : scenes) {
             LayoutSceneCache cache;
-            RestoreSceneCache(scene, cache);
+            RestoreSceneCache(scene, cache, &normalized.warnings);
             const std::vector<rs::world::PlacedIndividual> linePoles =
                 BindSceneLinePoles(cache.manualScenery, cache.graph, cache.overlay);
             SanitizeOverlay(cache.overlay, cache.graph, CollectPoleIds(linePoles));
@@ -267,11 +266,10 @@ LayoutActionResult DecodeRsl(const std::string& pathUtf8, const RslPersistenceRe
             if (RslRuntimeStateFromJson(document.at("session"), trainHeads, runtimeState, &skippedTrains)) {
                 normalized.runtime = std::move(runtimeState);
             } else {
-                normalized.warnings.push_back("走行状態(session)の形式が不正なため、走行状態を読み込みませんでした");
+                normalized.warnings.push_back({"走行状態の書式が正しくありません", "session", false});
             }
             if (skippedTrains > 0) {
-                normalized.warnings.push_back("走行状態が線路と合わない列車" + std::to_string(skippedTrains) +
-                                              "本は、走行状態を読み込みませんでした");
+                normalized.warnings.push_back({"列車の走行状態が線路と合いません", std::to_string(skippedTrains) + "本", false});
             }
         }
         result.nodeCount = normalized.scenes[normalized.activeIndex].graph.nodes.size();
@@ -289,6 +287,7 @@ LayoutActionResult DecodeRsl(const std::string& pathUtf8, const RslPersistenceRe
     } catch (const std::exception& exception) {
         result = LayoutActionResult::Failure(LayoutActionStatus::Unexpected, exception.what(), exception.what());
     }
+    result.warnings = normalized.warnings;
     return result;
 }
 

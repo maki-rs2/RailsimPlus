@@ -28,9 +28,7 @@ namespace {
 // SceneRenderer::Tick()と同じ理屈(switchは常に既定値0、moverは進めない)。
 std::vector<rs::render::PartXform> BuildStaticPartWorlds(PluginSession& session,
                                                           const rs::core::Mat4& entityWorld) {
-    rs::legacy_pi::SwitchResolver switchResolver = [&](const std::string& name) -> int32_t {
-        return session.ResolveSwitch(name);
-    };
+    rs::legacy_pi::SwitchResolver switchResolver = session.Resolver();
     std::vector<rs::core::Mat4> dynamicWorlds = ResolveDynamicPartWorlds(
         session.plugin.def, session.moverRuntimes, switchResolver, session.SwitchGeneration(),
         0.0f, 0.0f, 0.0);
@@ -61,7 +59,7 @@ bool SetupSceneResidencySmoke(App& app, CameraController& camera,
     std::error_code ec;
     const std::filesystem::path root(rs::platform_text::Utf8ToWide(rootFolderUtf8));
     if (!std::filesystem::is_directory(root, ec)) {
-        spdlog::error("[scene-residency-smoke] not a directory: {}", rootFolderUtf8);
+        spdlog::error("[scene-residency-smoke] ディレクトリではありません: {}", rootFolderUtf8);
         return false;
     }
 
@@ -73,7 +71,7 @@ bool SetupSceneResidencySmoke(App& app, CameraController& camera,
         candidateFolders.push_back(rs::platform_text::WideToUtf8(entry.path().wstring()));
     }
     if (candidateFolders.empty()) {
-        spdlog::error("[scene-residency-smoke] no subfolders found under: {}", rootFolderUtf8);
+        spdlog::error("[scene-residency-smoke] サブフォルダが見つかりません: {}", rootFolderUtf8);
         return false;
     }
 
@@ -84,17 +82,16 @@ bool SetupSceneResidencySmoke(App& app, CameraController& camera,
     for (size_t i = 0; i < candidateFolders.size(); ++i) {
         const std::string& folderUtf8 = candidateFolders[i];
         std::unique_ptr<PluginSession> session = std::make_unique<PluginSession>();
-        std::vector<std::string> log;
-        rs::app::GetParsedPluginCache().LoadInto(*session, folderUtf8, log);
+        rs::app::GetParsedPluginCache().LoadInto(*session, folderUtf8);
         if (!session->plugin.ok || !session->plugin.hasAssembly) {
-            spdlog::warn("[scene-residency-smoke] skip (load failed or no assembly): {}",
+            spdlog::warn("[scene-residency-smoke] 読込に失敗したか組立メッシュがないため飛ばしました: {}",
                         folderUtf8);
             continue;
         }
 
         const UINT slot = UINT(placed);
         if (!app.UploadSceneMeshToGpu(slot, folderUtf8, session->plugin.assemblyMesh)) {
-            spdlog::error("[scene-residency-smoke] UploadSceneMeshToGpu failed at slot {} ({})",
+            spdlog::error("[scene-residency-smoke] UploadSceneMeshToGpuに失敗しました: slot={}({})",
                          slot, folderUtf8);
             break; // SRVプール枯渇。それ以前に確保できたスロット数を結果とする。
         }
@@ -108,11 +105,10 @@ bool SetupSceneResidencySmoke(App& app, CameraController& camera,
         ++placed;
     }
 
-    spdlog::info("[scene-residency-smoke] {} / {} candidate folders placed into distinct "
-                "residency slots (旧固定上限8を超えるかを確認)",
+    spdlog::info("[scene-residency-smoke] {} / {}件の候補フォルダを、別々の常駐スロットに配置しました(旧固定上限8を超えるかを確認)",
                 placed, int(candidateFolders.size()));
     if (placed == 0) {
-        spdlog::error("[scene-residency-smoke] nothing was placed");
+        spdlog::error("[scene-residency-smoke] 何も配置されませんでした");
         return false;
     }
     return true;
@@ -134,11 +130,11 @@ void EvaluateSceneResidencySmokeCapture(App& app) {
             }
         }
         double ratio = double(nonBg) / (double(capW) * double(capH));
-        spdlog::info("[scene-residency-smoke] non-background pixels: {} / {} ({:.2f}%)",
+        spdlog::info("[scene-residency-smoke] 背景以外の画素: {} / {}({:.2f}%)",
                     nonBg, uint64_t(capW) * capH, ratio * 100.0);
         spdlog::info("[scene-residency-smoke] RESULT: {}", nonBg > 500 ? "PASS" : "FAIL");
     } else {
-        spdlog::error("[scene-residency-smoke] backbuffer capture failed");
+        spdlog::error("[scene-residency-smoke] バックバッファの取得に失敗しました");
         spdlog::info("[scene-residency-smoke] RESULT: FAIL");
     }
     PostQuitMessage(0);

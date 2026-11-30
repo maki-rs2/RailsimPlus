@@ -8,7 +8,7 @@
 
 namespace rs::render {
 
-using BindlessDescriptorRanges = std::array<D3D12_DESCRIPTOR_RANGE, 7>;
+using BindlessDescriptorRanges = std::array<D3D12_DESCRIPTOR_RANGE, 11>;
 
 inline BindlessDescriptorRanges MakeBindlessDescriptorRanges() {
     return {{
@@ -19,6 +19,10 @@ inline BindlessDescriptorRanges MakeBindlessDescriptorRanges() {
         {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, UINT_MAX, 0, 104, 0},
         {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, UINT_MAX, 0, 105, 0},
         {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, UINT_MAX, 0, 106, 0},
+        {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, UINT_MAX, 0, 107, 0},
+        {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, UINT_MAX, 0, 108, 0},
+        {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, UINT_MAX, 0, 109, 0},
+        {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, UINT_MAX, 0, 110, 0},
     }};
 }
 

@@ -24,7 +24,29 @@ struct SwitchEvaluationInput {
     rs::world::SceneSharedSwitchValues sharedState;
 
     int32_t ResolveSwitch(const std::string& name) const;
+    // ResolveSwitch を呼ぶ関数。この入力より長く持たないこと(入力への参照を持つ)。
+    rs::legacy_pi::SwitchResolver Resolver() const {
+        return [this](const std::string& name) -> int32_t { return ResolveSwitch(name); };
+    }
 };
+
+// 時刻・影・環境マップ由来のシステムスイッチの値。どのプラグインでも同じなので、
+// 1フレームに1回求めて全スロットへ書く(ComputeTimeSwitchFrame → ApplyTimeSwitches)。
+struct TimeSwitchFrame {
+    float dayAlpha = 1.0f;
+    int32_t year = 0;
+    int32_t month = 0;
+    int32_t day = 0;
+    int32_t dayOfWeek = 0; // 0=日曜〜6=土曜
+    int32_t hour = 0;
+    int32_t minute = 0;
+    int32_t second = 0;
+    rs::world::SceneSharedSwitchValues shared;
+};
+
+TimeSwitchFrame ComputeTimeSwitchFrame(const rs::world::GameClock& clock, const rs::world::SolarState& sun,
+                                       double latitudeDeg, double nightThresholdSin, bool shadowEnabled,
+                                       bool envMapEnabled);
 
 class PluginSwitchTable {
 public:
@@ -52,6 +74,7 @@ public:
     void UpdateTimeSwitches(const rs::world::GameClock& clock, const rs::world::SolarState& sun,
                             double latitudeDeg, double nightThresholdSin, bool shadowEnabled,
                             bool envMapEnabled, bool writeCalendar = true);
+    void ApplyTimeSwitches(const TimeSwitchFrame& frame, bool writeCalendar = true);
     void UpdateTrainSwitches(double velocityKmh, double accelMhPerS, bool front,
                              bool connectFront, bool connectRear, int serial);
     bool UpdateStationSwitches(int32_t approach1, int32_t approach2, int32_t stopping);

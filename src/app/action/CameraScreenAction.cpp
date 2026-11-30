@@ -12,9 +12,8 @@ void TakePhoto(workspace::CameraScreenPresentation& screen) { screen.RequestPhot
 bool FocusAtDepth(workspace::CameraScreenPresentation& screen, double depthM) {
     const std::size_t index = static_cast<std::size_t>(workspace::CameraScreenParameter::FocusDistance);
     if (index >= screen.fields_.size()) return false;
-    workspace::CameraScreenField& field = screen.fields_[index];
-    const int nearest = NearestPhotoStepIndex(workspace::CameraScreenParameter::FocusDistance, field.steps_, depthM);
-    return nearest >= 0 && field.SetText(field.steps_[static_cast<std::size_t>(nearest)]);
+    // 段に丸めず、押した所の深度そのものに合わせる。
+    return SetFocusDistanceM(screen.fields_[index], depthM);
 }
 void GoToBookmark(ToastQueue& queue, int) { NotifyNotImplemented(queue, "ブックマークへの移動"); }
 void AddBookmark(ToastQueue& queue) { NotifyNotImplemented(queue, "カメラブックマークの追加"); }

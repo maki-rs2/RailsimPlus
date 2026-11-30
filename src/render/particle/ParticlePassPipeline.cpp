@@ -49,7 +49,7 @@ ComPtr<ID3D12RootSignature> CreateRootSignature(ID3D12Device* device) {
     desc.pStaticSamplers = &sampler;
     ComPtr<ID3DBlob> blob, error;
     if (FAILED(D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &error))) {
-        if (error) spdlog::error("[particle] rootsig: {}", static_cast<const char*>(error->GetBufferPointer()));
+        if (error) spdlog::error("[particle] ルートシグネチャのシリアライズに失敗しました: {}", static_cast<const char*>(error->GetBufferPointer()));
         return nullptr;
     }
     ComPtr<ID3D12RootSignature> rootSig;
@@ -95,7 +95,7 @@ bool CreateParticlePipeline(ID3D12Device* device, ComPtr<ID3D12RootSignature>& r
     pd.RTVFormats[0] = kSceneHdrFormat;
     pd.SampleDesc.Count = 1;
     if (FAILED(device->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&pso)))) {
-        spdlog::error("[particle] PSO creation failed");
+        spdlog::error("[particle] PSOの作成に失敗しました");
         return false;
     }
     pso->SetName(L"Particle");

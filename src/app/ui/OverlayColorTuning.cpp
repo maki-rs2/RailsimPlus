@@ -82,12 +82,13 @@ OverlayColorTuning ParseEmbedded() {
                 if (root[field.key].is_string() && ParseHexColor(root[field.key].get<std::string>(), &color)) {
                     tuning.*field.member = color;
                 } else {
-                    spdlog::warn("OverlayColorTuning: キー{}が\"#rrggbbaa\"形式でないので既定値を使います", field.key);
+                    spdlog::warn("[overlay_color] キー{}が\"#rrggbbaa\"形式ではないため、既定値を使います", field.key);
                 }
             }
-            tuning.tintAlpha = root.value("tintAlpha", tuning.tintAlpha);
-            tuning.blockSaturation = root.value("blockSaturation", tuning.blockSaturation);
-            tuning.blockValue = root.value("blockValue", tuning.blockValue);
+            rs::core::ReadFields(root, tuning,
+                "tintAlpha", &OverlayColorTuning::tintAlpha,
+                "blockSaturation", &OverlayColorTuning::blockSaturation,
+                "blockValue", &OverlayColorTuning::blockValue);
             return tuning;
         });
     return tuning;

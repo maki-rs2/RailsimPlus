@@ -1,10 +1,10 @@
 //
-// StaticHeadlightRoster.h - 静的バッチで描いている個体のうち、灯具を持つものの一覧
+// StaticHeadlightRoster.h - 静的バッチで描いている個体のうち、灯具か自己発光の面(照らす光の元)を持つものの一覧
 //
-// 静的バッチのインスタンスを積み直すとき(ViewportSceneryInstances)に、灯具を持つ個体だけを個体IDで控える。
-// 毎フレームの収集(HeadlightCollector)は、この一覧の個体だけ配置を解決する(灯具を持たない大多数の
-// 個体には触らない)。灯具の内容は静的判定の結果(StaticMeshVariantSet::headlightsOfVariant)と共有し、
-// 実行時に共有状態と視点からどの組の灯具を出すかを選ぶ(Entry::Select)。
+// 静的バッチのインスタンスを積み直すとき(ViewportSceneryInstances)に、灯具か自己発光の面を持つ個体だけを個体IDで控える。
+// 毎フレームの収集(HeadlightCollector)は、この一覧の個体だけ配置を解決する(どちらも持たない個体には触らない)。
+// 内容は静的判定の結果(StaticMeshVariantSet::headlightsOfVariant・emissiveOfVariant)と共有し、
+// 実行時に共有状態と視点からどの組を出すかを選ぶ(Entry::SelectIndex)。
 //
 #pragma once
 
@@ -31,12 +31,15 @@ public:
         std::vector<int32_t> bandStarts;
         uint32_t sharedStateMask = 0;
         std::vector<std::shared_ptr<const std::vector<StaticHeadlight>>> headlightsOfVariant;
+        std::vector<std::shared_ptr<const EmissiveSourceSet>> emissiveOfVariant;
 
-        // 共有状態と、個体と視点の距離から決まる組の灯具。点灯する灯具が無ければ nullptr。
+        // 共有状態と、個体と視点の距離から決まる組の添字(headlightsOfVariant・emissiveOfVariant の添字)。
         // hasView が偽(視点が未設定)のときは、距離の区分を参照する個体でも区分0として扱う。
-        const std::vector<StaticHeadlight>* Select(const rs::world::SceneSharedSwitchValues& shared,
-                                                   bool hasView, const float eye[3], float fovYRadians,
-                                                   const float position[3]) const;
+        size_t SelectIndex(const rs::world::SceneSharedSwitchValues& shared, bool hasView, const float eye[3],
+                           float fovYRadians, const float position[3]) const;
+        // 組の灯具・自己発光の面の光源の元。無ければ nullptr。
+        const std::vector<StaticHeadlight>* HeadlightsAt(size_t index) const;
+        const EmissiveSourceSet* EmissiveAt(size_t index) const;
     };
 
     void Clear() { entries_.clear(); }

@@ -195,15 +195,14 @@ void AppendImportedPluginLinks(std::vector<ImportedPluginLink>& out, const Track
                                const std::unordered_map<Rs2Address, const Rs2PlacedInstance*>&
                                    placedByAddress,
                                const std::unordered_map<Rs2Address, Rs2Address>& primaryWay,
-                               const Rs2Address& wayAddress, std::vector<std::string>& warnings) {
+                               const Rs2Address& wayAddress, std::vector<rs::core::LayoutWarning>& warnings) {
     for (const LinkT& link : links) {
         const auto primaryIt = primaryWay.find(link.address);
         if (primaryIt != primaryWay.end() && primaryIt->second != wayAddress)
             continue;  // 他edgeが代表として選ばれている(重複紐付け回避)
         const auto instIt = placedByAddress.find(link.address);
         if (instIt == placedByAddress.end()) {
-            warnings.push_back("RailWay " + wayAddress + ": PierLink/PoleLink先Address " +
-                                link.address + " が未解決");
+            warnings.push_back({"線路に付く橋脚・架線柱が見つかりません", "RailWay " + wayAddress + ": " + link.address, true});
             continue;
         }
         const Rs2PlacedInstance& inst = *instIt->second;
@@ -211,8 +210,7 @@ void AppendImportedPluginLinks(std::vector<ImportedPluginLink>& out, const Track
         if (!inst.pluginName.empty()) {
             folderUtf8 = ResolveTrackPluginFolder(installRootUtf8, kindDir, inst.pluginName);
             if (folderUtf8.empty()) {
-                warnings.push_back("RailWay " + wayAddress + ": Address " + link.address +
-                                    " のプラグイン " + inst.pluginName + " が未解決");
+                warnings.push_back({"橋脚・架線柱のプラグインが見つかりません", "RailWay " + wayAddress + ": " + link.address + " / " + inst.pluginName, true});
             }
         }
         // RailSim II の描画位置は個体の Pos だけで決まり、リンクの弧長は個体を動かしても
@@ -284,19 +282,19 @@ ImportedPluginIndex BuildImportedPluginIndex(const Rs2Scene& scene) {
 
 TrackEdge BuildEdge(const Rs2RailWay& way, const AddressMap& addrMap, TrackGraph& graphNodes,
                     const std::string& installRootUtf8, const ImportedPluginIndex& famIndex,
-                    std::vector<std::string>& warnings) {
+                    std::vector<rs::core::LayoutWarning>& warnings) {
     TrackEdge edge;
     edge.guid = addrMap.ResolveWay(way.address);
     edge.nodeA = addrMap.ResolveConnector(way.link0.connector);
     edge.nodeB = addrMap.ResolveConnector(way.link1.connector);
     if (rs::world::GuidIsNil(edge.nodeA) || rs::world::GuidIsNil(edge.nodeB)) {
-        warnings.push_back("RailWay " + way.address + ": nodeA/nodeBが未解決のため取り込みスキップ");
+        warnings.push_back({"つなぎ目が見つからない線路があります", "RailWay " + way.address, true});
         return edge;  // 呼び出し側が guid未解決(NilGuid)で判別しスキップする
     }
 
     edge.spline = ResampleSplitterList(way.splitList);
     if (edge.spline.size() < 2) {
-        warnings.push_back("RailWay " + way.address + ": spline生成できず(SplitList不足)");
+        warnings.push_back({"線路の形の情報が足りません", "RailWay " + way.address, true});
     }
 
     SplitSeamEnds(way, famIndex, graphNodes, edge);
@@ -367,12 +365,11 @@ TrackEdge BuildEdge(const Rs2RailWay& way, const AddressMap& addrMap, TrackGraph
     // カントの復元とこの再構築の入力(curve/refit)にだけ使い、作れたあとは残さない。
     const rs::world::EdgeRebuildMethod method = rs::world::RebuildEdgeSplineWithFallback(graphNodes, edge);
     if (method == rs::world::EdgeRebuildMethod::Failed) {
-        warnings.push_back(std::string(kShapeBuildFallbackWarning) + ": RailWay " + way.address +
-                           " (作れないため取り込みスキップ)");
+        warnings.push_back({"形を作れない線路があります", "RailWay " + way.address, true});
         return TrackEdge{};  // nodeA/nodeBがNilGuidのまま。呼び出し側がスキップする
     }
     if (method != rs::world::EdgeRebuildMethod::Exact) {
-        warnings.push_back(std::string(kShapeBuildFallbackWarning) + ": RailWay " + way.address);
+        warnings.push_back({kShapeBuildFallbackWarning, "RailWay " + way.address, true});
     }
 
     // PierLink/PoleLinkから厳密配置を構築する。オフセットは再構築後の形を基準にする

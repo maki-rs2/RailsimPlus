@@ -9,11 +9,51 @@
 #include <CLI/CLI.hpp>
 
 #include <cstdio>
+#include <filesystem>
+#include <string_view>
 #include <vector>
 
+#include "../../platform/text/AsciiCase.h"
 #include "../../platform/text/Encoding.h"
 
 namespace rs::app {
+
+namespace {
+
+// 開き方ごとの、パスを入れる先。レイアウトは --openlayout の指定があればそちらを優先する。
+void AssignPluginViewer(AppCommandLine& cli, const std::string& path) { cli.viewerTxtPath = path; }
+void AssignLayout(AppCommandLine& cli, const std::string& path) {
+    if (!cli.openLayoutPaths.empty()) return;
+    cli.openLayoutPath = path;
+    cli.openLayoutPaths.push_back(path);
+}
+
+// 位置引数のファイルの拡張子と開き方の対応。
+struct InputFileRule {
+    std::string_view extension; // 小文字、"." 付き
+    void (*assign)(AppCommandLine&, const std::string&);
+};
+
+inline constexpr InputFileRule kInputFileRules[] = {
+    {".txt", AssignPluginViewer},
+    {".rs2", AssignLayout},
+    {".rsl", AssignLayout},
+};
+
+// 位置引数のファイルを、拡張子(大文字小文字は問わない)で開き方に振り分ける。表に無い拡張子は開けないファイル。
+void DispatchInputPath(AppCommandLine& cli) {
+    if (cli.inputPath.empty()) return;
+    const std::filesystem::path path(rs::platform_text::Utf8ToWide(cli.inputPath));
+    const std::string extension = rs::platform_text::ToAsciiLower(rs::platform_text::WideToUtf8(path.extension().wstring()));
+    for (const InputFileRule& rule : kInputFileRules) {
+        if (rule.extension != extension) continue;
+        rule.assign(cli, cli.inputPath);
+        return;
+    }
+    cli.unsupportedInputPath = cli.inputPath;
+}
+
+} // namespace
 
 AppCommandLine ParseCommandLine(int argc, char** argv) {
     AppCommandLine result;
@@ -54,7 +94,8 @@ AppCommandLine ParseCommandLine(int argc, char** argv) {
                  "トーンマップのHLSLとCPU基準実装の一致をGPUの読み戻しで確かめて終了(ウィンドウなし)");
     app.add_option("--openplugin", result.openPluginPath, "プラグインフォルダを開く");
     app.add_option("--def", result.forceDefFile, "定義ファイルを明示指定(--testplugin と併用)");
-    app.add_option("input", result.viewerTxtPath, "PI定義txt(プラグインビューワーモードで開く)");
+    app.add_option("input", result.inputPath,
+                   "開くファイル。PI定義txtはプラグインビューワーで、.rs2/.rslはレイアウトとして開く");
     app.add_option("--scene-instance-smoke", result.sceneInstanceSmokePath,
                    "指定プラグインフォルダをグリッド状にインスタンス配置し"
                    "描画位置をヘッドレス検証して終了");
@@ -73,7 +114,21 @@ AppCommandLine ParseCommandLine(int argc, char** argv) {
     app.add_option("--rs2spike", result.rs2SpikePath,
                    ".rs2 読込の確認用: RailConnector/RailWayを数件ダンプして終了");
     app.add_option("--openlayout", result.openLayoutPath,
-                   ".rs2レイアウトを1本読み込んで敷設エディタ/シーンへ反映しGUIで開く");
+                   ".rs2/.rslレイアウトを読み込んで敷設エディタ/シーンへ反映しGUIで開く。"
+                   "\";\"区切りで複数指定すると、先頭を起動時に開き、2本目以降は--profile-framesと併用して順に開く");
+    app.add_flag("--profile", result.profile,
+                 "フレームの計測(操作する計測)。起動から終了までを記録し、終了時に実行ファイルの隣の"
+                 "profilesフォルダへCSVと要約を書く");
+    app.add_option("--profile-frames", result.profileFrames,
+                   "フレームの計測(起動するだけの計測)。--openlayoutの各レイアウト(\";\"区切りで順に開く)で、"
+                   "読込が落ち着いて助走を終えてからこのフレーム数を記録し、全部終えたら終了する");
+    app.add_flag("--profile-from-load", result.profileFromLoad,
+                 "--profile-framesの記録を、読込の開始から始める(助走を待たない。読込直後の引っかかりを見るとき)");
+    app.add_flag("--profile-fixed-step", result.profileFixedStep,
+                 "--profile-framesの時間の刻みを1/60秒に固定する(既定は実時間。固定すると毎回同じtick数になる)");
+    app.add_option("--profile-mode", result.profileModeName,
+                   "--profile-framesと併用: 読込が落ち着いたら、下部バーのボタンと同じ経路でこの作業モードへ入ってから"
+                   "助走と記録をする(Rail/Train/Signal/Dia/Scenery/Terrain、大文字小文字は問わない)");
     app.add_option("--save-layout", result.saveLayoutPath,
                    "スモーク終了時に現在のレイアウトを .rsl として保存する");
     app.add_option("--layout-digest", result.layoutDigestPath,
@@ -96,6 +151,11 @@ AppCommandLine ParseCommandLine(int argc, char** argv) {
     app.add_option("--camera", result.cameraOverride,
                    "カメラを固定する(`yaw,pitch,distance[,tx,ty,tz]`、角度はradian)。"
                    "--capture-pngで寄りの構図を撮るとき用");
+    app.add_option("--camera-orbit", result.cameraOrbitRadPerSecond,
+                   "カメラのヨーを毎秒この角度(radian)で回し、ピッチを小さく上下させる。"
+                   "--profile-framesでカメラを動かしながら測るとき用");
+    app.add_flag("--hide-ui", result.hideUi,
+                 "起動時から通常のUIを隠す(F11と同じ。F11で戻せる)。読込中・確認ダイアログ・名前を付けて保存は表示する");
     app.add_option("--log-level", result.logLevel,
                    "ログ出力レベル(trace/debug/info/warn/error/critical/off)。"
                    "未指定時は環境変数RS_LOG_LEVEL、それも無ければ既定infoを使う");
@@ -103,8 +163,6 @@ AppCommandLine ParseCommandLine(int argc, char** argv) {
                  "RmlUiのウィジェット・配色確認用ギャラリーを表示する");
     app.add_flag("--rmlui-workspace", result.rmluiWorkspace,
                  "固定ワークスペースを表示する(引数なしの既定と同じ。互換のため残している)");
-    app.add_flag("--imgui", result.imgui,
-                 "RmlUiの代わりに旧ImGuiのUIで起動する(--rmlui-proto/--rmlui-workspaceとは併用できない)");
 
     std::vector<char*> cargv;
     cargv.reserve(args.size());
@@ -117,15 +175,47 @@ AppCommandLine ParseCommandLine(int argc, char** argv) {
         return result;
     }
 
+    // --openlayoutは";"区切りで複数のレイアウトを受け取る。起動時に開くのは先頭だけ。
+    if (!result.openLayoutPath.empty()) {
+        size_t begin = 0;
+        while (begin <= result.openLayoutPath.size()) {
+            size_t end = result.openLayoutPath.find(';', begin);
+            if (end == std::string::npos) end = result.openLayoutPath.size();
+            if (end > begin) result.openLayoutPaths.push_back(result.openLayoutPath.substr(begin, end - begin));
+            begin = end + 1;
+        }
+        if (!result.openLayoutPaths.empty()) result.openLayoutPath = result.openLayoutPaths.front();
+    }
+    // 位置引数は1つのファイルなので、";"で分けない(分けた後に振り分ける)。
+    DispatchInputPath(result);
+
+    // 計測のオプションの組み合わせ。起動するだけの計測は、刻みと終わる時期を自分で決めるので、
+    // スモーク(同じく自分で決める)とは一緒に使えない。
+    const auto reject = [&result](const char* message) {
+        std::fprintf(stderr, "%s\n", message);
+        result.shouldExit = true;
+        result.exitCode = 2;
+    };
+    const bool otherSmoke = result.smokeFrames > 0 || result.switchFlipSmokeFrames > 0 || result.sceneCycleSmokeSwitches > 0;
+    if (result.profileFrames < 0) {
+        reject("--profile-frames には1以上のフレーム数を指定してください");
+    } else if (result.profileFrames > 0 && result.openLayoutPaths.empty()) {
+        reject("--profile-frames には --openlayout でレイアウトを指定してください");
+    } else if (result.profileFrames > 0 && otherSmoke) {
+        reject("--profile-frames はスモーク(--smoke など)と一緒には使えません");
+    } else if ((result.profileFromLoad || result.profileFixedStep || !result.profileModeName.empty()) &&
+               result.profileFrames <= 0) {
+        reject("--profile-from-load・--profile-fixed-step・--profile-mode は --profile-frames と一緒に指定してください");
+    } else if (!result.profileModeName.empty()) {
+        result.profileMode = magic_enum::enum_cast<rs::app::workspace::WorkMode>(
+            result.profileModeName, magic_enum::case_insensitive);
+        if (!result.profileMode.has_value()) reject("--profile-mode の作業モード名が違います(Rail/Train/Signal/Dia/Scenery/Terrain)");
+    }
+    if (result.shouldExit) return result;
+
     // UIの既定はRmlUi。プラグインビューワー(位置引数のtxt)はビューアーの画面、それ以外はワークスペース。
     // --rmlui-protoのときは確認画面を優先する。
-    if (result.imgui && (result.rmluiProto || result.rmluiWorkspace)) {
-        std::fprintf(stderr, "--imgui は --rmlui-proto / --rmlui-workspace と同時に指定できません\n");
-        result.shouldExit = true;
-        result.exitCode = 1;
-        return result;
-    }
-    if (!result.imgui && !result.rmluiProto) {
+    if (!result.rmluiProto) {
         result.rmluiViewer = !result.viewerTxtPath.empty();
         result.rmluiWorkspace = !result.rmluiViewer;
     }

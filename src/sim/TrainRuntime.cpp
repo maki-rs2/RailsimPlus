@@ -55,23 +55,23 @@ void TrainRuntime::SetGroupTargetSpeed(TrainId trainId, double targetSpeedKmh) {
         return;
     }
     RunningTrain& running = runningGroups_[trainId];
-    running.kin.targetSpeed = rs::core::KilometersPerHourToMetersPerSecond(targetSpeedKmh);
+    running.kin.targetSpeed = rs::core::KmhToMs(targetSpeedKmh);
 }
 
 void TrainRuntime::SetGroupCurrentSpeed(TrainId trainId, double speedKmh) {
     // 取込/強制停止という明示操作だけが呼ぶため、0も即時停止の意図としてエントリを作成する。
     RunningTrain& running = runningGroups_[trainId];
-    running.kin.speed = rs::core::KilometersPerHourToMetersPerSecond(speedKmh);
+    running.kin.speed = rs::core::KmhToMs(speedKmh);
 }
 
 double TrainRuntime::GroupTargetSpeedKmh(TrainId trainId) const {
     const std::map<TrainId, RunningTrain>::const_iterator it = runningGroups_.find(trainId);
-    return it == runningGroups_.end() ? 0.0 : rs::core::MetersPerSecondToKilometersPerHour(it->second.kin.targetSpeed);
+    return it == runningGroups_.end() ? 0.0 : rs::core::MsToKmh(it->second.kin.targetSpeed);
 }
 
 double TrainRuntime::GroupCurrentSpeedKmh(TrainId trainId) const {
     const std::map<TrainId, RunningTrain>::const_iterator it = runningGroups_.find(trainId);
-    return it == runningGroups_.end() ? 0.0 : rs::core::MetersPerSecondToKilometersPerHour(it->second.kin.speed);
+    return it == runningGroups_.end() ? 0.0 : rs::core::MsToKmh(it->second.kin.speed);
 }
 
 bool TrainRuntime::GroupLastTravelReversed(TrainId trainId) const {
@@ -100,6 +100,21 @@ bool TrainRuntime::GetGroupForwardScanStart(const GraphForScene& graphForScene,
     return true;
 }
 
+namespace {
+rs::world::PointConditionContext MakeSeekConditionContext(
+    TrainId trainId, const rs::world::Guid& formationId, const std::vector<int>& trainTagIds,
+    double nowAbsSeconds,
+    const std::unordered_set<rs::world::Guid, rs::world::GuidHash>& previousOccupiedBlocks) {
+    rs::world::PointConditionContext conditionContext;
+    conditionContext.trainId = trainId;
+    conditionContext.formationId = formationId;
+    conditionContext.trainTagIds = &trainTagIds;
+    conditionContext.previousOccupiedBlocks = &previousOccupiedBlocks;
+    conditionContext.nowAbsSeconds = nowAbsSeconds;
+    return conditionContext;
+}
+}  // namespace
+
 void TrainRuntime::ResolveGroupSeekAheadPointRoutines(
     const std::function<rs::world::TrackGraph*(size_t)>& graphForScene,
     const rs::world::WarpLinkTable& warpTable, TrainId trainId,
@@ -108,15 +123,27 @@ void TrainRuntime::ResolveGroupSeekAheadPointRoutines(
     const std::unordered_set<rs::world::Guid, rs::world::GuidHash>& occupiedBlocks,
     const std::vector<int>& trainTagIds, double nowAbsSeconds,
     const std::unordered_set<rs::world::Guid, rs::world::GuidHash>& previousOccupiedBlocks) {
-    rs::world::PointConditionContext conditionContext;
-    conditionContext.trainId = trainId;
-    conditionContext.formationId = formationId;
-    conditionContext.trainTagIds = &trainTagIds;
-    conditionContext.previousOccupiedBlocks = &previousOccupiedBlocks;
-    conditionContext.nowAbsSeconds = nowAbsSeconds;
+    const rs::world::PointConditionContext conditionContext = MakeSeekConditionContext(
+        trainId, formationId, trainTagIds, nowAbsSeconds, previousOccupiedBlocks);
     rs::world::ResolveSeekAheadPointRoutines(graphForScene, warpTable, trainId, startScene, start,
                                              ds, pointRoutineCursor_, occupiedBlocks,
                                              conditionContext);
+}
+
+bool TrainRuntime::ResolveGroupSeekAheadSpanReusing(
+    const std::function<const rs::world::TrackGraph*(size_t)>& graphForScene,
+    const rs::world::WarpLinkTable& warpTable, TrainId trainId,
+    const rs::world::Guid& formationId, size_t startScene,
+    const rs::world::TrackPosition& start, double ds,
+    const std::unordered_set<rs::world::Guid, rs::world::GuidHash>& occupiedBlocks,
+    const std::vector<int>& trainTagIds, double nowAbsSeconds,
+    const std::unordered_set<rs::world::Guid, rs::world::GuidHash>& previousOccupiedBlocks,
+    rs::world::ForwardScanSpan& span, size_t maxHeadSearch) {
+    const rs::world::PointConditionContext conditionContext = MakeSeekConditionContext(
+        trainId, formationId, trainTagIds, nowAbsSeconds, previousOccupiedBlocks);
+    return rs::world::ResolveSeekAheadSpanReusing(graphForScene, warpTable, trainId, startScene, start, ds,
+                                                  pointRoutineCursor_, occupiedBlocks, conditionContext, span,
+                                                  maxHeadSearch);
 }
 
 const rs::world::NodeSlotOverride* TrainRuntime::GroupSeekDecisions(TrainId trainId) const {

@@ -43,12 +43,12 @@ nlohmann::json GuidToJson(const Guid& guid) {
 
 Guid GuidFromJson(const nlohmann::json& json, const Guid& fallback) {
     if (!json.is_string()) {
-        spdlog::warn("[track_graph_serialize] GUIDが文字列ではないため既定値を使用します");
+        spdlog::warn("[track_graph_serialize] GUIDが文字列ではないため既定値を使います");
         return fallback;
     }
     const std::optional<Guid> guid = GuidFromHex(json.get<std::string>());
     if (!guid.has_value()) {
-        spdlog::warn("[track_graph_serialize] GUID文字列が不正なため既定値を使用します");
+        spdlog::warn("[track_graph_serialize] GUID文字列が不正なため既定値を使います");
         return fallback;
     }
     return *guid;

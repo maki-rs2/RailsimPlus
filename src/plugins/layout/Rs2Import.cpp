@@ -45,8 +45,19 @@ std::string ResolveTrackPluginFolder(const std::string& installRootUtf8, const c
     return rs::platform_text::WideToUtf8(full.wstring());
 }
 
+std::string ResolveTrackPluginFolder(const std::vector<std::string>& roots, const char* kindDir,
+                                    const std::string& pluginName) {
+    for (const std::string& root : roots) {
+        const std::string folder = ResolveTrackPluginFolder(root, kindDir, pluginName);
+        std::error_code error;
+        if (!folder.empty() && std::filesystem::is_directory(rs::platform_text::Utf8ToWide(folder), error))
+            return folder;
+    }
+    return {};
+}
+
 TrackGraph ImportTrackGraph(const Rs2Scene& scene, const std::string& installRootUtf8,
-                            std::vector<std::string>& warnings, AddressMap* outAddresses,
+                            std::vector<rs::core::LayoutWarning>& warnings, AddressMap* outAddresses,
                             Rs2PendingTrainRoutines* outPendingTrainRoutines) {
     TrackGraph graph;
 
@@ -54,21 +65,21 @@ TrackGraph ImportTrackGraph(const Rs2Scene& scene, const std::string& installRoo
     AddressMap addrMap;
     for (const Rs2RailConnector& c : scene.railConnectors) {
         if (Rs2AddressIsNull(c.address)) {
-            warnings.push_back("RailConnector: Addressがnull、スキップ");
+            warnings.push_back({"番号のないつなぎ目があります", "RailConnector " + c.address, true});
             continue;
         }
         if (!addrMap.connectorGuids.try_emplace(c.address, rs::world::GenerateGuid()).second) {
-            warnings.push_back("RailConnector: Address " + c.address + " が重複、後の定義で上書き");
+            warnings.push_back({"つなぎ目の番号が重複しています", "RailConnector " + c.address, false});
             addrMap.connectorGuids[c.address] = rs::world::GenerateGuid();
         }
     }
     for (const Rs2RailWay& w : scene.railWays) {
         if (Rs2AddressIsNull(w.address)) {
-            warnings.push_back("RailWay: Addressがnull、スキップ");
+            warnings.push_back({"番号のない線路があります", "RailWay " + w.address, true});
             continue;
         }
         if (!addrMap.wayGuids.try_emplace(w.address, rs::world::GenerateGuid()).second) {
-            warnings.push_back("RailWay: Address " + w.address + " が重複、後の定義で上書き");
+            warnings.push_back({"線路の番号が重複しています", "RailWay " + w.address, false});
             addrMap.wayGuids[w.address] = rs::world::GenerateGuid();
         }
     }
@@ -118,7 +129,7 @@ TrackGraph ImportTrackGraph(const Rs2Scene& scene, const std::string& installRoo
                 if (!rs::world::GuidIsNil(edgeGuid)) platformInfo.railEdges.push_back(edgeGuid);
             }
             if (platformInfo.railEdges.empty()) {
-                warnings.push_back("Platform: RailListが解決不能、スキップ");
+                warnings.push_back({"線路が見つからない番線があります", "Station " + placedInstance.address + " Platform #" + std::to_string(platformOrder), false});
                 continue;
             }
             platformInfo.id = rs::world::GenerateGuid();
@@ -144,11 +155,11 @@ TrackGraph ImportTrackGraph(const Rs2Scene& scene, const std::string& installRoo
         }
     }
 
-    const std::vector<std::string> repairs = rs::world::SanitizeTrackGraph(graph);
+    const std::vector<rs::core::LayoutWarning> repairs = rs::world::SanitizeTrackGraph(graph);
     warnings.insert(warnings.end(), repairs.begin(), repairs.end());
     // RailSim II の PointInst に名前が無い分岐へ既定名を振る(名前があるものはそのまま)。
     rs::world::AssignDefaultPointNames(graph);
-    const std::vector<std::string> problems = rs::world::ValidateTrackGraph(graph);
+    const std::vector<rs::core::LayoutWarning> problems = rs::world::ValidateTrackGraph(graph);
     warnings.insert(warnings.end(), problems.begin(), problems.end());
 
     if (outAddresses) *outAddresses = addrMap;
@@ -157,7 +168,7 @@ TrackGraph ImportTrackGraph(const Rs2Scene& scene, const std::string& installRoo
 
 std::vector<ImportedPlacement> ImportPlacements(const Rs2Scene& scene,
                                                 const std::string& installRootUtf8,
-                                                std::vector<std::string>& warnings) {
+                                                std::vector<rs::core::LayoutWarning>& warnings) {
     std::vector<ImportedPlacement> out;
     out.reserve(scene.placements.size());
     for (const Rs2PlacedInstance& p : scene.placements) {
@@ -170,7 +181,7 @@ std::vector<ImportedPlacement> ImportPlacements(const Rs2Scene& scene,
         // 描画しない扱いも架線の端点としての解決も RailSim II と同じなので、警告を出さない。
         const bool emptyPoleAnchor = p.kind == "Pole" && p.pluginName.empty();
         if (ip.pluginFolderUtf8.empty() && !emptyPoleAnchor) {
-            warnings.push_back(p.kind + ": プラグイン未指定または未解決、プレースホルダ扱い");
+            warnings.push_back({"プラグインが指定されていない配置物があります", p.kind + " " + p.address + ": " + p.pluginName, true});
         }
         const Vec3 up = p.hasUp ? p.up : Vec3(0.0f, 1.0f, 0.0f);
         // 架線柱(Upキー無し)は常に鉛直に立つ。OrigDirの勾配は姿勢へ反映せず、水平成分だけ使う。
@@ -184,7 +195,7 @@ std::vector<ImportedPlacement> ImportPlacements(const Rs2Scene& scene,
 
 void ApplyRs2TimeToGameClock(const Rs2Time& time, rs::world::GameClock& clock,
                               rs::world::SolarOverrides& overrides,
-                              std::vector<std::string>& warnings) {
+                              std::vector<rs::core::LayoutWarning>& warnings) {
     if (!time.present) return;
 
     const int realYear = time.year + 1;
@@ -198,10 +209,7 @@ void ApplyRs2TimeToGameClock(const Rs2Time& time, rs::world::GameClock& clock,
     const int64_t jan1 = rs::world::FromDateParts({realYear, 1, 1});
     const int64_t expectedSumDays = dayNumber - jan1;
     if (expectedSumDays != time.sumDays) {
-        warnings.push_back(
-            "Time.SumDaysがDateから期待される値と不一致です(期待値=" +
-            std::to_string(expectedSumDays) + ", 実値=" + std::to_string(time.sumDays) +
-            ")。Dateを正として日時を設定します。");
+        warnings.push_back({"通算日数と日付が合いません", "Time.SumDays: 期待値=" + std::to_string(expectedSumDays) + ", 実値=" + std::to_string(time.sumDays), false});
     }
 
     const double secondsOfDay =

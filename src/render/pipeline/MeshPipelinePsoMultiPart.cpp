@@ -16,7 +16,7 @@ bool MeshPipelineSharedState::CreateInstancedMultiPartPsos(
     D3D12_GRAPHICS_PIPELINE_STATE_DESC pi = pd;
     pi.VS = vsInstancedMultiPart;
     if (FAILED(device->CreateGraphicsPipelineState(&pi, IID_PPV_ARGS(&psoInstancedMultiPartSolid_)))) {
-        spdlog::error("[mesh] instanced multi-part solid PSO");
+        spdlog::error("[mesh] instanced multi-part solid PSOの作成に失敗しました");
         return false;
     }
     pi.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_GREATER_EQUAL;
@@ -28,7 +28,7 @@ bool MeshPipelineSharedState::CreateInstancedMultiPartPsos(
     pcd.BlendState.RenderTarget[0].RenderTargetWriteMask = 0;
     if (FAILED(device->CreateGraphicsPipelineState(
             &pcd, IID_PPV_ARGS(&psoInstancedMultiPartCutoutDepthOnly_)))) {
-        spdlog::error("[mesh] instanced multi-part cutout depth-only PSO");
+        spdlog::error("[mesh] instanced multi-part cutout depth-only PSOの作成に失敗しました");
         return false;
     }
     // カラーパス自体はもう深度を書かない(DepthWriteMask=ZERO)。深度は
@@ -42,7 +42,7 @@ bool MeshPipelineSharedState::CreateInstancedMultiPartPsos(
     D3D12_GRAPHICS_PIPELINE_STATE_DESC pcc = pi;
     pcc.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
     if (FAILED(device->CreateGraphicsPipelineState(&pcc, IID_PPV_ARGS(&psoInstancedMultiPartCutout_)))) {
-        spdlog::error("[mesh] instanced multi-part cutout PSO");
+        spdlog::error("[mesh] instanced multi-part cutout PSOの作成に失敗しました");
         return false;
     }
     // lateOpaqueは専用PSOを持たず、cutoutと同じ深度専用PSO+カラーPSOの2段で描く
@@ -86,7 +86,7 @@ bool MeshPipelineSharedState::CreateInstancedMultiPartPsos(
     pw.BlendState.RenderTarget[1].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
     pw.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
     if (FAILED(device->CreateGraphicsPipelineState(&pw, IID_PPV_ARGS(&psoInstancedMultiPartTransparentWboit_)))) {
-        spdlog::error("[mesh] instanced multi-part WBOIT PSO");
+        spdlog::error("[mesh] instanced multi-part WBOIT PSOの作成に失敗しました");
         return false;
     }
     // 車両まるごとのフェード(ワープ跨ぎ)用の2パス。深度書込み付きの1パスでは
@@ -101,7 +101,7 @@ bool MeshPipelineSharedState::CreateInstancedMultiPartPsos(
     pfd.BlendState.RenderTarget[0].RenderTargetWriteMask = 0;
     pfd.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL;
     if (FAILED(device->CreateGraphicsPipelineState(&pfd, IID_PPV_ARGS(&psoInstancedMultiPartFadeDepth_)))) {
-        spdlog::error("[mesh] instanced multi-part fade depth PSO");
+        spdlog::error("[mesh] instanced multi-part fade depth PSOの作成に失敗しました");
         return false;
     }
     D3D12_GRAPHICS_PIPELINE_STATE_DESC pfc = pfd;
@@ -116,7 +116,7 @@ bool MeshPipelineSharedState::CreateInstancedMultiPartPsos(
     pfc.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
     pfc.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_EQUAL;
     if (FAILED(device->CreateGraphicsPipelineState(&pfc, IID_PPV_ARGS(&psoInstancedMultiPartFadeColor_)))) {
-        spdlog::error("[mesh] instanced multi-part fade color PSO");
+        spdlog::error("[mesh] instanced multi-part fade color PSOの作成に失敗しました");
         return false;
     }
     return true;

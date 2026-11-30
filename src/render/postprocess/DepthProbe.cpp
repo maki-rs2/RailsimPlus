@@ -84,7 +84,7 @@ bool DepthProbe::Poll(float& depth) {
     float* data = nullptr;
     const D3D12_RANGE range = {0, sizeof(float)};
     if (FAILED(impl_->readback->Map(0, &range, reinterpret_cast<void**>(&data)))) {
-        spdlog::error("[depth_probe] 読み戻しバッファの Map に失敗しました");
+        spdlog::error("[depth_probe] 読み戻しバッファのMapに失敗しました");
         return false;
     }
     depth = data[0];

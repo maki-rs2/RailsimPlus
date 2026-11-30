@@ -190,13 +190,14 @@ nlohmann::json TrackGraphToJson(const TrackGraph& graph) {
     };
 }
 
-TrackGraph TrackGraphFromJson(const nlohmann::json& json) {
+TrackGraph TrackGraphFromJson(const nlohmann::json& json,
+                              std::vector<rs::core::LayoutWarning>* outWarnings) {
     TrackGraph result;
     if (!json.is_object()) {
         return result;
     }
     TrackGraphGuids used;
-    std::vector<std::string> warnings;
+    std::vector<rs::core::LayoutWarning> warnings;
     // edgeEnd が書かれていないリンク(node の guid → node.links の添字)。edge が出そろってから決める。
     std::vector<std::pair<Guid, std::vector<size_t>>> linksWithoutEnd;
     if (json.contains("nodes") && json["nodes"].is_array()) {
@@ -230,12 +231,13 @@ TrackGraph TrackGraphFromJson(const nlohmann::json& json) {
     for (std::pair<const Guid, TrackEdge>& pair : result.edges) {
         const EdgeRebuildMethod method = RebuildEdgeSplineWithFallback(result, pair.second);
         if (method == EdgeRebuildMethod::Relaxed) {
-            spdlog::warn("[{}] edge {} は許容をゆるめて作りました", kLogTag, GuidToHex(pair.first));
+            warnings.push_back({"線路の形が通常の条件で作れません",
+                                GuidToHex(pair.first), true});
         } else if (method == EdgeRebuildMethod::Straight) {
-            spdlog::warn("[{}] edge {} は姿勢から作れず、両端を結ぶ直線で代用しました(端の向きがノードと合いません)",
-                         kLogTag, GuidToHex(pair.first));
+            warnings.push_back({"形を作れない線路があります(直線で表示)",
+                                GuidToHex(pair.first), true});
         } else if (method == EdgeRebuildMethod::Failed) {
-            warnings.push_back("TrackGraph " + GuidToHex(pair.first) + ": edgeの形を作れませんでした。定義を保持します");
+            warnings.push_back({"形を作れない線路があります", "TrackGraph " + GuidToHex(pair.first), true});
         }
     }
     //自動カントの edge は、隣の curve が出そろってからつなぎ目の値を決め直す。
@@ -264,13 +266,15 @@ TrackGraph TrackGraphFromJson(const nlohmann::json& json) {
             result.speedSignals.push_back(signal);
         }
     }
-    const std::vector<std::string> repairs = SanitizeTrackGraph(result);
+    const std::vector<rs::core::LayoutWarning> repairs = SanitizeTrackGraph(result);
     warnings.insert(warnings.end(), repairs.begin(), repairs.end());
     // 名前を持たない古い保存データの分岐に、既定名を振る。
     AssignDefaultPointNames(result);
-    const std::vector<std::string> problems = ValidateTrackGraph(result);
+    const std::vector<rs::core::LayoutWarning> problems = ValidateTrackGraph(result);
     warnings.insert(warnings.end(), problems.begin(), problems.end());
-    for (const std::string& warning : warnings) spdlog::warn("[{}] {}", kLogTag, warning);
+    if (outWarnings != nullptr) outWarnings->insert(outWarnings->end(), warnings.begin(), warnings.end());
+    else for (const rs::core::LayoutWarning& warning : warnings)
+        spdlog::warn("[layout] {}: {}", warning.summary, warning.detail);
     return result;
 }
 

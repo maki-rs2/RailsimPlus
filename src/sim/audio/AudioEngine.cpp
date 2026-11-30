@@ -9,8 +9,7 @@ namespace rs::sim {
 bool AudioEngine::Init() {
     if (!deviceContext_.Init()) return false;
     if (deviceContext_.ConsumeReinitFlag()) {
-        sourceManager_.DiscardOpenAlResources();
-        DiscardPlacedAndWheelResources();
+        DiscardDeviceResources();
     }
     sourceManager_.RecreateBuffers();
     return true;
@@ -26,8 +25,7 @@ void AudioEngine::Shutdown() {
         wheelSoundPool_.Shutdown();
         bufferCache_.Release();
     } else {
-        sourceManager_.DiscardOpenAlResources();
-        DiscardPlacedAndWheelResources();
+        DiscardDeviceResources();
     }
     sourceManager_.ClearSounds();
     deviceContext_.Shutdown();
@@ -41,12 +39,10 @@ bool AudioEngine::Update() {
     const bool wasValid = deviceContext_.IsValid();
     const bool isValid = deviceContext_.Update();
     if (deviceContext_.ConsumeReinitFlag()) {
-        sourceManager_.DiscardOpenAlResources();
-        DiscardPlacedAndWheelResources();
+        DiscardDeviceResources();
         sourceManager_.RecreateBuffers();
     } else if (wasValid && !isValid) {
-        sourceManager_.DiscardOpenAlResources();
-        DiscardPlacedAndWheelResources();
+        DiscardDeviceResources();
     }
     if (!isValid) return false;
 
@@ -57,6 +53,11 @@ bool AudioEngine::Update() {
 bool AudioEngine::LoadSound(const std::string& id, const std::wstring& wavPath) {
     if (!deviceContext_.IsValid()) return false;
     return sourceManager_.LoadSound(id, wavPath);
+}
+
+bool AudioEngine::LoadSound(const std::string& id, std::span<const std::uint8_t> bytes, const std::string& label) {
+    if (!deviceContext_.IsValid()) return false;
+    return sourceManager_.LoadSound(id, bytes, label);
 }
 
 void AudioEngine::PlaySound(const std::string& id, float volume, float pitch, float pan) {
@@ -92,9 +93,22 @@ void AudioEngine::PlayWheelSounds(const std::vector<WheelSoundEvent>& events) {
     wheelSoundPool_.Play(events, userTrainVolume_);
 }
 
-void AudioEngine::DiscardPlacedAndWheelResources() {
+void AudioEngine::DiscardDeviceResources() {
+    sourceManager_.DiscardOpenAlResources();
+    DiscardPlacedResources();
+    DiscardWheelResources();
+    DiscardBufferCache();
+}
+
+void AudioEngine::DiscardPlacedResources() {
     placedSoundPool_.DiscardOpenAlResources();
+}
+
+void AudioEngine::DiscardWheelResources() {
     wheelSoundPool_.DiscardOpenAlResources();
+}
+
+void AudioEngine::DiscardBufferCache() {
     bufferCache_.Discard();
 }
 

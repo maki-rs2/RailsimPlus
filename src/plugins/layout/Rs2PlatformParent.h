@@ -12,6 +12,8 @@
 //
 #pragma once
 
+#include "../../core/LayoutWarning.h"
+
 #include <functional>
 #include <optional>
 #include <string>
@@ -50,7 +52,7 @@ struct ParentedRailWay {
 // warnings に積む(そのレールは通常のレールとして取り込まれる)。
 std::vector<ParentedRailWay> FindParentedRailWays(const Rs2Scene& scene,
                                                   const StationParentLookup& lookup,
-                                                  std::vector<std::string>& warnings);
+                                                  std::vector<rs::core::LayoutWarning>& warnings);
 
 // FindParentedRailWays の結果で scene を書き換える。SplitList を休止ワールドへ変換し、両端の
 // コネクタの Splitter を変換後の端点にそろえる。同じ駅・同じ部品の親つきレールだけが刺さる

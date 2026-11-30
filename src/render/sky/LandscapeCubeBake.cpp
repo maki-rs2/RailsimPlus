@@ -22,7 +22,7 @@ bool LandscapeCube::Impl::CreatePipelines() {
     rootSigMesh = CreateAtmosphereRootSignature(native, 1, kFaceConstantDwords, 0, true);
     rootSigDownsample = CreateAtmosphereRootSignature(native, 1, kDownsampleConstantDwords);
     if (!rootSigMesh || !rootSigDownsample) {
-        spdlog::warn("[landscape] ルート署名を作れません");
+        spdlog::warn("[landscape] ルートシグネチャの作成に失敗しました");
         return false;
     }
 
@@ -33,7 +33,7 @@ bool LandscapeCube::Impl::CreatePipelines() {
     ComPtr<ID3DBlob> fullVs = CompileAtmosphereShader(downSource, "FullscreenVS", "vs_5_0", false);
     ComPtr<ID3DBlob> downPs = CompileAtmosphereShader(downSource, "DownsamplePS", "ps_5_0", false);
     if (!meshVs || !meshPs || !fullVs || !downPs) {
-        spdlog::warn("[landscape] 焼き込みのシェーダをコンパイルできません");
+        spdlog::warn("[landscape] 焼き込みのシェーダのコンパイルに失敗しました");
         return false;
     }
 
@@ -61,7 +61,7 @@ bool LandscapeCube::Impl::CreatePipelines() {
     pd.SampleDesc.Count = 1;
     const HRESULT meshResult = device->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&psoMesh));
     if (FAILED(meshResult)) {
-        spdlog::warn("[landscape] メッシュ描画のPSOを作れません (hr=0x{:08x})", static_cast<unsigned>(meshResult));
+        spdlog::warn("[landscape] メッシュ描画のPSOの作成に失敗しました(hr=0x{:08x})", static_cast<unsigned>(meshResult));
         return false;
     }
 

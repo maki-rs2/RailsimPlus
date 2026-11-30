@@ -14,6 +14,17 @@ void AddDiagnostic(std::vector<std::string>& outDiagnostics, const std::string& 
 
 } // namespace
 
+std::string ExpandLocalizedText(std::string text,
+                              std::initializer_list<std::pair<std::string_view, std::string_view>> arguments) {
+    for (const auto& [from, to] : arguments) {
+        if (from.empty()) continue;
+        for (std::size_t at = text.find(from); at != std::string::npos; at = text.find(from, at + to.size())) {
+            text.replace(at, from.size(), to);
+        }
+    }
+    return text;
+}
+
 Localization Localization::FromJson(std::string_view jsonText, std::vector<std::string>& outDiagnostics) {
     Localization localization;
     nlohmann::json root;

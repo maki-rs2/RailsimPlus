@@ -160,7 +160,7 @@ std::uint32_t LensFlarePass::Impl::PackFrame(const LensFlareFrame& frame, std::u
         if (count >= kMaxFlareInstances) {
             if (!warnedOverflow) {
                 warnedOverflow = true;
-                spdlog::warn("[lens_flare] 要素が上限 {} を超えたので、超えた分は描きません", kMaxFlareInstances);
+                spdlog::warn("[lens_flare] 要素が上限{}を超えたため、超えた分を切り捨てます", kMaxFlareInstances);
             }
             break;
         }
@@ -215,7 +215,7 @@ void LensFlarePass::Record(const rs::rhi::CommandList& commandList, rs::rhi::Cpu
         static_cast<std::uint32_t>(std::min<std::size_t>(frame.lights.size(), kMaxFlareLights));
     if (frame.lights.size() > kMaxFlareLights && !impl_->warnedOverflow) {
         impl_->warnedOverflow = true;
-        spdlog::warn("[lens_flare] 光源が上限 {} を超えたので、超えた分は使いません", kMaxFlareLights);
+        spdlog::warn("[lens_flare] 光源が上限{}を超えたため、超えた分を切り捨てます", kMaxFlareLights);
     }
     std::uint8_t* base = impl_->uploadMapped[ring];
     const std::uint32_t instanceCount = impl_->PackFrame(frame, base, lightCount);
@@ -243,6 +243,7 @@ void LensFlarePass::Record(const rs::rhi::CommandList& commandList, rs::rhi::Cpu
     constants.flareHdrIntensity = frame.flareHdrIntensity;
     constants.whiteoutHdrLevel = frame.whiteoutHdrLevel;
     constants.sunAtmosphere = frame.sunAtmosphere ? 1u : 0u;
+    constants.sunCloud = frame.sunCloud ? 1u : 0u;
 
     ID3D12GraphicsCommandList* list = commandList.Native();
     const D3D12_CPU_DESCRIPTOR_HANDLE rtvHandle = {rtv.ptr};
@@ -264,6 +265,8 @@ void LensFlarePass::Record(const rs::rhi::CommandList& commandList, rs::rhi::Cpu
                                          impl_->GpuHandle(impl_->firstSrvIndex + kFirstTextureSrvOffset));
     // 太陽に掛けないときも、テーブルは有効な枠を指しておく(シェーダは読まない)。
     list->SetGraphicsRootDescriptorTable(kRootTransmittanceTable, impl_->GpuHandle(frame.transmittanceSrvIndex));
+    list->SetGraphicsRootDescriptorTable(kRootCloudSunTable,
+                                         impl_->GpuHandle(frame.sunCloud ? frame.cloudSunSrvIndex : frame.transmittanceSrvIndex));
     list->SetGraphicsRoot32BitConstants(kRootConstants, kFlareConstantDwords, &constants, 0);
 
     constexpr UINT kQuadVertexCount = 6;      // 板(三角形2つ)

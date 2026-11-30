@@ -11,6 +11,10 @@ Texture2DArray<float> gBindlessTex2DArrR[] : register(t0, space103);
 Texture3D<float4> gBindlessTex3D[] : register(t0, space104);
 TextureCube<float4> gBindlessTexCube[] : register(t0, space105);
 RWTexture3D<float4> gBindlessRwTex3D[] : register(u0, space106);
+RWTexture2D<float4> gBindlessRwTex2D[] : register(u0, space107);
+RWTexture2D<float2> gBindlessRwTex2DRg[] : register(u0, space108);
+RWTexture2D<float> gBindlessRwTex2DR[] : register(u0, space109);
+ByteAddressBuffer gBindlessRawBuf[] : register(t0, space110);
 )HLSL";
 
 } // namespace rs::render

@@ -193,6 +193,38 @@ void MoveNodeCommand::Revert(TrackGraph& graph) {
 }
 
 // =========================== SetEdgePropertyCommand ===========================
+namespace {
+
+using rs::world::TrackEdge;
+
+// Apply と Revert が同じ一覧を使う(項目を足すときはここだけ直す)。
+struct EdgeFields {
+    template <class Visit>
+    void operator()(Visit visit) const {
+        visit(MakeFieldLink(&EdgePropertyDelta::speedLimitKmh, &TrackEdge::speedLimitKmh));
+        visit(MakeFieldLink(&EdgePropertyDelta::cantA, &TrackEdge::cantA));
+        visit(MakeFieldLink(&EdgePropertyDelta::cantB, &TrackEdge::cantB));
+        visit(MakeFieldLink(&EdgePropertyDelta::cantMid, &TrackEdge::cantMid));
+        visit(MakeFieldLink(&EdgePropertyDelta::cantTransitionRatio, &TrackEdge::cantTransitionRatio));
+        visit(MakeFieldLink(&EdgePropertyDelta::cantPoints, &TrackEdge::cantPoints));
+        visit(MakeFieldLink(&EdgePropertyDelta::cantAuto, &TrackEdge::cantAuto));
+        visit(MakeFieldLink(&EdgePropertyDelta::cantAutoMax, &TrackEdge::cantAutoMax));
+        visit(MakeFieldLink(&EdgePropertyDelta::pluginSections, &TrackEdge::pluginSections));
+        visit(MakeFieldLink(&EdgePropertyDelta::refit, &TrackEdge::refit));
+        visit(MakeFieldLink(&EdgePropertyDelta::trackEdges, &TrackEdge::trackEdges));
+        visit(MakeFieldLink(&EdgePropertyDelta::detachedFromCenterline, &TrackEdge::detachedFromCenterline));
+    }
+};
+
+// カント/緩和曲線の指定が入っているか(速度制限と装飾は幾何に影響しない)。
+bool AffectsEdgeShape(const EdgePropertyDelta& delta) {
+    return delta.cantA.has_value() || delta.cantB.has_value() || delta.cantMid.has_value() ||
+           delta.cantTransitionRatio.has_value() || delta.cantPoints.has_value() ||
+           delta.cantAuto.has_value() || delta.cantAutoMax.has_value() || delta.refit.has_value();
+}
+
+} // namespace
+
 SetEdgePropertyCommand::SetEdgePropertyCommand(Guid edgeGuid, EdgePropertyDelta delta)
     : edgeGuid_(edgeGuid), delta_(std::move(delta)) {}
 
@@ -205,31 +237,14 @@ void SetEdgePropertyCommand::Apply(TrackGraph& graph) {
     TrackEdge& e = it->second;
     oldValues_ = EdgePropertyDelta{};
     savedSections_ = rs::world::CaptureEdgeSections(graph, {edgeGuid_});
-    changed_ = false;
-    changed_ |= ApplyOptionalField(delta_.speedLimitKmh, e.speedLimitKmh, oldValues_.speedLimitKmh);
-    changed_ |= ApplyOptionalField(delta_.cantA, e.cantA, oldValues_.cantA);
-    changed_ |= ApplyOptionalField(delta_.cantB, e.cantB, oldValues_.cantB);
-    changed_ |= ApplyOptionalField(delta_.cantMid, e.cantMid, oldValues_.cantMid);
-    changed_ |= ApplyOptionalField(delta_.cantTransitionRatio, e.cantTransitionRatio,
-                       oldValues_.cantTransitionRatio);
-    changed_ |= ApplyOptionalField(delta_.cantPoints, e.cantPoints, oldValues_.cantPoints);
-    changed_ |= ApplyOptionalField(delta_.cantAuto, e.cantAuto, oldValues_.cantAuto);
-    changed_ |= ApplyOptionalField(delta_.cantAutoMax, e.cantAutoMax, oldValues_.cantAutoMax);
-    changed_ |= ApplyOptionalField(delta_.pluginSections, e.pluginSections, oldValues_.pluginSections);
-    changed_ |= ApplyOptionalField(delta_.refit, e.refit, oldValues_.refit);
-    changed_ |= ApplyOptionalField(delta_.trackEdges, e.trackEdges, oldValues_.trackEdges);
-    changed_ |= ApplyOptionalField(delta_.detachedFromCenterline, e.detachedFromCenterline,
-                       oldValues_.detachedFromCenterline);
+    changed_ = ApplyFieldLinks(delta_, e, oldValues_, EdgeFields{});
     hadOld_ = true;
 
     // カント/緩和曲線の指定が変わったら spline を再生成する（速度制限と装飾は幾何に影響しない）。
-    if (delta_.cantA.has_value() || delta_.cantB.has_value() || delta_.cantMid.has_value() ||
-        delta_.cantTransitionRatio.has_value() || delta_.cantPoints.has_value() ||
-        delta_.cantAuto.has_value() ||
-        delta_.cantAutoMax.has_value() || delta_.refit.has_value()) {
+    if (AffectsEdgeShape(delta_)) {
         if (!rs::world::RebuildEdgeSpline(graph, e) && delta_.refit.has_value()) {
             // 緩和曲線の指定で形を作れなければ、指定ごと取り消す。
-            spdlog::warn("[edge] 緩和曲線の指定で形を作れないため変更を取り消し");
+            spdlog::warn("[edge] 緩和曲線の指定で形を作れないため、変更を取り消しました");
             Revert(graph);
             hadOld_ = false;
         } else {
@@ -244,24 +259,9 @@ void SetEdgePropertyCommand::Revert(TrackGraph& graph) {
     auto it = graph.edges.find(edgeGuid_);
     if (it == graph.edges.end()) return;
     TrackEdge& e = it->second;
-    RestoreOptionalField(oldValues_.speedLimitKmh, e.speedLimitKmh);
-    RestoreOptionalField(oldValues_.cantA, e.cantA);
-    RestoreOptionalField(oldValues_.cantB, e.cantB);
-    RestoreOptionalField(oldValues_.cantMid, e.cantMid);
-    RestoreOptionalField(oldValues_.cantTransitionRatio, e.cantTransitionRatio);
-    RestoreOptionalField(oldValues_.cantPoints, e.cantPoints);
-    RestoreOptionalField(oldValues_.cantAuto, e.cantAuto);
-    RestoreOptionalField(oldValues_.cantAutoMax, e.cantAutoMax);
-    RestoreOptionalField(oldValues_.pluginSections, e.pluginSections);
-    RestoreOptionalField(oldValues_.refit, e.refit);
-    RestoreOptionalField(oldValues_.trackEdges, e.trackEdges);
-    RestoreOptionalField(oldValues_.detachedFromCenterline, e.detachedFromCenterline);
+    RestoreFieldLinks(oldValues_, e, EdgeFields{});
 
-    if (oldValues_.cantA.has_value() || oldValues_.cantB.has_value() ||
-        oldValues_.cantMid.has_value() || oldValues_.cantTransitionRatio.has_value() ||
-        oldValues_.cantPoints.has_value() ||
-        oldValues_.cantAuto.has_value() || oldValues_.cantAutoMax.has_value() ||
-        oldValues_.refit.has_value()) {
+    if (AffectsEdgeShape(oldValues_)) {
         rs::world::RebuildEdgeSpline(graph, e);
         rs::world::RebuildAutoCantAround(graph, {edgeGuid_});
     }

@@ -18,6 +18,8 @@ namespace rs::render {
 
 // 1フレームに出す灯具1件。style はフレームの間だけ生きていればよいので共有ポインタで持つ。
 struct HeadlightLight {
+    // フレームをまたいで同じ灯具を見分けるキー(照らす光の選択が、明るさの上げ下げに使う)。収集側が付ける。
+    std::uint64_t key = 0;
     rs::core::Vec3 position;
     rs::core::Vec3 direction;  // 灯具の向き(正規化済みでなくてよい)
     float maxDistance = 0.0f;  // Headlight の MaxDistance

@@ -13,12 +13,12 @@ std::vector<workspace::SignalPanelSignal> BuildSignalPanelSignals(const rs::worl
     result.reserve(graph.speedSignals.size());
     for (std::size_t index = 0; index < graph.speedSignals.size(); ++index) {
         const rs::world::SpeedSignal& source = graph.speedSignals[index];
-        const SignalBlockSignalRowViewModel row = action.SignalRow(source);
+        const SignalBlockViewModel::SignalRow row = action.SignalRow(source);
         workspace::SignalPanelSignal signal;
         signal.id_ = rs::world::GuidToHex(source.guid);
         signal.name_ = std::format("信号{}", index + 1);
         signal.direction_ = source.direction >= 0 ? "forward" : "reverse";
-        for (const SignalBlockStageViewModel& stage : row.stages) {
+        for (const SignalBlockViewModel::Stage& stage : row.stages) {
             signal.stages_.push_back({std::to_string(stage.speedKmh), !signal.stages_.empty()});
         }
         for (const int speedKmh : row.addableSpeeds) signal.addableSpeeds_.push_back(std::to_string(speedKmh));

@@ -10,10 +10,14 @@
 
 namespace rs::app::rmlui {
 
+namespace {
+constexpr const char* kUpdateStatusKey = "gsUpdateStatus";
+} // namespace
+
 void RmlUiGameSettingsView::RegisterAboutModel(Rml::DataModelConstructor& constructor) {
     model_->appVersion = RS_APP_VERSION;
     constructor.Bind("gsAppVersion", &model_->appVersion);
-    constructor.Bind("gsUpdateStatus", &model_->updateStatus);
+    constructor.Bind(kUpdateStatusKey, &model_->updateStatus);
     constructor.Bind("gsUpdateButton", &model_->updateButton);
     constructor.Bind("gsUpdateNote", &model_->updateNote);
     constructor.Bind("gsUpdateCheckEnabled", &model_->updateCheckEnabled);
@@ -34,7 +38,7 @@ void RmlUiGameSettingsView::UpdateAboutModel() {
     const UpdateScreenInput input = MakeUpdateScreenInput(checker, downloader);
     const UpdateScreen screen = BuildUpdateScreen(refs_->localization, input);
     updateButton_ = screen.button;
-    UpdateVariable(modelHandle_, "gsUpdateStatus", model_->updateStatus, screen.status);
+    UpdateVariable(modelHandle_, kUpdateStatusKey, model_->updateStatus, screen.status);
     UpdateVariable(modelHandle_, "gsUpdateNote", model_->updateNote, screen.note);
     UpdateVariable(modelHandle_, "gsUpdateButton", model_->updateButton, std::string(UpdateButtonName(screen.button)));
     UpdateVariable(modelHandle_, "gsCanCheckUpdate", model_->canCheckUpdate, checker != nullptr && checker->CanCheck());

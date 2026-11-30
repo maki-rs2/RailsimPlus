@@ -33,7 +33,7 @@ void BuildHeadlightAttachments(const rs::legacy_pi::PluginDefinition& def, const
         if (!headlight.lensFlare.has_value()) continue;
         const int partDefIndex = FindPartIndexByLabel(def, headlight.attachObject);
         if (partDefIndex < 0) {
-            spdlog::warn("[headlight_attachment] skipped AttachObject '{}': part was not found",
+            spdlog::warn("[headlight_attachment] AttachObject '{}'を飛ばしました: パーツが見つかりません",
                          headlight.attachObject);
             continue;
         }

@@ -10,6 +10,7 @@
 #include "../schema/sidecar/StationSidecar.h"
 #include "PluginPaths.h"
 #include "../schema/PluginSchema.h"
+#include "../schema/Rs1PluginConvert.h"
 
 namespace rs::legacy_plugin {
 
@@ -73,22 +74,36 @@ std::size_t FindPluginHeaderEnd(const std::string& utf8) {
 }
 
 PluginHeaderReadResult ReadPluginHeader(const std::wstring& folder) {
+    return ReadPluginHeader(folder, L"");
+}
+
+PluginHeaderReadResult ReadPluginHeader(const std::wstring& folder, const std::wstring& definitionFileName) {
     PluginHeaderReadResult result;
 
-    const std::vector<std::wstring> definitionFiles = FindDefinitionFiles(folder);
-    if (definitionFiles.empty()) {
-        result.noDefinition = true;
-        return result;
+    std::wstring definitionFile;
+    if (definitionFileName.empty()) {
+        const std::vector<std::wstring> definitionFiles = FindDefinitionFiles(folder);
+        if (definitionFiles.empty()) {
+            result.noDefinition = true;
+            return result;
+        }
+        definitionFile = definitionFiles.front();
+    } else {
+        definitionFile = ResolvePath(folder, rs::platform_text::WideToUtf8(definitionFileName));
     }
-    const std::wstring& definitionFile = definitionFiles.front();
+    result.definitionPathUtf8 = rs::platform_text::WideToUtf8(definitionFile);
 
     bool readOk = false;
     std::string text = rs::platform_text::ReadFileAsUtf8(definitionFile, readOk);
     if (!readOk) return result;
+    rs::legacy_pi::Diagnostics diagnostics;
+    const rs::legacy_pi::PluginType type =
+        rs::legacy_pi::Rs1PluginTypeFromPath(rs::platform_text::WideToUtf8(definitionFile));
+    if (type != rs::legacy_pi::PluginType::Unknown)
+        text = rs::legacy_pi::ConvertRs1Plugin(text, type, diagnostics);
     const std::size_t headerEnd = FindPluginHeaderEnd(text);
     if (headerEnd != std::string::npos) text.resize(headerEnd);
 
-    rs::legacy_pi::Diagnostics diagnostics;
     const rs::legacy_pi::PiDocument doc = rs::legacy_pi::Parse(text, diagnostics);
     for (const rs::legacy_pi::PiBlock& node : doc.nodes) {
         if (node.name != "PluginHeader") continue;

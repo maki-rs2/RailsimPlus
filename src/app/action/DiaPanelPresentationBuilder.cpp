@@ -2,6 +2,7 @@
 // DiaPanelPresentationBuilder.cpp
 //
 #include "DiaPanelPresentationBuilder.h"
+#include "RoutineListEdit.h"
 
 #include "DiaPanelBranchBuilder.h"
 
@@ -275,10 +276,7 @@ void CarryConditionsOpen(const DiaPanelLayer& oldLayer, DiaPanelLayer& newLayer)
     }
 }
 
-template <typename T>
-const T* At(const std::vector<T>& values, int index) {
-    return index >= 0 && static_cast<std::size_t>(index) < values.size() ? &values[static_cast<std::size_t>(index)] : nullptr;
-}
+using routine_list_edit::At;
 
 // 開いていた番線の、要素ごとの発車時刻の開閉を戻す(層のキーで探す)。
 void CarryTimesOpen(const DiaPanelTarget& oldTarget, DiaPanelTarget& newTarget) {
@@ -305,9 +303,9 @@ std::string FormationName(const DiaPanelBuildInput& input, const rs::world::Guid
 
 std::string TagLabel(const DiaPanelBuildInput& input, int tagId) {
     for (const DiaPanelTagName& tag : input.tags) {
-        if (tag.id == tagId) return "タグ:" + tag.label;
+        if (tag.id == tagId) return tag.label;
     }
-    return "タグ:#" + std::to_string(tagId);
+    return "(削除されたタグ)";
 }
 
 } // namespace dia_builder
@@ -326,7 +324,7 @@ DiaPanelPresentation BuildDiaPanelPresentation(const DiaPanelBuildInput& input) 
         panel.layerCatalog_.push_back({formation.name, false, kDiaFormationLayerKey, formation.id});
     }
     for (const DiaPanelTagName& tag : input.tags) {
-        panel.layerCatalog_.push_back({"タグ:" + tag.label, false, rs::world::TagRoutineLayerKey(tag.id), {}});
+        panel.layerCatalog_.push_back({tag.label, false, rs::world::TagRoutineLayerKey(tag.id), {}, true});
     }
     panel.RefreshDerived();
     return panel;

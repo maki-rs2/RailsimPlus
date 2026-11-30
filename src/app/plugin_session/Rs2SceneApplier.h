@@ -10,6 +10,8 @@
 //
 #pragma once
 
+#include "../../core/LayoutWarning.h"
+
 #include <string>
 #include <vector>
 
@@ -52,7 +54,7 @@ struct Rs2SceneImportResult {
     size_t pluginFoldersLoaded = 0, pluginFoldersFailed = 0;
     // 読めなかったレール系プラグインのフォルダ(warningsに理由を載せたもの)。
     std::vector<std::string> failedPluginFolders;
-    std::vector<std::string> warnings;
+    std::vector<rs::core::LayoutWarning> warnings;
     // このSceneのAddress→Guid解決マップ(WarpList取り込み用)。
     rs::legacy_layout::AddressMap addresses;
     rs::legacy_layout::Rs2PendingTrainRoutines pendingTrainRoutines;

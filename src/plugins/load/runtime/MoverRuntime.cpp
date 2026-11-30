@@ -1,12 +1,8 @@
 #include "MoverRuntime.h"
 
-#include "../../../core/Epsilon.h"
-
 #include <cmath>
-#include <cstring>
 #include <map>
 #include <mutex>
-#include <numbers>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -17,43 +13,6 @@ namespace rs::legacy_plugin {
 using rs::legacy_pi::StaticCustomizer;
 
 namespace {
-
-// axis を正規化する。ゼロベクトルなら Z 軸（RotationAxis 省略時の既定）に倒す。
-void NormalizeAxisOrDefaultZ(float& x, float& y, float& z) {
-    float len = std::sqrt(x * x + y * y + z * z);
-    if (len < rs::core::kNormalizeLengthEps) {
-        x = 0; y = 0; z = 1;
-        return;
-    }
-    x /= len; y /= len; z /= len;
-}
-
-// 軸 (x,y,z)（正規化済み）まわり角度 deg[度] の回転行列（row-major, row-vector）。
-rs::core::Mat4 AxisAngleRotation(float x, float y, float z, float deg) {
-    float rad = deg * std::numbers::pi_v<float> / 180.0f;
-    float c = std::cos(rad), s = std::sin(rad), t = 1.0f - c;
-    rs::core::Mat4 m = rs::core::Mat4::Identity();
-    m.m[0]  = t * x * x + c;
-    m.m[1]  = t * x * y + s * z;
-    m.m[2]  = t * x * z - s * y;
-    m.m[3]  = 0;
-    m.m[4]  = t * x * y - s * z;
-    m.m[5]  = t * y * y + c;
-    m.m[6]  = t * y * z + s * x;
-    m.m[7]  = 0;
-    m.m[8]  = t * x * z + s * y;
-    m.m[9]  = t * y * z - s * x;
-    m.m[10] = t * z * z + c;
-    m.m[11] = 0;
-    m.m[12] = 0; m.m[13] = 0; m.m[14] = 0; m.m[15] = 1;
-    return m;
-}
-
-rs::core::Mat4 Translation(float x, float y, float z) {
-    rs::core::Mat4 m = rs::core::Mat4::Identity();
-    m.m[12] = x; m.m[13] = y; m.m[14] = z;
-    return m;
-}
 
 // 緩急の指定が無い(両端とも0)ときは直線なので表を持たない。
 // 表は(始点, 終点)の緩急だけで決まり、作るのに数百マイクロ秒かかる(1000分割×二分探索)。
@@ -110,7 +69,7 @@ float PartMoverRuntime::EasedPhase(size_t groupIdx, size_t itemIdx, float phase)
 bool PartMoverRuntime::ItemSettled(const rs::legacy_pi::StaticCustomizer& item,
                                     const MoverItemState& state, bool groupActive) {
     if (item.kind == StaticCustomizer::Kind::AnalogClock) return false; // 時刻は常に進むため常に未静止扱い(安全側)
-    if (item.kind == StaticCustomizer::Kind::TrackingMove && state.phase != 0.0f) return false;
+    if (IsTracking(item.kind) && state.phase != 0.0f) return false;
     if (state.delayRemaining > 0.0f) return false;
     if (item.kind == StaticCustomizer::Kind::DynamicRotate) {
         if (state.curSpeedDegPerSec != 0.0f || groupActive) return false;
@@ -121,7 +80,9 @@ bool PartMoverRuntime::ItemSettled(const rs::legacy_pi::StaticCustomizer& item,
 
 void PartMoverRuntime::Build(const rs::legacy_pi::ModelPart& part) {
     groups_.clear();
+    groupGates_.clear();
     trackingMoves_.clear();
+    trackingRotations_.clear();
     active_.clear();
     itemStates_.clear();
     itemEases_.clear();
@@ -143,6 +104,7 @@ void PartMoverRuntime::Build(const rs::legacy_pi::ModelPart& part) {
     //  別名として受理しているため同じ扱いにする)
     if (part.kind != "Object3D" && part.kind != "Object" && part.kind != "Model") return;
     trackingMoves_ = part.trackingMoves;
+    trackingRotations_ = part.trackingRotations;
 
     // 既存グループに同一トリガ(chain構造が完全一致)があれば追加、無ければ新規グループ。
     // カスタマイザが数万個あるプラグイン(駅のドアなど)で、グループを先頭から探すと二乗の時間がかかるため、
@@ -161,6 +123,8 @@ void PartMoverRuntime::Build(const rs::legacy_pi::ModelPart& part) {
     }
 
     active_.assign(groups_.size(), false);
+    groupGates_.assign(groups_.size(), rs::legacy_pi::SwitchDependencyGate{});
+    for (size_t i = 0; i < groups_.size(); ++i) groupGates_[i].AddTrigger(groups_[i].trig);
     itemStates_.assign(groups_.size(), {});
     itemEases_.assign(groups_.size(), {});
     for (size_t i = 0; i < groups_.size(); ++i) {
@@ -171,7 +135,7 @@ void PartMoverRuntime::Build(const rs::legacy_pi::ModelPart& part) {
             itemEases_[i].push_back(BuildItemEase(item.timing));
             itemStates_[i][k].usesPhase = item.kind == StaticCustomizer::Kind::Move ||
                                           item.kind == StaticCustomizer::Kind::Rotate ||
-                                          item.kind == StaticCustomizer::Kind::TrackingMove;
+                                          IsTracking(item.kind);
         }
         if (groups_[i].trig.chain.empty()) {
             // Always(空chain)トリガは Build 時点から適用済み扱い（即時 active, phase=1）。
@@ -212,7 +176,7 @@ bool PartMoverRuntime::HasTimeDrivenItems() const {
         for (const StaticCustomizer& item : group.items) {
             if (item.kind == StaticCustomizer::Kind::DynamicRotate ||
                 item.kind == StaticCustomizer::Kind::AnalogClock ||
-                item.kind == StaticCustomizer::Kind::TrackingMove)
+                IsTracking(item.kind))
                 return true;
         }
     }
@@ -221,6 +185,12 @@ bool PartMoverRuntime::HasTimeDrivenItems() const {
 
 void PartMoverRuntime::SetGroupActive(size_t groupIdx, bool active) {
     if (groupIdx >= groups_.size()) return;
+    // 外から目標状態を変えたグループは、次に世代が進んだとき、参照する値が同じでも判定し直す。
+    groupGates_[groupIdx].Invalidate();
+    ApplyGroupActive(groupIdx, active);
+}
+
+void PartMoverRuntime::ApplyGroupActive(size_t groupIdx, bool active) {
     active_[groupIdx] = active;
     const std::vector<StaticCustomizer>& items = groups_[groupIdx].items;
     std::vector<MoverItemState>& states = itemStates_[groupIdx];
@@ -252,11 +222,12 @@ void PartMoverRuntime::UpdateActivation(const rs::legacy_pi::SwitchResolver& res
     // AND評価。SwitchCase の Default は TriggerStep::declaredCaseValues
     // 単体で完結するため、他グループを横断スキャンする2段階判定は不要）。
     for (size_t i = 0; i < groups_.size(); ++i) {
+        if (!groupGates_[i].Changed(resolve)) continue;
         bool active = rs::legacy_pi::IsTriggerActive(groups_[i].trig, resolve);
         // エッジトリガ: 実際に状態が変化したときのみ SetGroupActive を呼ぶ。
         // 毎フレーム呼ぶと delayRemaining が preDelay に戻り続けて遅延が
         // 永久に消化されず（phase が進まず）可動部が動かなくなるため。
-        if (active != active_[i]) SetGroupActive(i, active);
+        if (active != active_[i]) ApplyGroupActive(i, active);
     }
 }
 
@@ -336,63 +307,6 @@ void PartMoverRuntime::Update(float dt, float dynamicSpeedScale, double clockSec
     pendingItems_.resize(keptCount);
     settled_ = pendingItems_.empty();
     localDirty_ = true;
-}
-
-void PartMoverRuntime::ComposeLocal(float out[16], const rs::core::Mat4& base,
-                                   const TrackingTargetTable* targets,
-                                   const rs::core::Mat4* placementToWorld) {
-    if (!localDirty_ && !(HasTrackingMoves() && !Settled())) {
-        std::memcpy(out, cachedLocal_.m, sizeof(cachedLocal_.m));
-        return;
-    }
-    rs::core::Mat4 acc = rs::core::Mat4::Identity();
-    for (size_t g = 0; g < groups_.size(); ++g) {
-        const std::vector<StaticCustomizer>& items = groups_[g].items;
-        const std::vector<MoverItemState>& states = itemStates_[g];
-        for (size_t i = 0; i < items.size(); ++i) {
-            // 位相0の Move/Rotate は単位行列(緩急表も0で0を返す)なので、掛け算を飛ばす。
-            if (states[i].usesPhase && states[i].phase == 0.0f) continue;
-            const StaticCustomizer& c = items[i];
-            float phase = states[i].usesPhase ? EasedPhase(g, i, states[i].phase) : states[i].phase;
-            rs::core::Mat4 m;
-            if (c.kind == StaticCustomizer::Kind::Move) {
-                m = Translation(phase * c.dispX, phase * c.dispY, phase * c.dispZ);
-            } else if (c.kind == StaticCustomizer::Kind::TrackingMove) {
-                rs::core::DVec3 displacement{c.dispX, c.dispY, c.dispZ};
-                if (targets && placementToWorld && c.trackingIndex < trackingMoves_.size()) {
-                    const rs::legacy_pi::TrackingMoveCustomizer& move = trackingMoves_[c.trackingIndex];
-                    const TrackingTargetTable::const_iterator target = targets->find(move.trackingId);
-                    if (target != targets->end()) {
-                        displacement = SolveTrackingMove(ComposeTrackingWorld(acc, base, *placementToWorld),
-                                                        move, target->second).displacement;
-                    }
-                }
-                m = Translation(static_cast<float>(phase * displacement.x),
-                                static_cast<float>(phase * displacement.y),
-                                static_cast<float>(phase * displacement.z));
-            } else if (c.kind == StaticCustomizer::Kind::DynamicRotate) {
-                float ax = c.axisX, ay = c.axisY, az = c.axisZ;
-                NormalizeAxisOrDefaultZ(ax, ay, az);
-                m = AxisAngleRotation(ax, ay, az, states[i].angleDeg);
-            } else if (c.kind == StaticCustomizer::Kind::AnalogClock) {
-                // RailSim II の obj->RotZ 相当。RotationAxis指定は無くローカルZ軸固定。
-                m = AxisAngleRotation(0.0f, 0.0f, 1.0f, states[i].angleDeg);
-            } else {
-                float ax = c.axisX, ay = c.axisY, az = c.axisZ;
-                NormalizeAxisOrDefaultZ(ax, ay, az);
-                m = AxisAngleRotation(ax, ay, az, phase * c.angleDeg);
-            }
-            // 宣言順の最後の項目ほど自パーツのローカル原点に近い側(=先に適用)。
-            // 例: StaticMove→StaticRotation の宣言順では、まずRotationが自パーツ原点まわりに掛かり、その後にMoveが
-            // (回転済みの姿勢とは無関係な)固定方向オフセットとして加わる。
-            // 逆順(acc=mul(acc,m)、先にMove・後でRotateが全体を原点
-            // まわりに振る)ではRailSim IIと符号が逆になる。
-            acc = rs::core::Mat4::Mul(m, acc);
-        }
-    }
-    cachedLocal_ = acc;
-    localDirty_ = false;
-    std::memcpy(out, cachedLocal_.m, sizeof(cachedLocal_.m));
 }
 
 } // namespace rs::legacy_plugin

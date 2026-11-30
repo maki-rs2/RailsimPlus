@@ -27,6 +27,7 @@
 #include "../plugin_session/RailTieHeights.h"
 #include "BackBufferCapturePng.h"
 #include "HeadlessDevice.h"
+#include "../../platform/text/AsciiCase.h"
 
 namespace rs::app {
 namespace {
@@ -66,10 +67,13 @@ std::optional<plugin_browser::BrowserKind> ResolveKind(const std::string& folder
     return plugin_browser::BrowserKindFromPluginType(header.header.type);
 }
 
-// ワーカーへ1件だけ出して、結果が出るまで待つ。タイムアウトは false。
-bool RequestAndWait(plugin_browser::PluginImageWorker& worker, const plugin_browser::PluginImageRequest& request,
-                    plugin_browser::PluginImageResult& result, int priority = plugin_browser::kThumbnailPriority) {
+void RequestImage(plugin_browser::PluginImageWorker& worker, const plugin_browser::PluginImageRequest& request,
+                   int priority = plugin_browser::kThumbnailPriority) {
     worker.Post(request, priority);
+}
+
+// タイムアウトした場合は false を返す。
+bool WaitForImage(plugin_browser::PluginImageWorker& worker, plugin_browser::PluginImageResult& result) {
     const std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + kCaptureTimeout;
     while (std::chrono::steady_clock::now() < deadline) {
         std::vector<plugin_browser::PluginImageResult> results = worker.Drain(1);
@@ -95,26 +99,25 @@ struct CaptureGpu {
             return false;
         }
         if (!shared.Init(device.Get(), rs::render::kSceneHdrFormat)) {
-            spdlog::error("[thumbnail] 共有のPSOを作れませんでした");
+            spdlog::error("[thumbnail] 共有のPSOの作成に失敗しました");
             return false;
         }
         if (!tonemap.Init(rs::rhi::Device(device.Get()), rs::render::LoadTonemapParams())) {
-            spdlog::error("[thumbnail] トーンマップのPSOを作れませんでした");
+            spdlog::error("[thumbnail] トーンマップのPSOの作成に失敗しました");
             return false;
         }
         return true;
     }
 };
 
-// 統計を出して、pngPathUtf8 が空でなければ保存する。保存に失敗したら false。
-bool ReportAndSave(const rs::render::ImageData& image, int debugMessages, const std::string& pngPathUtf8) {
-    spdlog::info("[thumbnail] 撮影しました {}x{} 背景以外={:.1f}% D3D12の警告/エラー={}件", image.width,
+void ReportImage(const rs::render::ImageData& image, int debugMessages) {
+    spdlog::info("[thumbnail] 撮影しました: {}x{} 背景以外={:.1f}% D3D12の警告/エラー={}件", image.width,
                  image.height, ForegroundRatio(image) * 100.0, debugMessages);
+}
+
+bool SaveImage(const rs::render::ImageData& image, const std::string& pngPathUtf8) {
     if (pngPathUtf8.empty()) return true;
-    std::vector<std::string> log;
-    const bool saved = SaveBackBufferPng(pngPathUtf8, image.pixels, image.width, image.height, image.width * 4, log);
-    for (const std::string& line : log) spdlog::info("{}", line);
-    return saved;
+    return SaveBackBufferPng(pngPathUtf8, image.pixels, image.width, image.height, image.width * 4);
 }
 
 // "A;B;C" をフォルダの並びに分ける(空の要素は捨てる)。
@@ -153,11 +156,15 @@ int RunThumbnailCapture(const std::string& folderUtf8, const std::string& pngPat
         request.kind = plugin_browser::ImageKind::Thumbnail;
         request.folderUtf8 = folderUtf8;
         request.browserKind = *kind;
-        received = RequestAndWait(worker, request, result);
+        RequestImage(worker, request);
+        received = WaitForImage(worker, result);
         // 同じ受付をもう1回出して、1枚ごとの後片付け(メッシュ・テクスチャを手放す)が
         // 次の撮影に影響しないこと(同じ画像になること)を確かめる。
         request.id = 2;
-        received = received && RequestAndWait(worker, request, second);
+        if (received) {
+            RequestImage(worker, request);
+            received = WaitForImage(worker, second);
+        }
     }
     const int debugMessages = ReportDebugMessages(gpu.device.Get(), "thumbnail");
 
@@ -169,7 +176,8 @@ int RunThumbnailCapture(const std::string& folderUtf8, const std::string& pngPat
         spdlog::error("[thumbnail] 同じプラグインを続けて撮ると画像が変わります: {}", folderUtf8);
         return 1;
     }
-    return ReportAndSave(result.image, debugMessages, pngPathUtf8) ? 0 : 1;
+    ReportImage(result.image, debugMessages);
+    return SaveImage(result.image, pngPathUtf8) ? 0 : 1;
 }
 
 int RunLayingSetPreviewCapture(const std::string& foldersUtf8, const std::string& pngPathUtf8) {
@@ -198,20 +206,24 @@ int RunLayingSetPreviewCapture(const std::string& foldersUtf8, const std::string
         request.layingSerial = 1;
         spdlog::info("[laying-set] Rail高さ={} Tie高さ={}", request.layingHeights.maxRailHeight,
                      request.layingHeights.maxTieHeight);
-        received = RequestAndWait(worker, request, result, plugin_browser::kLayingSetPreviewPriority);
+        RequestImage(worker, request, plugin_browser::kLayingSetPreviewPriority);
+        received = WaitForImage(worker, result);
     }
     const int debugMessages = ReportDebugMessages(gpu.device.Get(), "laying-set");
     if (!received || !result.ok) {
         spdlog::error("[laying-set] 撮影に失敗しました: {}", foldersUtf8);
         return 1;
     }
-    return ReportAndSave(result.image, debugMessages, pngPathUtf8) ? 0 : 1;
+    ReportImage(result.image, debugMessages);
+    return SaveImage(result.image, pngPathUtf8) ? 0 : 1;
 }
 
 int RunTemplateThumbnailCapture(const std::string& templatePathUtf8, const std::string& pngPathUtf8) {
-    // テンプレートの種類は、置き場所のフォルダ名で決める(RailwayPluginSet か、それ以外=編成)。
+    // テンプレートの種類は、置き場所のフォルダ名で決める。
     const std::filesystem::path path(rs::platform_text::Utf8ToWide(templatePathUtf8));
-    const bool rail = path.parent_path().filename() == L"RailwayPluginSet";
+    const std::string folder = rs::platform_text::ToAsciiLower(rs::platform_text::WideToUtf8(path.parent_path().filename().wstring()));
+    const bool rail = folder == "railwaypluginset";
+    const bool scenery = folder == "stationbuildtemplate" || folder == "structbuildtemplate";
     CaptureGpu gpu;
     if (!gpu.Init()) return 1;
 
@@ -220,17 +232,20 @@ int RunTemplateThumbnailCapture(const std::string& templatePathUtf8, const std::
     {
         plugin_browser::PluginImageWorker worker(rs::rhi::Device(gpu.device.Get()), &gpu.shared, &gpu.tonemap);
         plugin_browser::PluginImageRequest request;
-        request.kind = rail ? plugin_browser::ImageKind::RailTemplate : plugin_browser::ImageKind::TrainTemplate;
+        request.kind = scenery ? plugin_browser::ImageKind::SceneryTemplate
+            : rail ? plugin_browser::ImageKind::RailTemplate : plugin_browser::ImageKind::TrainTemplate;
         request.templatePathUtf8 = templatePathUtf8;
         request.templateKey = 1;
-        received = RequestAndWait(worker, request, result, plugin_browser::kTemplateImagePriority);
+        RequestImage(worker, request, plugin_browser::kTemplateImagePriority);
+        received = WaitForImage(worker, result);
     }
     const int debugMessages = ReportDebugMessages(gpu.device.Get(), "template-thumbnail");
     if (!received || !result.ok) {
         spdlog::error("[template-thumbnail] 撮影に失敗しました: {}", templatePathUtf8);
         return 1;
     }
-    return ReportAndSave(result.image, debugMessages, pngPathUtf8) ? 0 : 1;
+    ReportImage(result.image, debugMessages);
+    return SaveImage(result.image, pngPathUtf8) ? 0 : 1;
 }
 
 } // namespace rs::app

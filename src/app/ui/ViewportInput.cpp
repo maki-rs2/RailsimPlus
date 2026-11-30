@@ -1,4 +1,5 @@
 #include "ViewportInput.h"
+#include "../plugin_session/LayoutSession.h"
 
 #include <cfloat>
 #include <cstring>
@@ -16,6 +17,7 @@
 #include "../scene/SceneRenderer.h"
 #include "PlacementDragInput.h"
 #include "ViewportInputInternal.h"
+#include "ViewportPointer.h"
 #include "../input/EscapeRouting.h"
 #include "ViewportPierBatchPlan.h"
 
@@ -35,20 +37,15 @@ namespace {
 // 匿名namespaceの外へ出した)。
 PlacementAttrs ResolvePlacementAttrs(const std::string& folderUtf8, const rs::world::Guid& edge,
                                      const rs::world::TrackGraph& graph,
-                                     const std::vector<rs::app::TrackPluginEntry>& entries) {
+                                     const rs::app::PluginSelector& selector) {
     PlacementAttrs attrs;
-    const rs::app::TrackPluginEntry* self = nullptr;
-    for (const rs::app::TrackPluginEntry& e : entries) {
-        if (e.folderUtf8 == folderUtf8) { self = &e; break; }
-    }
+    // 配置物のフォルダ名は、読み込んだ文書の表記のまま(大文字小文字・区切りが違うことがある)。
+    const rs::app::TrackPluginEntry* self = selector.FindTrackPluginEntry(folderUtf8);
     if (!self) return attrs;
-    if (self->type == rs::legacy_pi::PluginType::Pier) {
-        attrs.keepUpright = true;
-    } else if (self->type == rs::legacy_pi::PluginType::Pole) {
-        attrs.keepUpright = true;
+    if (self->type == rs::legacy_pi::PluginType::Pole) {
         const auto edgeIt = graph.edges.find(edge);
         if (edgeIt != graph.edges.end()) {
-            for (const rs::app::TrackPluginEntry& lineEntry : entries) {
+            for (const rs::app::TrackPluginEntry& lineEntry : selector.TrackPluginEntries()) {
                 if (lineEntry.type != rs::legacy_pi::PluginType::Line) continue;
                 if (!lineEntry.def.line.hasLineInfo) continue;
                 const bool onEdge =
@@ -73,8 +70,7 @@ namespace {
 ScreenPickCandidate MakeTrackPluginPickCandidate(const rs::core::Mat4& worldMatrix,
                                                 const std::string& folderUtf8,
                                                 const PluginSelector& selector,
-                                                SceneRenderer& sceneRenderer,
-                                                std::vector<std::string>& log, bool& outSkip) {
+                                                SceneRenderer& sceneRenderer, bool& outSkip) {
     ScreenPickCandidate cand;
     cand.worldMatrix = worldMatrix;
     outSkip = false;
@@ -88,9 +84,9 @@ ScreenPickCandidate MakeTrackPluginPickCandidate(const rs::core::Mat4& worldMatr
             return cand;
         }
         ZeroPierWorldY(cand.worldMatrix);
-        meshFound = sceneRenderer.TryGetPierAssemblyMesh(folderUtf8, plan.roundedHeight, log, &mesh);
+        meshFound = sceneRenderer.TryGetPierAssemblyMesh(folderUtf8, plan.roundedHeight, &mesh);
     } else {
-        meshFound = sceneRenderer.TryGetTrackPluginAssemblyMesh(folderUtf8, log, &mesh);
+        meshFound = sceneRenderer.TryGetTrackPluginAssemblyMesh(folderUtf8, &mesh);
     }
     if (meshFound && mesh && !mesh->vertices.empty()) {
         cand.hasAabb = true;
@@ -107,12 +103,12 @@ ScreenPickCandidate MakeTrackPluginPickCandidate(const rs::core::Mat4& worldMatr
 } // namespace
 
 bool PickSceneEntity(SceneRenderer& sceneRenderer, const rs::world::SceneRegistry& registry,
-                    const rs::world::TrackGraph& graph, std::vector<std::string>& log,
+                    const rs::world::TrackGraph& graph,
                     const rs::core::Ray& ray, float screenX, float screenY,
                     const rs::core::Mat4& viewProj, UINT width, UINT height, float pxRadius,
                     rs::world::Guid& outEntityId) {
     std::vector<SceneRenderer::ScenePickItem> items;
-    sceneRenderer.CollectSceneryPickCandidates(registry, graph, log, items);
+    sceneRenderer.CollectSceneryPickCandidates(registry, graph, items);
     std::vector<ScreenPickCandidate> candidates;
     candidates.reserve(items.size());
     for (const SceneRenderer::ScenePickItem& item : items) candidates.push_back(item.candidate);
@@ -150,8 +146,7 @@ bool PickTrainVehicle(SceneRenderer& sceneRenderer, const rs::world::SceneRegist
 
 bool PickTrackPluginPlacement(const std::vector<TrackPluginPlacementItem>& items,
                              const rs::world::TrackGraph& graph, const PluginSelector& selector,
-                             SceneRenderer& sceneRenderer,
-                             std::vector<std::string>& log, const rs::core::Ray& ray,
+                             SceneRenderer& sceneRenderer, const rs::core::Ray& ray,
                              float screenX, float screenY, const rs::core::Mat4& viewProj,
                              UINT width, UINT height, float pxRadius, size_t& outIndex) {
     std::vector<ScreenPickCandidate> candidates;
@@ -163,7 +158,7 @@ bool PickTrackPluginPlacement(const std::vector<TrackPluginPlacementItem>& items
         const rs::core::Mat4 m = ResolvePlacementItemWorldMatrix(items[i], graph);
         bool skip = false;
         ScreenPickCandidate cand =
-            MakeTrackPluginPickCandidate(m, items[i].folderUtf8, selector, sceneRenderer, log, skip);
+            MakeTrackPluginPickCandidate(m, items[i].folderUtf8, selector, sceneRenderer, skip);
         if (skip) continue;
         candidates.push_back(cand);
         itemIndices.push_back(i);
@@ -178,12 +173,13 @@ bool PickTrackPluginPlacement(const std::vector<TrackPluginPlacementItem>& items
 
 // マウス/キーボード入力によるnode/edge/配置物の選択・ドラッグ・Undo/Redo・削除を処理する。
 void HandleEditorInput(const EditorViewportContext& ctx, const rs::app::ViewProjResult& vpr,
-                      rs::app::input::PointerPos mouse, bool editingEnabled) {
+                       const ViewportPointer& pointer, bool editingEnabled) {
     rs::editor::Editor& gEditor = ctx.editor;
     gEditor.BindSceneRegistry(ctx.sceneRegistry);
     const rs::app::input::InputSource& input = ctx.input;
     const UINT gCurWidth = ctx.width;
     const UINT gCurHeight = ctx.height;
+    const rs::app::input::PointerPos mouse = pointer.position;
 
     // 区間境界ドラッグは下の区間分割モードの分岐でしか終了処理を持たないため、
     // 掴んだまま別モードへ移った/編集が無効になった場合はここで中断させる。
@@ -195,9 +191,9 @@ void HandleEditorInput(const EditorViewportContext& ctx, const rs::app::ViewProj
         gEditor.CancelSectionBoundaryDrag();
     }
 
-    // Shiftを押している間だけ角度スナップを有効にする(常時ONの設定とは別)。
+    // 角度スナップキーを押している間だけ有効にする(常時ONの設定とは別)。
     gEditor.layingSettings.angleSnapHeld =
-        editingEnabled && gEditor.mode == rs::editor::ToolMode::PlaceArc && input.MatchesPointer(rs::app::input::PointerAction::AngleSnap);
+        editingEnabled && gEditor.mode == rs::editor::ToolMode::PlaceArc && input.Held(rs::app::input::InputAction::EditorAngleSnap);
     // Spaceを押している間は敷設のスナップを解除する(敷設ツールだけ)。
     gEditor.layingSettings.snapDisabledHeld =
         editingEnabled && gEditor.mode == rs::editor::ToolMode::PlaceArc &&
@@ -210,9 +206,9 @@ void HandleEditorInput(const EditorViewportContext& ctx, const rs::app::ViewProj
         gEditor.UpdateHover(ray, mouse.x, mouse.y, vpr.viewProj, gCurWidth, gCurHeight);
         // Shift+左ドラッグはカメラの高さ調節に割り当てているため、Shift押下中の
         // 左クリックはエディタ操作として扱わない。
-        // 敷設ツールだけは、Shift押下中のクリックもエディタへ渡す(Shiftは角度スナップの
-        // 一時有効で、押したまま確定できないと使えないため)。Alt+クリックはedge分割に使う。
-        const bool leftClicked = input.ButtonClicked(input.ButtonFor(rs::app::input::PointerAction::Select));
+        // 敷設ツールでは、垂直移動中も点を確定できる。Alt+クリックはedge分割に使う。
+        const rs::app::input::PointerButton selectButton = input.ButtonFor(rs::app::input::PointerAction::Select);
+        const bool leftClicked = pointer.addOnClick && input.ButtonClicked(selectButton);
         const bool altDown = input.MatchesPointer(rs::app::input::PointerAction::EdgeSplit);
         // 駅舎アンカーを置くときも、Shiftは向きの反転に使うため押したまま確定できるようにする。
         const bool stationAnchorPlacing =
@@ -226,7 +222,8 @@ void HandleEditorInput(const EditorViewportContext& ctx, const rs::app::ViewProj
             gEditor.SplitEdgeAtScreen(mouse.x, mouse.y, vpr.viewProj, gCurWidth, gCurHeight);
         }
         if (gEditor.mode == rs::editor::ToolMode::PlaceArc) {
-            HandlePlaceArcModeInput(ctx, vpr, mouse, leftClickForEditor);
+            const bool addKey = pointer.centered && input.Triggered(rs::app::input::InputAction::EditorLayingAdd);
+            HandlePlaceArcModeInput(ctx, vpr, mouse, leftClickForEditor || addKey);
         } else if (gEditor.mode == rs::editor::ToolMode::Select && gEditor.sectionSplitMode) {
             HandleSectionSplitModeInput(ctx, vpr, mouse, leftClickForEditor);
         } else if (gEditor.mode == rs::editor::ToolMode::Select && gEditor.sectionEditMode &&
@@ -236,8 +233,7 @@ void HandleEditorInput(const EditorViewportContext& ctx, const rs::app::ViewProj
                 HandleSelectModeInput(ctx, vpr, mouse, leftClickForEditor);
                 if (leftClickForEditor && gEditor.selectedEdge != rs::world::NilGuid()) {
                     double s = 0.0;
-                    if (gEditor.ProjectSOnEdge(gEditor.selectedEdge, ray, mouse.x, mouse.y,
-                                               vpr.viewProj, gCurWidth, gCurHeight, s)) {
+                    if (gEditor.ProjectSOnEdge(gEditor.selectedEdge, ray, s)) {
                         const auto edge = gEditor.graph.edges.find(gEditor.selectedEdge);
                         if (edge != gEditor.graph.edges.end()) {
                             const std::size_t index = rs::editor::EditorSectionEdit::SectionIndexAt(
@@ -251,7 +247,14 @@ void HandleEditorInput(const EditorViewportContext& ctx, const rs::app::ViewProj
         } else if (gEditor.mode == rs::editor::ToolMode::Select && gEditor.stationAnchorMode) {
             HandleStationAnchorModeInput(ctx, vpr, mouse, leftClickForEditor);
         } else if (gEditor.mode == rs::editor::ToolMode::Select && gEditor.sceneryPlacementMode) {
-            HandleSceneryPlacementModeInput(ctx, vpr, mouse, leftClickForEditor);
+            // 配置待ちでも範囲選択を使えるよう、置くのは押した瞬間でなく離したときにする。
+            // 範囲を描いていたとき(ドラッグ)は置かない。押した位置はビューポート内(範囲選択の待ちに入っている)。
+            const bool placeClick =
+                gEditor.boxSelectUi.armed && !gEditor.boxSelectUi.active && !altDown && !shiftBlocksClick &&
+                input.ButtonReleased(input.ButtonFor(rs::app::input::PointerAction::Select));
+            HandleSceneryPlacementModeInput(ctx, vpr, mouse, placeClick);
+            // 置いたあとの離しを、同じフレームの選択処理が「空き地のクリック」として扱わないようにする。
+            if (placeClick) gEditor.boxSelectUi.Clear();
         } else if (gEditor.mode == rs::editor::ToolMode::Select && gEditor.placementAddMode) {
             HandlePlacementAddModeInput(ctx, vpr, mouse, leftClickForEditor);
         } else if (gEditor.mode == rs::editor::ToolMode::Select && gEditor.wireEditMode) {
@@ -268,7 +271,7 @@ void HandleEditorInput(const EditorViewportContext& ctx, const rs::app::ViewProj
         gEditor.hoveredPlacementEdge = rs::world::NilGuid();
         gEditor.hoveredPlacementFolder.clear();
         if (gEditor.sceneryPlacementMode || gEditor.wireEditMode || gEditor.stationAnchorMode) {
-            ctx.sceneRenderer.SetPlacementPreview(ctx.app, std::nullopt, ctx.log);
+            ctx.sceneRenderer.SetPlacementPreview(ctx.app, std::nullopt);
         }
     }
     // マウスがUIの上にある間(入力がエディタに渡らない間)も、画面外と同じにプレビューを消す。
@@ -276,7 +279,7 @@ void HandleEditorInput(const EditorViewportContext& ctx, const rs::app::ViewProj
     const bool pointerOnEditorViewport = editingEnabled && input.AllowsPointer(rs::app::input::InputContext::Edit) &&
                                          IsMouseInViewport(mouse, gCurWidth, gCurHeight);
     if (!pointerOnEditorViewport && (gEditor.sceneryPlacementMode || gEditor.wireEditMode || gEditor.stationAnchorMode)) {
-        ctx.sceneRenderer.SetPlacementPreview(ctx.app, std::nullopt, ctx.log);
+        ctx.sceneRenderer.SetPlacementPreview(ctx.app, std::nullopt);
     }
     // 矩形選択の待ち・描画中に、選択モード以外へ移った・UIの上で離したなどで入力処理が
     // 走らなかったときは、状態を残さない。信号・ダイヤのモードは、自分の入力処理が待ち状態を持つ。
@@ -325,7 +328,7 @@ void HandleEditorInput(const EditorViewportContext& ctx, const rs::app::ViewProj
     const bool stationPreviewOwned = editingEnabled && gEditor.mode == rs::editor::ToolMode::Select &&
                                      !gEditor.sectionSplitMode && !gEditor.sectionEditMode && gEditor.stationAnchorMode;
     if (!gEditor.sceneryPlacementMode && !wirePreviewOwned && !stationPreviewOwned) {
-        ctx.sceneRenderer.SetPlacementPreview(ctx.app, std::nullopt, ctx.log);
+        ctx.sceneRenderer.SetPlacementPreview(ctx.app, std::nullopt);
     }
 }
 

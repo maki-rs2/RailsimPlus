@@ -34,7 +34,7 @@ void SceneCycleSmokeDriver::RecordSync(double syncMs) {
 }
 
 void SceneCycleSmokeDriver::Fail(const std::string& reason) {
-    spdlog::error("[scene-cycle-smoke] FAILED: {} ({}回切替済み)", reason, completed_);
+    spdlog::error("[scene-cycle-smoke] FAILED: {}({}回切替済み)", reason, completed_);
     phase_ = Phase::Done;
 }
 
@@ -73,10 +73,10 @@ void SceneCycleSmokeDriver::FinishSwitch() {
 void SceneCycleSmokeDriver::MaybeSwitch(int frame, LayoutPersistenceAction& action, const LayoutSession& session,
                                         const SceneRenderer& renderer) {
     if (!Active() || phase_ == Phase::Done) return;
-    const bool jobActive = renderer.SyncJobActive();
+    const bool loading = renderer.LoadSettling();
 
     if (phase_ == Phase::WaitLoad) {
-        if (frame < kWarmupFrames || jobActive) return;
+        if (frame < kWarmupFrames || loading) return;
         if (session.scenes.size() < 2) {
             Fail("Sceneが1つしかない(--openlayoutで複数Sceneのレイアウトを開く)");
             return;
@@ -87,16 +87,16 @@ void SceneCycleSmokeDriver::MaybeSwitch(int frame, LayoutPersistenceAction& acti
 
     if (phase_ == Phase::Idle) {
         ++idleFrames_;
-        if (idleFrames_ >= kIdleFrames && !jobActive) BeginSwitch(action, session);
+        if (idleFrames_ >= kIdleFrames && !loading) BeginSwitch(action, session);
         return;
     }
 
     // Settling
     ++framesSinceSwitch_;
-    if (framesSinceSwitch_ >= kMinSettleFrames && !jobActive) {
+    if (framesSinceSwitch_ >= kMinSettleFrames && !loading) {
         FinishSwitch();
     } else if (framesSinceSwitch_ > kMaxSettleFrames) {
-        Fail("切替後のSyncが落ち着かない");
+        Fail("切替後の読込が落ち着かない");
     }
 }
 

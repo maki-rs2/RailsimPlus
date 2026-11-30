@@ -46,6 +46,20 @@ bool ResolveOutwardTangentAtNode(const rs::world::TrackNode& node, Vec3& out) {
 
 } // namespace
 
+void TrackLayingSession::NoteOperationRejected(const char* reason) {
+    RejectOperation(reason, false);
+}
+
+void TrackLayingSession::RejectOperation(const char* reason, bool commit) {
+    if (reason != nullptr && *reason != '\0') NoteOperationRejected();
+    if (commit) {
+        commitRejectReason_ = reason != nullptr ? reason : "";
+    } else {
+        startSelectionRejected_ = true;
+        startSelectionRejectReason_ = reason;
+    }
+}
+
 // 中間点決定処理（HandleClickWorldImplArcの通常フロー、および既存ノード複線
 // 開始で「地面クリックをそのまま中間点として処理」する経路の両方から呼ぶ）。
 void TrackLayingSession::HandleMidpointClick(const Vec3& pos) {
@@ -113,8 +127,7 @@ void TrackLayingSession::HandleClickWorldImplArc(Editor& ed, const Vec3& hitPos,
         Guid node0Guid = selectedStartNodes_[0];
         auto it0 = ed.graph.nodes.find(node0Guid);
         if (it0 == ed.graph.nodes.end()) {
-            startSelectionRejected_ = true;
-            startSelectionRejectReason_ = "基準ノードが見つかりません";
+            NoteOperationRejected("基準ノードが見つかりません");
             return;
         }
         Vec3 pos0 = it0->second.pos;
@@ -123,8 +136,7 @@ void TrackLayingSession::HandleClickWorldImplArc(Editor& ed, const Vec3& hitPos,
         // (これで敷設済みノードの始点側からも線を伸ばせる)。
         Vec3 t0;
         if (!ResolveOutwardTangentAtNode(it0->second, t0)) {
-            startSelectionRejected_ = true;
-            startSelectionRejectReason_ = "選択ノードの向き/前後位置が揃っていません";
+            NoteOperationRejected("選択ノードの向き/前後位置が揃っていません");
             return;
         }
         Vec3 up(0, 1, 0);
@@ -149,8 +161,7 @@ void TrackLayingSession::HandleClickWorldImplArc(Editor& ed, const Vec3& hitPos,
         }
 
         if (!ok) {
-            startSelectionRejected_ = true;
-            startSelectionRejectReason_ = "選択ノードの向き/前後位置が揃っていません";
+            NoteOperationRejected("選択ノードの向き/前後位置が揃っていません");
             return;
         }
 
@@ -244,14 +255,16 @@ void TrackLayingSession::PruneInvalidReferences(const rs::world::TrackGraph& gra
         std::ranges::any_of(selectedEndNodes_, missingNode) ||
         (pendingSplitEdge_ != NilGuid() && !graph.edges.contains(pendingSplitEdge_))) {
         // 始点や本数の一部だけを残すと、次の確定で別の線を参照してしまう。
+        const std::size_t rejectedCount = rejectedCount_;
         *this = TrackLayingSession{};
+        rejectedCount_ = rejectedCount;
     }
 }
 
 bool TrackLayingSession::IsBranchableEdge(const rs::world::TrackGraph& graph, const Guid& edge) {
     const std::unordered_map<Guid, rs::world::TrackEdge, rs::world::GuidHash>::const_iterator edgeIt =
         graph.edges.find(edge);
-    if (edgeIt == graph.edges.end() || edgeIt->second.centerlineOnly) return false;
+    if (edgeIt == graph.edges.end() || rs::world::IsCenterlineOnlyEdge(edgeIt->second)) return false;
     for (const std::pair<const Guid, rs::world::TrackEdge>& kv : graph.edges) {
         const std::vector<Guid>& members = kv.second.trackEdges;
         if (std::find(members.begin(), members.end(), edge) != members.end()) return false;
@@ -271,6 +284,7 @@ bool TrackLayingSession::StartBranchFromEdge(Editor& ed, const Guid& edge, doubl
     const rs::world::EdgeSplitRefusal refusal =
         rs::world::CheckEdgeSplit(ed.graph, edgeIt->second, s);
     if (refusal != rs::world::EdgeSplitRefusal::None) {
+        // 呼び出し元はこのまま通常のクリックとして処理するので、拒否の回数には数えない。
         startSelectionRejected_ = true;
         startSelectionRejectReason_ = "この位置では分岐を開始できません(分割不可)";
         return false;

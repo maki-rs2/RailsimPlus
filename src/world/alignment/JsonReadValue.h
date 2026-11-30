@@ -14,7 +14,7 @@ T JsonReadValue(const nlohmann::json& json, const char* key, const T& fallback, 
             return json.at(key).get<T>();
         }
     } catch (const nlohmann::json::exception&) {
-        spdlog::warn("[{}] フィールド '{}' が不正なため既定値を使用します", logTag, key);
+        spdlog::warn("[{}] フィールド '{}' が不正なため既定値を使います", logTag, key);
     }
     return fallback;
 }
@@ -27,7 +27,7 @@ inline rs::core::Vec3 Vec3FromJson(const nlohmann::json& json, const rs::core::V
                                    const char* logTag) {
     if (!json.is_array() || json.size() != 3 || !json[0].is_number() || !json[1].is_number() ||
         !json[2].is_number()) {
-        spdlog::warn("[{}] Vec3 フィールドが不正なため既定値を使用します", logTag);
+        spdlog::warn("[{}] Vec3 フィールドが不正なため既定値を使います", logTag);
         return fallback;
     }
     return { json[0].get<float>(), json[1].get<float>(), json[2].get<float>() };

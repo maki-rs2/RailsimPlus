@@ -6,6 +6,7 @@
     <link type="text/rcss" href="../workspace/workspace.rcss" />
     <link type="text/rcss" href="viewer.rcss" />
     <link type="text/template" href="../workspace/plugin_switch_list.rml" />
+    <link type="text/template" href="../workspace/loading_layer.rml" />
 </head>
 <body data-model="viewer">
 <!-- プラグインビューアー(起動引数にPI定義のtxtを渡したときの画面)。ウィンドウは2枚。
@@ -81,6 +82,10 @@
             </div>
         </div>
     </div>
+</div>
+<!-- 起動時のプラグイン・レイアウトの読込中の表示(loading_layer.rml)。出し入れはUpdateStandaloneLoadingDisplay。 -->
+<div class="loading-layer" data-if="loadingVisible">
+    <template src="loading-layer" />
 </div>
 </body>
 </rml>

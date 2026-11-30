@@ -56,7 +56,7 @@ public:
     // どうしの比較で行う。カウントダウン方式
     // だとTimeScaleやtick粒度で停車時間が変わってしまうため。
     // doubleの仮数53bitに対し現代の日付でも1.8e9秒程度なので、分解能はマイクロ秒未満。
-    double AbsoluteSeconds() const { return static_cast<double>(dayNumber_) * 86400.0 + secondsOfDay_; }
+    double AbsoluteSeconds() const { return static_cast<double>(dayNumber_) * kSecondsPerDay + secondsOfDay_; }
 
 private:
     int64_t dayNumber_ = 0;      // 1970-01-01 = 0

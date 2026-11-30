@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "../rmlui/RmlUiDocumentKind.h"
+#include "../workspace/WorkspaceShell.h"
 
 namespace rs::app {
 
@@ -33,8 +34,12 @@ struct AppCommandLine {
     // --setting key=value: 起動時だけ描画設定へ適用し、設定ファイルには保存しない。
     std::vector<std::string> settingOverrides;
     std::string forceDefFile;
-    // 位置引数: PI定義txt。エクスプローラーの関連付け「開く」はこの形で渡してくる。
+    // 位置引数のファイル。エクスプローラーの関連付け「開く」はこの形で渡してくる。
+    // ParseCommandLine が拡張子で振り分け、PI定義txtは viewerTxtPath、レイアウト(.rs2/.rsl)は
+    // openLayoutPath(--openlayout の指定が無いときだけ)、どれでもなければ unsupportedInputPath に入れる。
+    std::string inputPath;
     std::string viewerTxtPath;
+    std::string unsupportedInputPath;
 
     // InstanceBatchManagerへ指定プラグインフォルダの組立メッシュを
     // グリッド状にN個配置し、1フレーム描画してバックバッファを読み戻し、各配置の
@@ -66,7 +71,19 @@ struct AppCommandLine {
     // .rs2レイアウトを1本読み込み、
     // 敷設エディタのTrackGraph+SceneRegistryへ反映してGUIで開く(--openpluginの
     // .rs2版)。ウィンドウ表示前に1回だけ適用する。
+    // ";"区切りで複数指定できる。解析後は先頭の1本になり、全部はopenLayoutPathsに入る。
     std::string openLayoutPath;
+    std::vector<std::string> openLayoutPaths;
+    // フレームの計測。--profileは操作する計測(起動から終了まで記録)。--profile-framesは起動するだけの
+    // 計測(--openlayoutの各レイアウトで、読込が落ち着いてからこのフレーム数を記録し、全部終えたら終了)。
+    // 出力は実行ファイルの隣のprofilesフォルダ(FrameProfiler)。
+    bool profile = false;
+    int profileFrames = 0;
+    bool profileFromLoad = false;  // 起動するだけの計測を、読込の開始から記録する
+    bool profileFixedStep = false; // 起動するだけの計測の時間の刻みを1/60秒に固定する(既定は実時間)
+    // 起動するだけの計測のとき、読込が落ち着いたら入る作業モード(WorkModeの列挙名。空なら作業モードへ入らない)。
+    std::string profileModeName;
+    std::optional<rs::app::workspace::WorkMode> profileMode;
     std::string saveLayoutPath;
     std::string layoutDigestPath;
 
@@ -92,6 +109,11 @@ struct AppCommandLine {
     // (既定のAABBフィットは全体が入る引きの構図しか撮れず、窓・灯具のような
     // 小さい部位の見た目差分を機械判定できないため)。
     std::string cameraOverride;
+    // --camera-orbit: ヨーの回転の速さ(radian/秒)。0なら回さない。
+    float cameraOrbitRadPerSecond = 0.0f;
+
+    // 起動時から通常のUIを隠す(F11と同じ状態)。読込中・確認ダイアログ・名前を付けて保存は表示する。
+    bool hideUi = false;
 
     // ログ出力レベル(trace/debug/info/warn/error/critical/off、spdlog::level::from_str
     // 準拠)。未指定なら空文字のままとし、main.cpp側で環境変数RS_LOG_LEVEL・
@@ -106,15 +128,12 @@ struct AppCommandLine {
     // 固定ワークスペース(上部バナー・下部バー・左右タブ・ノッチ)を3Dビューポートへ
     // 重ねて表示する。--openplugin/--openと併用でき、背後の3Dビューは通常どおり
     // 描画・カメラ操作できる。--rmlui-protoと同時指定時はこちらを優先する
-    // (UsesRmlUi参照)。引数なしの既定でもtrueになる(ParseCommandLineが決める)。
+    // (RmlUiDocumentKindFor参照)。引数なしの既定でもtrueになる(ParseCommandLineが決める)。
     bool rmluiWorkspace = false;
 
-    // プラグインビューワー(位置引数のtxt)をRmlUiの画面で表示する。引数なしの既定と同じく、
-    // --imguiを付けない限りtrueになる(ParseCommandLineが決める。viewerTxtPathが空ならfalse)。
+    // プラグインビューワー(位置引数のtxt)をRmlUiの画面で表示する。
+    // ParseCommandLineがviewerTxtPathから決める。確認画面の指定があるときはfalse。
     bool rmluiViewer = false;
-
-    // 旧ImGuiのUIで起動する。--rmlui-proto/--rmlui-workspaceとは併用できない。
-    bool imgui = false;
 
     // --help等でCLI11がプロセス終了を要求した場合にtrueになる。この場合
     // exitCode をそのまま main の戻り値にして即終了すること。
@@ -125,23 +144,19 @@ struct AppCommandLine {
 // argc/argv(system ANSI)をwide経由でUTF-8化し、CLI11で解析する。
 AppCommandLine ParseCommandLine(int argc, char** argv);
 
-// 読み込むRmlUi文書の種類。RmlUiを使わない(ImGui)ときはnullopt。複数のフラグが立っていたら、
-// ワークスペース、確認画面、ビューアーの順に優先する。文書の種類の決め方はここ1箇所にする。
-inline std::optional<rmlui::RmlUiDocumentKind> RmlUiDocumentKindFor(const AppCommandLine& cli) {
+// 読み込む文書はワークスペース、確認画面、ビューアーの順に優先する。
+inline rmlui::RmlUiDocumentKind RmlUiDocumentKindFor(const AppCommandLine& cli) {
     if (cli.rmluiWorkspace) return rmlui::RmlUiDocumentKind::Workspace;
     if (cli.rmluiProto) return rmlui::RmlUiDocumentKind::Proto;
     if (cli.rmluiViewer) return rmlui::RmlUiDocumentKind::Viewer;
-    return std::nullopt;
+    return rmlui::RmlUiDocumentKind::Workspace;
 }
-
-// 「RmlUiを使うか」を1箇所にまとめた述語。AppRuntime.cpp/MainWindow/Appに
-// cli.rmluiProto判定を散らさず、ここへ寄せる。
-inline bool UsesRmlUi(const AppCommandLine& cli) { return RmlUiDocumentKindFor(cli).has_value(); }
 
 // 人が見ていない検証用の起動(スモーク・PNGキャプチャなど)か。モーダルのダイアログや
 // ネットワークの確認など、人がいる前提の処理を止める判定はここ1箇所にする。
 inline bool IsUnattendedRun(const AppCommandLine& cli) {
     return cli.smokeFrames > 0 || cli.switchFlipSmokeFrames > 0 || cli.sceneCycleSmokeSwitches > 0 ||
+        cli.profileFrames > 0 ||
         !cli.sceneInstanceSmokePath.empty() || !cli.sceneInstanceSmokeBatchSpec.empty() ||
         !cli.trainInstanceSmokePath.empty() || !cli.sceneResidencySmokePath.empty() ||
         !cli.capturePngPath.empty() || !cli.thumbnailPath.empty();

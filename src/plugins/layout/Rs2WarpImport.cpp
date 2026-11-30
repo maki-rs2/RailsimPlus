@@ -26,37 +26,35 @@ std::optional<std::pair<size_t, Guid>> ResolveConnectorAcrossScenes(
 
 WarpLinkTable ImportWarpLinks(const std::vector<Rs2Warp>& warps,
                               const std::vector<AddressMap>& sceneAddresses,
-                              std::vector<std::string>& warnings) {
+                              std::vector<rs::core::LayoutWarning>& warnings) {
     WarpLinkTable table;
 
     for (const Rs2Warp& w : warps) {
         const std::optional<std::pair<size_t, Guid>> epA =
             ResolveConnectorAcrossScenes(w.link0.connector, sceneAddresses);
         if (!epA) {
-            warnings.push_back("Warp " + w.address + ": 端点 " + w.link0.connector + " が未解決、スキップ");
+            warnings.push_back({"端点が見つからないワープがあります", "Warp " + w.address + ": " + w.link0.connector, true});
             continue;
         }
         const std::optional<std::pair<size_t, Guid>> epB =
             ResolveConnectorAcrossScenes(w.link1.connector, sceneAddresses);
         if (!epB) {
-            warnings.push_back("Warp " + w.address + ": 端点 " + w.link1.connector + " が未解決、スキップ");
+            warnings.push_back({"端点が見つからないワープがあります", "Warp " + w.address + ": " + w.link1.connector, true});
             continue;
         }
 
         if (epA->first == epB->first && epA->second == epB->second) {
-            warnings.push_back("Warp " + w.address + ": 両端が同一端点、スキップ");
+            warnings.push_back({"両端が同じワープがあります", "Warp " + w.address, true});
             continue;
         }
 
         // 既に別のwarpの端点として使われていたら、AddLinkが黙って後勝ち上書きする前に
         // 記録しておく(1本消えることをwarningsで可視化する)。
         if (table.Find(epA->first, epA->second).has_value()) {
-            warnings.push_back("Warp " + w.address + ": 端点 " + w.link0.connector +
-                                " は既に別のwarpに使われている(後勝ちで上書き)");
+            warnings.push_back({"ワープの端点が重なっています", "Warp " + w.address + ": " + w.link0.connector, true});
         }
         if (table.Find(epB->first, epB->second).has_value()) {
-            warnings.push_back("Warp " + w.address + ": 端点 " + w.link1.connector +
-                                " は既に別のwarpに使われている(後勝ちで上書き)");
+            warnings.push_back({"ワープの端点が重なっています", "Warp " + w.address + ": " + w.link1.connector, true});
         }
 
         table.AddLink(WarpEndpoint{epA->first, epA->second}, WarpEndpoint{epB->first, epB->second});

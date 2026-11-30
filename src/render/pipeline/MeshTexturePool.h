@@ -13,7 +13,6 @@
 #include <d3d12.h>
 #include <wrl/client.h>
 
-#include <ResourceUploadBatch.h>
 
 #include <cstdint>
 #include <memory>
@@ -24,6 +23,7 @@
 #include "../resource/TextureManager.h"
 #include "../resource/TextureResource.h"
 #include "MeshPipelineTypes.h" // InstanceMatOverride/PreloadedTexInfo等の共有型を使うため
+#include "../rhi/NativeTypes.h"
 
 namespace rs::render {
 
@@ -32,7 +32,7 @@ public:
     // srvHeap は shader-visible。firstTextureDescriptorIndex 以降の descriptor を
     // このプールが使う。textureManager はGPUリソースの取得先で、このプールより長く
     // 生きていること(本編は共有の GetTextureManager()、サムネイル撮影は専用のもの)。
-    void Init(ID3D12DescriptorHeap* srvHeap, UINT srvSize, UINT firstTextureDescriptorIndex,
+    void Init(rs::rhi::GpuDescriptorHeap* srvHeap, UINT srvSize, UINT firstTextureDescriptorIndex,
               UINT maxTextures, TextureManager& textureManager);
 
     // basePath が取得先の TextureManager で恒久失敗と判定済みか。
@@ -62,13 +62,13 @@ public:
     };
 
     // ダミーテクスチャ3枚(白/平坦法線/既定ORM)を未生成時のみ初期化する。
-    void EnsureDummyTextureTable(ID3D12Device* device, DirectX::ResourceUploadBatch& upload);
+    void EnsureDummyTextureTable(rs::rhi::GpuDevice* device, rs::rhi::GpuUploadBatch& upload);
 
     // (base, normal, pbr)をキーにプールを引き、未登録なら base/normal/orm を空きスロットへ
     // ロード＋アップロードして登録し、そのグループを返す。base 空/読込失敗/スロット
-    // 上限超過は nullptr。ステージングバッファの寿命は upload(ResourceUploadBatch)が
+    // 上限超過は nullptr。ステージングバッファの寿命は upload(アップロード用バッチ)が
     // 内部で管理する。
-    PooledTexGroup* GetOrCreateTexGroup(ID3D12Device* device, DirectX::ResourceUploadBatch& upload,
+    PooledTexGroup* GetOrCreateTexGroup(rs::rhi::GpuDevice* device, rs::rhi::GpuUploadBatch& upload,
                                         const std::string& basePath, const std::string& normalPath,
                                         const std::string& pbrPath);
 
@@ -76,7 +76,7 @@ public:
     // 実体は GetOrCreateTexGroup(永続プール)。同一3つ組は再ロードせず登録済みの
     // texSlotOffset/hasNormal/hasOrm(グループ側から導出、呼び出し側のパス文字列
     // からは判定しない)を返す。
-    bool PreloadTexture(ID3D12Device* device, DirectX::ResourceUploadBatch& upload,
+    bool PreloadTexture(rs::rhi::GpuDevice* device, rs::rhi::GpuUploadBatch& upload,
                         const std::string& basePath, const std::string& normalPath,
                         const std::string& pbrPath, PreloadedTexInfo& infoOut);
 
@@ -131,7 +131,7 @@ public:
     }
 
 private:
-    ID3D12DescriptorHeap* srvHeap_ = nullptr;
+    rs::rhi::GpuDescriptorHeap* srvHeap_ = nullptr;
     TextureManager*       textureManager_ = nullptr;
     UINT                  srvSize_ = 0;
     UINT                  firstTexIndex_ = 0;

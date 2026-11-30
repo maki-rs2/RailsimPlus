@@ -35,8 +35,7 @@ void SceneSlotSynchronizer::DeferBatchableCarUploads(SyncContext& ctx) {
             break;
         }
         if (hasUnresolvedJoint) continue;
-        const std::string batchKey = MakePluginMeshKey(slot.residency.contentKey) + "|" +
-                                     slot.session.ResolvedGeometrySignature();
+        const std::string batchKey = MakePluginGeometryKey(slot.residency.contentKey, slot.session);
         ++initialBatchCandidateCounts[batchKey];
     }
 
@@ -45,8 +44,7 @@ void SceneSlotSynchronizer::DeferBatchableCarUploads(SyncContext& ctx) {
                        [&initialBatchCandidateCounts, &slots](const PendingUpload& pendingUpload) {
             const Slot& slot = slots[pendingUpload.slotIndex];
             if (!slot.isTrainCar) return false;
-            const std::string batchKey = MakePluginMeshKey(slot.residency.contentKey) + "|" +
-                                         slot.session.ResolvedGeometrySignature();
+            const std::string batchKey = MakePluginGeometryKey(slot.residency.contentKey, slot.session);
             const std::unordered_map<std::string, size_t>::const_iterator countIt =
                 initialBatchCandidateCounts.find(batchKey);
             return countIt != initialBatchCandidateCounts.end() && countIt->second >= 2;
@@ -77,7 +75,7 @@ void SceneSlotSynchronizer::RunPendingUploads(SyncContext& ctx) {
         (pendingUploads.size() + kSceneSlotUploadsPerSubmission - 1) /
         kSceneSlotUploadsPerSubmission;
     if (submissionCount > 1) {
-        spdlog::debug("[scene] splitting {} slot uploads into {} submission(s)",
+        spdlog::debug("[scene] スロットのアップロード{}件を、{}回に分けます",
                      pendingUploads.size(), submissionCount);
     }
     ctx.app.RunUploadCommandsChunked(
@@ -120,8 +118,8 @@ void SceneSlotSynchronizer::RunPendingUploads(SyncContext& ctx) {
                 slots[slotIndex].isTrainCar ? 0 : kReuseTexSlotHeadroom;
             const PreloadTextureSet preload = CollectPreloadTexturesCached(slots[slotIndex], userSwitchBudget);
             if (preload.animationTextures.empty() && preload.materialTextures.empty()) continue;
-            spdlog::debug("[scene] テクスチャ事前ロード: アニメ{}枚 + ChangeTexture{}枚 "
-                         "(仮定値{}通り{}, ユーザースイッチ軸{}{}, 枠上限{}, {})",
+            spdlog::debug("[scene] テクスチャ事前ロード: アニメ{}枚 + ChangeTexture{}枚"
+                         "(仮定値{}通り{},ユーザースイッチ軸{}{}, 枠上限{}, {})",
                          preload.animationTextures.size(), preload.materialTextures.size(),
                          preload.hypothesisCount, preload.degraded ? "/縮退" : "",
                          preload.userSwitchAxisCount,
@@ -149,7 +147,6 @@ void SceneSlotSynchronizer::RunPendingUploads(SyncContext& ctx) {
             continue;
         }
         const PendingUpload& pu = pendingUploads[i];
-        ctx.log.push_back("[scene] GPUアップロードに失敗しました: " + pu.folderUtf8);
         std::string contentKey = std::move(slots[pu.slotIndex].residency.contentKey);
         slots[pu.slotIndex] = Slot{};
         slotPool_.MarkEntityFailed(pu.entityId, std::move(contentKey));

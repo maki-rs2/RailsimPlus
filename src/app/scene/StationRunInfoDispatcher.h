@@ -40,7 +40,7 @@ public:
     void MarkPlatformDeparted(const rs::world::Guid& platformId);
 
     void ApplyDirtyEvents(rs::world::SceneRegistry& registry, StaticMeshCache& cache,
-                          const rs::world::TrackGraph& graph, std::vector<std::string>& log);
+                          const rs::world::TrackGraph& graph);
 
 private:
     std::vector<StationRunInfoDirtyEntry> pending_;

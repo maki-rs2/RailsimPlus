@@ -13,6 +13,7 @@
 #include "TrackPluginPlacement.h"
 #include "TrackPluginPlacementTuning.h"
 #include "../../world/alignment/TrackGraph.h"
+#include "../../world/alignment/TrackTraversal.h"
 
 namespace rs::app {
 
@@ -32,7 +33,7 @@ bool EntryActiveAt(const rs::world::TrackGraph& graph, const rs::world::Guid& ed
     const auto it = graph.edges.find(edge);
     if (it == graph.edges.end()) return false;
     if (it->second.spline.empty()) return false;
-    const double total = static_cast<double>(it->second.spline.back().s);
+    const double total = rs::world::EdgeLength(it->second);
     for (const std::pair<double, double>& range :
         rs::world::FolderRanges(it->second, folderUtf8, total)) {
         if (s >= range.first - rs::core::kPlacementPositionEpsM && s <= range.second + rs::core::kPlacementPositionEpsM) return true;
@@ -66,7 +67,7 @@ std::vector<ChainSegment> BuildChainSegments(const rs::world::EdgeChain& chain,
     for (const rs::world::EdgeChainStep& step : chain.steps) {
         const auto it = graph.edges.find(step.edge);
         if (it == graph.edges.end() || it->second.spline.empty()) continue;
-        const float length = it->second.spline.back().s;
+        const float length = static_cast<float>(rs::world::EdgeLength(it->second));
         segs.push_back({step.edge, step.direction, length, cum});
         cum += length;
     }

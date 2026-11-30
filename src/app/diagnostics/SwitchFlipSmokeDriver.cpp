@@ -27,7 +27,7 @@ void SwitchFlipSmokeDriver::MaybeLogMeasuredSync(int frame, double syncMs) {
 }
 
 void SwitchFlipSmokeDriver::MaybeFlip(int frame, rs::world::SceneRegistry& sceneRegistry,
-                                      SceneRenderer& sceneRenderer, std::vector<std::string>& log) {
+                                      SceneRenderer& sceneRenderer) {
     if (!active_ || switchFlipNextIndex_ >= static_cast<int>(std::size(kSwitchFlipFrames)) ||
         frame != kSwitchFlipFrames[switchFlipNextIndex_]) {
         return;
@@ -50,10 +50,10 @@ void SwitchFlipSmokeDriver::MaybeFlip(int frame, rs::world::SceneRegistry& scene
                 if (requireDuplicateFolder && folderCounts[candidate.folderUtf8] < 2) continue;
                 const rs::render::Mesh* staticMesh = nullptr;
                 const bool isStaticInstanced = sceneRenderer.TryGetStaticInstanceMesh(
-                    candidate.folderUtf8, candidate.switchOptions, log, &staticMesh);
+                    candidate.folderUtf8, candidate.switchOptions, &staticMesh);
                 if (isStaticInstanced) continue; // 静的インスタンス化経路は対象外
                 const std::vector<rs::legacy_pi::SwitchDef>* switchDefs =
-                    sceneRenderer.TryGetSwitchDefs(candidate.folderUtf8, log);
+                    sceneRenderer.TryGetSwitchDefs(candidate.folderUtf8);
                 if (!switchDefs) continue;
                 std::vector<size_t> multiValueIndices;
                 for (size_t i = 0; i < switchDefs->size(); ++i) {
@@ -77,8 +77,7 @@ void SwitchFlipSmokeDriver::MaybeFlip(int frame, rs::world::SceneRegistry& scene
             // 対象データが無い環境(プラグイン未配置のレイアウト等)でも異常終了させず、
             // 警告だけ出してNフレーム完走→exit code 0で終える(以降の切替試行は
             // switchFlipEntityIdが無効値のままスキップされ続ける)。
-            spdlog::warn("[switch-flip-smoke] frame={} スロット経路の対象エンティティが"
-                         "見つかりません(切替をスキップします)",
+            spdlog::warn("[switch-flip-smoke] frame={} スロット経路の対象エンティティが見つかりません(切替を省略します)",
                          frame);
         }
     }
@@ -86,7 +85,7 @@ void SwitchFlipSmokeDriver::MaybeFlip(int frame, rs::world::SceneRegistry& scene
     if (!rs::world::GuidIsNil(switchFlipEntityId_)) {
         const rs::world::SceneEntity* target = sceneRegistry.FindEntity(switchFlipEntityId_);
         const std::vector<rs::legacy_pi::SwitchDef>* switchDefs =
-            sceneRenderer.TryGetSwitchDefs(switchFlipFolderUtf8_, log);
+            sceneRenderer.TryGetSwitchDefs(switchFlipFolderUtf8_);
         if (target && switchDefs && !switchFlipSwitchIndices_.empty()) {
             const size_t switchIndex =
                 switchFlipSwitchIndices_[static_cast<size_t>(switchFlipNextIndex_) %

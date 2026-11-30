@@ -7,6 +7,8 @@
 //
 #pragma once
 
+#include "../../core/LayoutWarning.h"
+
 #include <string>
 #include <vector>
 
@@ -26,7 +28,7 @@ PlatformDef ParsePlatformDef(const PiBlock& node);
 // (collectEffectorsで集めたものから呼び出し側が作って渡す)。モデル無しの位置アンカー
 // （Joint3D同様、参照されているダミー)を誤って捨てないための参照集合に使う。
 void CollectParts(const PiBlock& container, const std::vector<std::string>& effectorLabels,
-                   std::vector<std::string>& warnings,
+                   std::vector<rs::core::LayoutWarning>& warnings,
                    std::vector<ModelPart>& out);
 
 // container 直下の FlagZY を読む(物理も描画もしない。値の保持だけ)。
@@ -140,6 +142,6 @@ namespace rs::legacy_pi::schema_detail {
 void ResolvePlacements(std::vector<ModelPart>& parts);
 
 // Joint3D 配置（ワールド行列 worldMat）を反復解決する。resolvePlacements の後に呼ぶ。
-void ResolveJoint3D(std::vector<ModelPart>& parts, std::vector<std::string>& warnings);
+void ResolveJoint3D(std::vector<ModelPart>& parts, std::vector<rs::core::LayoutWarning>& warnings);
 
 } // namespace rs::legacy_pi::schema_detail

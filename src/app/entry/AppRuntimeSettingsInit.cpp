@@ -15,32 +15,25 @@
 #include "../input/InputBindingOverrides.h"
 
 namespace rs::app {
-namespace {
-
-// スモーク系の検証用の起動か。
-bool IsDiagnosticRun(const AppCommandLine& cli) {
-    return cli.smokeFrames > 0 || cli.switchFlipSmokeFrames > 0 || cli.sceneCycleSmokeSwitches > 0;
-}
-
-} // namespace
 
 void ApplySavedWindowSettings(AppRuntimeState& state) {
-    if (state.cli.rmluiWorkspace && !state.viewerMode && !IsDiagnosticRun(state.cli) &&
-        state.cli.capturePngPath.empty()) {
+    if (state.cli.rmluiWorkspace && !state.viewerMode && !IsUnattendedRun(state.cli)) {
         state.mainWindow.SetFullscreen(state.userSettings.fullscreen);
     }
 }
 
-void InitializeSettingsAndAutoRecovery(AppRuntimeState& state) {
+void InitLocalization(AppRuntimeState& state) {
     std::vector<std::string> localizationDiagnostics;
     state.localization = Localization::FromJson(
         std::string_view(reinterpret_cast<const char*>(rs::embedded::kLocaleStringsJson),
                          rs::embedded::kLocaleStringsJsonSize),
         localizationDiagnostics);
     for (const std::string& diagnostic : localizationDiagnostics) {
-        spdlog::warn("{}", diagnostic);
+        spdlog::warn("[locale] {}", diagnostic);
     }
+}
 
+void LoadUserSettings(AppRuntimeState& state, const RenderSettingsRefs& renderSettings) {
     const std::filesystem::path settingsPath = UserSettings::DefaultPath();
     std::error_code settingsExistsError;
     const bool settingsExists = std::filesystem::exists(settingsPath, settingsExistsError);
@@ -51,6 +44,10 @@ void InitializeSettingsAndAutoRecovery(AppRuntimeState& state) {
     }
     state.localization.SetLanguage(state.userSettings.language);
     state.input.SetBindings(input::BuildInputBindings(state.userSettings.keyBindings));
+    state.startupRenderSettings = RenderSettingsAction(renderSettings).ViewModel();
+}
+
+void InitAutoRecovery(AppRuntimeState& state) {
     state.autoRecoverySchedule.enabled = state.userSettings.autoRecoverEnabled;
     state.autoRecoverySchedule.intervalSeconds = state.userSettings.autoRecoverIntervalMinutes * 60;
     // 起動直後を最後の試行時刻とみなす(既定の0のままだと最初の編集で即座に書き出してしまう)。
@@ -63,10 +60,10 @@ void InitializeSettingsAndAutoRecovery(AppRuntimeState& state) {
                  state.autoRecoveryCandidates.size());
     // 復元の画面はワークスペースの通常の起動でだけ出す。それ以外の起動がマーカーを消すと、次の通常の起動で
     // 画面が出なくなるので、マーカーには触らない。
-    state.tracksCrashMarker = state.cli.rmluiWorkspace && !state.viewerMode && !IsDiagnosticRun(state.cli);
+    state.tracksCrashMarker = state.cli.rmluiWorkspace && !state.viewerMode && !IsUnattendedRun(state.cli);
     if (!state.tracksCrashMarker) return;
     state.recoveryChoicePending = state.previousRunCrashed && !state.autoRecoveryCandidates.empty();
-    if (!WriteCrashMarker(state.autoRecoveryRoot)) spdlog::warn("[autorecover] could not write crash marker");
+    if (!WriteCrashMarker(state.autoRecoveryRoot)) spdlog::warn("[autorecover] クラッシュマーカーの書き込みに失敗しました");
 }
 
 } // namespace rs::app

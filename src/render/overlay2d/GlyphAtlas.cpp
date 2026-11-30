@@ -7,6 +7,8 @@
 #include FT_FREETYPE_H
 #include <spdlog/spdlog.h>
 
+#include "../../platform/font/UiFont.h"
+
 namespace rs::render {
 namespace {
 
@@ -20,10 +22,10 @@ GlyphAtlas::~GlyphAtlas() {
 }
 
 bool GlyphAtlas::Init(ID3D12Device* device, ID3D12DescriptorHeap* srvHeap, UINT srvStride,
-                      UINT srvIndex, uint32_t pixelSize, uint32_t initialSize, const char* fontPath,
+                      UINT srvIndex, uint32_t pixelSize, uint32_t initialSize, std::span<const std::uint8_t> fontBytes,
                       long fontFaceIndex) {
     if (device == nullptr || srvHeap == nullptr || srvStride == 0 || pixelSize == 0 || initialSize == 0 ||
-        fontPath == nullptr || fontPath[0] == '\0') {
+        fontBytes.empty()) {
         WarnOnce("グリフアトラスの初期化引数が不正です");
         return false;
     }
@@ -33,7 +35,8 @@ bool GlyphAtlas::Init(ID3D12Device* device, ID3D12DescriptorHeap* srvHeap, UINT 
         return false;
     }
     FT_Face face = nullptr;
-    if (FT_New_Face(library, fontPath, fontFaceIndex, &face) != 0 ||
+    fontBytes_.assign(fontBytes.begin(), fontBytes.end());
+    if (rs::platform_font::OpenFontFace(library, fontBytes_, fontFaceIndex, &face) != 0 ||
         FT_Set_Pixel_Sizes(face, 0, pixelSize) != 0) {
         if (face != nullptr) FT_Done_Face(face);
         FT_Done_FreeType(library);
@@ -213,7 +216,7 @@ bool GlyphAtlas::UploadDirty(ID3D12GraphicsCommandList* cmdList, UINT frameIndex
 void GlyphAtlas::WarnOnce(const char* message) const {
     if (warned_) return;
     warned_ = true;
-    spdlog::warn("[overlay2d] {}。テキスト描画をスキップします", message);
+    spdlog::warn("[overlay2d] {}: テキスト描画を省略します", message);
 }
 
 } // namespace rs::render

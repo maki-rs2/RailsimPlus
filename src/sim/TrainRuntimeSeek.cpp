@@ -2,6 +2,7 @@
 // TrainRuntimeSeek.cpp
 //
 #include "TrainRuntime.h"
+#include "OccupancyFootprintIndex.h"
 #include "SimTuning.h"
 
 #include <algorithm>
@@ -19,7 +20,7 @@ double TrainRuntime::ComputeStationStopDistance(
     const rs::world::PlatformStopInfo& targetPlatform,
     const rs::world::TrackPosition& scanStart,
     const rs::world::WarpForwardScanResult& result, double maxSearchM, double trainLengthM,
-    std::optional<double> stopOffsetNormalized) {
+    std::optional<double> stopOffsetNormalized, const rs::world::NodeSlotOverride* slotOverride) {
     // 駅の停止目標は、進行方向で見た番線チェーン始端からheadまでの距離。
     // チェーンが不連続などで解決不能な既存データでは、互換性のためfoundEdge中央
     // 近似へフォールバックする。
@@ -27,7 +28,7 @@ double TrainRuntime::ComputeStationStopDistance(
         result.warpHops > 0 ? result.entryPos : scanStart;
     const rs::world::PlatformChain chain = rs::world::ResolvePlatformChain(
         targetGraph, targetPlatform, chainStart, result.foundEdge,
-        maxSearchM);
+        maxSearchM, slotOverride);
     double stopDistance = 0.0;
     if (chain.ok) {
         const rs::world::PlatformStopInfo& platform = targetPlatform;
@@ -90,9 +91,6 @@ void TrainRuntime::SeekStationStop(
                                running.occupiedPath, trainLengthM, running.passingPlatform,
                                running.passingEntered);
 
-    std::unordered_map<size_t, std::unordered_set<rs::world::Guid, rs::world::GuidHash>>
-        targetEdgesByScene;
-
     // speed<0(後退中)は前方探索も逆向きに行う必要がある。
     const bool reversing = TravelReversed(running);
     const LeadingEnd leadingEnd = ResolveLeadingEnd(
@@ -100,32 +98,18 @@ void TrainRuntime::SeekStationStop(
         running.occupiedPath, running.occupiedPathKeepLengthM);
     const rs::world::TrackPosition scanStart = leadingEnd.position;
 
-    const std::function<bool(size_t, const rs::world::Guid&)> isTarget =
-        [&graphForScene, &targetEdgesByScene](size_t sceneIndex, const rs::world::Guid& edge) {
-            std::unordered_map<size_t,
-                               std::unordered_set<rs::world::Guid, rs::world::GuidHash>>::iterator
-                cacheIt = targetEdgesByScene.find(sceneIndex);
-            if (cacheIt == targetEdgesByScene.end()) {
-                const rs::world::TrackGraph* graph = graphForScene(sceneIndex);
-                if (graph == nullptr) return false;
-                std::unordered_set<rs::world::Guid, rs::world::GuidHash> targetEdges;
-                for (const rs::world::PlatformStopInfo& platform : graph->platforms) {
-                    if (!platform.stoppable) continue;
-                    for (const rs::world::Guid& railEdge : platform.railEdges) {
-                        targetEdges.insert(railEdge);
-                    }
-                }
-                cacheIt = targetEdgesByScene.emplace(sceneIndex, std::move(targetEdges)).first;
-            }
-            return cacheIt->second.contains(edge);
+    // 停車できる番線がある edge(走査が写したフラグ)。
+    const std::function<bool(const rs::world::EdgeAheadAcrossScenes&)> isTarget =
+        [](const rs::world::EdgeAheadAcrossScenes& entry) {
+            return rs::world::SpanEntryHas(entry, rs::world::kEdgeHasStoppablePlatform);
         };
-    const rs::world::WarpForwardScanResult result = forwardSpan == nullptr
-        ? rs::world::FindForwardEdgeAcrossScenes(
-              graphForScene, warpTable, leadingEnd.sceneIndex, scanStart, isTarget, maxSearchM,
-              slotOverride)
-        : rs::world::FindForwardEdgeAcrossScenes(
-              graphForScene, warpTable, leadingEnd.sceneIndex, scanStart, isTarget, maxSearchM,
-              *forwardSpan, slotOverride);
+    const rs::world::ForwardScanSpan ownSpan = forwardSpan != nullptr
+        ? rs::world::ForwardScanSpan{}
+        : rs::world::ScanForwardSpanAcrossScenes(graphForScene, warpTable, leadingEnd.sceneIndex, scanStart,
+                                                 maxSearchM, slotOverride);
+    const rs::world::WarpForwardScanResult result = rs::world::FindForwardEdgeAcrossScenes(
+        graphForScene, warpTable, leadingEnd.sceneIndex, scanStart, isTarget, maxSearchM,
+        forwardSpan != nullptr ? *forwardSpan : ownSpan, slotOverride);
     if (!result.found) return;
 
     const rs::world::TrackGraph* targetGraph = graphForScene(result.sceneIndex);
@@ -151,7 +135,7 @@ void TrainRuntime::SeekStationStop(
         : routineElement->stopOffsetNormalized;
     const double stopDistance = ComputeStationStopDistance(
         *targetGraph, *targetPlatform, scanStart, result, maxSearchM, trainLengthM,
-        stopOffsetNormalized);
+        stopOffsetNormalized, slotOverride);
 
     running.targetPlatform = platformId;
     SetGroupStopDistance(trainId, stopDistance);
@@ -211,6 +195,17 @@ std::optional<double> TrainRuntime::ComputeMovingBlockConstraint(
     const std::vector<OccupancyTrain>& occupancyTrains, double maxSearchM,
     const rs::world::ForwardScanSpan* forwardSpan,
     const rs::world::NodeSlotOverride* slotOverride, double dtSeconds) const {
+    const OccupancyFootprintIndex occupancy(occupancyTrains, graphForScene);
+    return ComputeMovingBlockConstraint(graphForScene, warpTable, trainId, occupancy, maxSearchM,
+                                        forwardSpan, slotOverride, dtSeconds);
+}
+
+std::optional<double> TrainRuntime::ComputeMovingBlockConstraint(
+    const std::function<const rs::world::TrackGraph*(size_t)>& graphForScene,
+    const rs::world::WarpLinkTable& warpTable, TrainId trainId,
+    const OccupancyFootprintIndex& occupancy, double maxSearchM,
+    const rs::world::ForwardScanSpan* forwardSpan,
+    const rs::world::NodeSlotOverride* slotOverride, double dtSeconds) const {
     const std::map<TrainId, RunningTrain>::const_iterator runIt = runningGroups_.find(trainId);
     if (runIt == runningGroups_.end() || !runIt->second.kin.started) return std::nullopt;
 
@@ -220,23 +215,14 @@ std::optional<double> TrainRuntime::ComputeMovingBlockConstraint(
         runIt->second.occupiedPathKeepLengthM);
     const rs::world::TrackPosition forwardStart = leadingEnd.position;
     NearestOccupant nearest;
-    const std::optional<double> occupiedDistanceM = forwardSpan == nullptr
-        ? FindNearestOccupiedAheadMAcrossScenes(
-              graphForScene, warpTable, leadingEnd.sceneIndex, forwardStart, trainId,
-              occupancyTrains, maxSearchM, slotOverride, &nearest)
-        : FindNearestOccupiedAheadMAcrossScenes(
-              graphForScene, warpTable, leadingEnd.sceneIndex, forwardStart, trainId,
-              occupancyTrains, maxSearchM, *forwardSpan, slotOverride, &nearest);
+    const std::optional<double> occupiedDistanceM = FindNearestOccupiedAheadAcrossScenes(
+        graphForScene, warpTable, leadingEnd.sceneIndex, forwardStart, trainId, occupancy,
+        maxSearchM, forwardSpan, slotOverride, &nearest);
     if (!occupiedDistanceM.has_value()) return std::nullopt;
     //相手が自分へ向かって動いているときは、双方が同じ隙間を使い切らないよう半分ずつ使って止まる
     //(dtが大きい時間加速でも、すれ違う前に止まる)
-    double closingM = 0.0;
-    for (const OccupancyTrain& other : occupancyTrains) {
-        if (other.trainId == nearest.trainId) {
-            closingM = ClosingTravelM(other, nearest, dtSeconds);
-            break;
-        }
-    }
+    const OccupancyTrain* const other = occupancy.FindTrain(nearest.trainId);
+    const double closingM = other != nullptr ? ClosingTravelM(*other, nearest, dtSeconds) : 0.0;
     const double marginM = SimTuning::Embedded().signalMargins.movingBlockStopMarginM;
     if (closingM > 0.0) return std::max(0.0, (*occupiedDistanceM - marginM) * 0.5);
     return std::max(0.0, *occupiedDistanceM - marginM);

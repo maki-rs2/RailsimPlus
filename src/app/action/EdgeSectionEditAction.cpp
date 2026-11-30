@@ -7,6 +7,7 @@
 
 #include "../../editor/tool/Editor.h"
 #include "../../world/alignment/TrackGraph.h"
+#include "../../world/alignment/TrackTraversal.h"
 
 namespace rs::app {
 
@@ -43,13 +44,13 @@ EdgeSectionEditViewModel EdgeSectionEditAction::ViewModel() const {
 
     const rs::world::TrackEdge& edge = edgeIt->second;
     viewModel.visible = true;
-    viewModel.isCenterline = edge.centerlineOnly;
+    viewModel.isCenterline = rs::world::IsCenterlineOnlyEdge(edge);
     viewModel.currentLayer = editor_.sectionLayer;
     viewModel.splitMode = editor_.sectionSplitMode;
     viewModel.hasSpline = !edge.spline.empty();
     if (!viewModel.hasSpline) return viewModel;
 
-    viewModel.totalLength = static_cast<double>(edge.spline.back().s);
+    viewModel.totalLength = rs::world::EdgeLength(edge);
     viewModel.selectedIndex = editor_.SelectedSectionIndex(viewModel.currentLayer);
 
     switch (viewModel.currentLayer) {

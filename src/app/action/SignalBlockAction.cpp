@@ -94,7 +94,8 @@ bool SignalBlockAction::CreateBlockFromSelection() {
         }
     }
     if (block.edges.empty()) return false;
-    editor_.ExecutePlatformCommand(std::make_unique<rs::editor::AddBlockCommand>(block));
+    if (!editor_.ExecutePlatformCommand(std::make_unique<rs::editor::AddBlockCommand>(block))) return false;
+    editor_.NotePlaced();
     // 作った閉塞は選ばない。選んだままだと次の「閉塞にする」が押せず、続けて閉塞を作れない。
     editor_.ClearSelectedEdge();
     return true;
@@ -124,7 +125,7 @@ void SignalBlockAction::RemoveBlock(rs::world::Guid blockGuid) {
         }
     }
     composite->Add(std::make_unique<rs::editor::RemoveBlockCommand>(blockGuid));
-    editor_.ExecutePlatformCommand(std::move(composite));
+    if (editor_.ExecutePlatformCommand(std::move(composite))) editor_.NoteRemoved();
     editor_.ClearSelectedBlock();
 }
 
@@ -140,7 +141,7 @@ std::string SignalBlockAction::SelectSignalPlugin(const std::string& folderUtf8)
         editor_.signalPluginFolder = folderUtf8;
         spdlog::info("[signal] 信号プラグインを選びました: {}", folderUtf8);
     } else {
-        spdlog::warn("[signal] 信号プラグインを選べません: {} ({})", folderUtf8, error);
+        spdlog::warn("[signal] 信号プラグインを選べませんでした: {}({})", folderUtf8, error);
     }
     return error;
 }
@@ -263,8 +264,8 @@ SignalPlaceOutcome SignalBlockAction::PlaceSpeedSignalAt(const rs::world::Guid& 
     return outcome;
 }
 
-SignalBlockSignalRowViewModel SignalBlockAction::SignalRow(const rs::world::SpeedSignal& signal) const {
-    SignalBlockSignalRowViewModel row;
+SignalBlockViewModel::SignalRow SignalBlockAction::SignalRow(const rs::world::SpeedSignal& signal) const {
+    SignalBlockViewModel::SignalRow row;
     row.guid = signal.guid;
     row.direction = signal.direction;
     row.kind = signal.kind;

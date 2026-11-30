@@ -1,7 +1,7 @@
 //
 // RmlUiFormationListView.h - 列車モードの左タブ下段「編成一覧」をデータモデル"workspace"へ結ぶ
 //
-// 値の読み書きはImGui版と同じFormationActionを通す。編成カードの表示(名前・車両の並び・両数)と選択、
+// 値の読み書きはFormationActionを通す。編成カードの表示(名前・車両の並び・両数)と選択、
 // 新規編成、配置時の反転トグル、車両の絵の操作(cars_へ委譲)、カード単位の操作(削除ボタン・右クリックメニュー・名前のダブルクリック編集・
 // 上下キーでの選択移動)を受け持つ。カードの対象は添字でなく編成のguid(16進文字列)で覚える
 // (削除・複製・並びの変化で添字はずれるため)。RmlUiWorkspaceViewがメンバとして持ち、
@@ -43,6 +43,7 @@ struct FormationListModel;
 class RmlUiConfirmDialog;
 class RmlUiContextMenu;
 class RmlUiFormationImages;
+class RmlUiFormationTagInput;
 class RmlUiTemplateSaveView;
 
 // 右クリックメニュー(ContextMenuKind::FormationCard)の提供者も兼ねる。
@@ -103,6 +104,7 @@ private:
     std::string editingInitialName_;
     Rml::DataModelHandle modelHandle_;
     std::unique_ptr<FormationListModel> model_;
+    std::unique_ptr<RmlUiFormationTagInput> tags_;
     RmlUiFormationCarsView cars_; // 車両の絵の操作(ゴミ箱・反転・ドラッグ&ドロップ)
 };
 

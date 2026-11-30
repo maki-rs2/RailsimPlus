@@ -49,8 +49,7 @@ std::vector<SpeedSignalAhead> CollectSignalsAhead(
 
 // spanの走査開始位置から、閉塞が途切れずに続く距離[m]。閉塞に覆われない最初のedgeの手前まで
 // (edgeの途中までの覆いは数えない)。最後まで続くときはspan.scannedM。
-double ContiguousBlockCoveredM(const std::function<const TrackGraph*(size_t)>& graphForScene,
-                               const ForwardScanSpan& span);
+double ContiguousBlockCoveredM(const ForwardScanSpan& span);
 
 // 前方の探索結果。aheadは最も近い前方の信号(FindNearest...と同じ)。
 // endsAtDeadEnd=trueは、前方に信号が無く、閉塞が途切れずに行き止まりまで続くとき。

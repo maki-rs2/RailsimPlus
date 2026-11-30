@@ -3,7 +3,7 @@
 //
 // RmlUiGameSettingsViewと同じ形で、RmlUiWorkspaceViewがメンバとして持ち、RegisterModelで変数と
 // イベントを足す。行はRenderSettingsRows.hの表から作り(値の組み立ては純粋関数)、値の書き込みは
-// RenderSettingsActionを通す(ImGui版と同じ呼び出し)。RML側は行の配列renderSettingRowsを
+// RenderSettingsActionを通す。RML側は行の配列renderSettingRowsを
 // data-forで種類(toggle・choice・slider)ごとの部品に展開するだけで、項目を足してもRMLは変わらない。
 // 描画距離は対数スライダーで、位置(0〜kRenderSliderSteps)と距離の変換は純粋関数。この項目は保存せず
 // 反映だけ行う(RenderSettingsActionの組はSetRenderDistanceのみ)ので、離したときの保存は無い。

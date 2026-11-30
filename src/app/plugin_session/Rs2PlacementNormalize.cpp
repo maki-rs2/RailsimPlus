@@ -53,7 +53,7 @@ void AppendIndividuals(const rs::world::Guid& edgeId,
 
 rs::world::ManualPlacementOverlay NormalizeImportedPlacements(
     rs::world::TrackGraph& graph, const std::vector<ImportedWireLine>& lines,
-    std::vector<std::string>& warnings,
+    std::vector<rs::core::LayoutWarning>& warnings,
     const std::vector<ImportedWorldAnchoredPole>& worldAnchoredPoles) {
     rs::world::ManualPlacementOverlay overlay;
     std::unordered_map<std::string, PoleAnchor> poleAnchors;
@@ -101,8 +101,7 @@ rs::world::ManualPlacementOverlay NormalizeImportedPlacements(
         if (anchorA == poleAnchors.end() || anchorB == poleAnchors.end() ||
             rs::world::GuidIsNil(anchorA->second.individualId) ||
             rs::world::GuidIsNil(anchorB->second.individualId)) {
-            warnings.push_back("架線径間を破棄: Pole Address解決失敗 (" +
-                               line.poleAddressA + " / " + line.poleAddressB + ")");
+            warnings.push_back({"架線柱が見つからない架線があります", line.poleAddressA + " / " + line.poleAddressB, true});
             continue;
         }
         rs::world::WireSpan span;

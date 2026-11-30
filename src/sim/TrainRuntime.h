@@ -105,6 +105,20 @@ public:
         const std::vector<int>& trainTagIds, double nowAbsSeconds,
         const std::unordered_set<rs::world::Guid, rs::world::GuidHash>& previousOccupiedBlocks);
 
+    // ResolveGroupSeekAheadPointRoutinesと同じ事前解決を、前方spanの走査と同じ1回の走査で行う
+    // (rs::world::ResolveSeekAheadSpanReusingの薄いラッパー)。spanに前の tick の結果を渡すと、
+    // maxHeadSearchが0より大きいとき、新しい先端から再生して使い回す。spanは結果で置き換わる。
+    // 再生できたときだけ真を返す。
+    bool ResolveGroupSeekAheadSpanReusing(
+        const std::function<const rs::world::TrackGraph*(size_t)>& graphForScene,
+        const rs::world::WarpLinkTable& warpTable, TrainId trainId,
+        const rs::world::Guid& formationId, size_t startScene,
+        const rs::world::TrackPosition& start, double ds,
+        const std::unordered_set<rs::world::Guid, rs::world::GuidHash>& occupiedBlocks,
+        const std::vector<int>& trainTagIds, double nowAbsSeconds,
+        const std::unordered_set<rs::world::Guid, rs::world::GuidHash>& previousOccupiedBlocks,
+        rs::world::ForwardScanSpan& span, size_t maxHeadSearch);
+
     // trainIdの直近のResolveGroupSeekAheadPointRoutines呼び出しで解決した、列車ごとの
     // 分岐決定(共有activeSlotへは未反映のプレビュー)。エントリが無ければnullptrを返す。
     // 読み取り専用の前方探索(SeekStationStop等)へslotOverrideとして渡すことで、
@@ -205,8 +219,7 @@ public:
                   const std::unordered_set<rs::world::Guid, rs::world::GuidHash>& occupiedBlocks,
                   const std::vector<int>& trainTagIds, const rs::world::Guid& formationId,
                   double nowAbsSeconds,
-                  const std::unordered_set<rs::world::Guid, rs::world::GuidHash>& previousOccupiedBlocks,
-                  const rs::world::ForwardScanSpan* forwardSpan = nullptr);
+                  const std::unordered_set<rs::world::Guid, rs::world::GuidHash>& previousOccupiedBlocks);
 
     // 前方maxSearchM以内にstoppableな番線があれば自動的に停止目標をセットする。
     // 停止目標は「編成の中央」がfoundEdgeの
@@ -254,6 +267,13 @@ public:
         const std::function<const rs::world::TrackGraph*(size_t)>& graphForScene,
         const rs::world::WarpLinkTable& warpTable, TrainId trainId,
         const std::vector<OccupancyTrain>& occupancyTrains, double maxSearchM,
+        const rs::world::ForwardScanSpan* forwardSpan = nullptr,
+        const rs::world::NodeSlotOverride* slotOverride = nullptr, double dtSeconds = 0.0) const;
+    // 上と同じ。在線は、tickの入口で作った占有範囲の索引から引く(tickの中で編成ごとに呼ぶ側はこちら)。
+    std::optional<double> ComputeMovingBlockConstraint(
+        const std::function<const rs::world::TrackGraph*(size_t)>& graphForScene,
+        const rs::world::WarpLinkTable& warpTable, TrainId trainId,
+        const OccupancyFootprintIndex& occupancy, double maxSearchM,
         const rs::world::ForwardScanSpan* forwardSpan = nullptr,
         const rs::world::NodeSlotOverride* slotOverride = nullptr, double dtSeconds = 0.0) const;
 
@@ -322,7 +342,8 @@ private:
         const rs::world::PlatformStopInfo& targetPlatform,
         const rs::world::TrackPosition& scanStart,
         const rs::world::WarpForwardScanResult& result, double maxSearchM,
-        double trainLengthM, std::optional<double> stopOffsetNormalized);
+        double trainLengthM, std::optional<double> stopOffsetNormalized,
+        const rs::world::NodeSlotOverride* slotOverride);
 
     std::map<TrainId, RunningTrain> runningGroups_;
     // 分岐ルーチンの層別・編成別実行時カーソル。Undo対象外。

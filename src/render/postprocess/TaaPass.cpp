@@ -85,7 +85,7 @@ bool TaaPass::Init(const rs::rhi::Device& device, const rs::rhi::SrvHeap& srvHea
     rootDesc.pStaticSamplers = &sampler;
     ComPtr<ID3DBlob> signature, error;
     if (FAILED(D3D12SerializeRootSignature(&rootDesc, D3D_ROOT_SIGNATURE_VERSION_1, &signature, &error))) {
-        if (error) spdlog::error("[taa] rootsig: {}", static_cast<const char*>(error->GetBufferPointer()));
+        if (error) spdlog::error("[taa] ルートシグネチャのシリアライズに失敗しました: {}", static_cast<const char*>(error->GetBufferPointer()));
         return false;
     }
     if (FAILED(native->CreateRootSignature(0, signature->GetBufferPointer(), signature->GetBufferSize(),
@@ -112,7 +112,7 @@ bool TaaPass::Init(const rs::rhi::Device& device, const rs::rhi::SrvHeap& srvHea
     pd.RTVFormats[0] = kSceneHdrFormat;
     pd.SampleDesc.Count = 1;
     if (FAILED(native->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&impl->pso)))) {
-        spdlog::error("[taa] PSO");
+        spdlog::error("[taa] PSOの作成に失敗しました");
         return false;
     }
 
@@ -130,7 +130,7 @@ bool TaaPass::Resize(std::uint32_t width, std::uint32_t height) {
     impl.width = 0;
     impl.height = 0;
     if (!impl.history.Resize(width, height) || !impl.resolved.Resize(width, height)) {
-        spdlog::error("[taa] 資源を作れませんでした {}x{}", width, height);
+        spdlog::error("[taa] リソースの作成に失敗しました({}x{})", width, height);
         return false;
     }
     impl.width = width;

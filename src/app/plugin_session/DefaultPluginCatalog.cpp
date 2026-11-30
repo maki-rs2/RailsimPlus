@@ -77,7 +77,7 @@ std::vector<rs::world::SceneEntity> MakeSurfaceEntitiesFromFolder(const std::str
     rs::legacy_layout::Rs2PlacedInstance instance = rs::legacy_layout::MakeSurfaceInstance(pluginName);
     instance.kind = kindName;
     scene.placements.push_back(std::move(instance));
-    std::vector<std::string> warnings;
+    std::vector<rs::core::LayoutWarning> warnings;
     std::vector<rs::legacy_layout::ImportedPlacement> placements =
         rs::legacy_layout::ImportPlacements(scene, {}, warnings);
     for (rs::legacy_layout::ImportedPlacement& placement : placements) placement.pluginFolderUtf8 = folderUtf8;
@@ -92,7 +92,7 @@ std::size_t EnsureDefaultPlacements(rs::world::SceneRegistry& sceneRegistry,
         if (!row.autoPlace) continue;
         const std::optional<std::string> folder = ResolveDefaultPlugin(row.pluginType, settings, rootsUtf8);
         if (!folder) {
-            spdlog::warn("[default_plugin] {}の既定プラグインが見つからないため、配置しません。", row.folderName);
+            spdlog::warn("[default_plugin] {}の既定プラグインが見つからないため、配置を省略します", row.folderName);
             continue;
         }
         for (rs::world::SceneEntity& entity : MakeSurfaceEntitiesFromFolder(*folder, row.folderName, "default")) {

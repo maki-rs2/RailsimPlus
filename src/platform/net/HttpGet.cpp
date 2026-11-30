@@ -40,7 +40,7 @@ std::optional<std::string> HttpGet(const std::string& url, const std::string& us
     const std::optional<HttpsResponse> response = SendHttpsGet(url, userAgent, kTimeoutMs, false);
     if (!response) return std::nullopt;
     if (response->status != HTTP_STATUS_OK) {
-        spdlog::warn("[update] HTTP status {}", response->status);
+        spdlog::warn("[update] HTTPステータス: {}", response->status);
         return std::nullopt;
     }
     return ReadResponse(response->request.get());

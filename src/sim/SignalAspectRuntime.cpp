@@ -31,14 +31,27 @@ int DisplayStageOf(const SignalWork& work) {
     return work.blocked || work.routeDenied ? 0 : work.clearStage;
 }
 
+// 信号が今表示している段の速度[km/h]。
+int ShownSpeedKmh(const SignalWork& work) {
+    return work.speeds[static_cast<size_t>(DisplayStageOf(work))];
+}
+
 // 前方の信号の、いま表示している段の速度。前方の信号が無ければnullopt。
 // 前方に信号が無くても、閉塞が続いたまま行き止まりに着くなら、赤の信号がある扱いにする。
 std::optional<int> ForwardSpeedKmh(const std::vector<SignalWork>& works, const SignalWork& work) {
     if (work.forwardIndex < 0) {
         return work.deadEndAhead ? std::optional<int>(kDeadEndForwardSpeedKmh) : std::nullopt;
     }
-    const SignalWork& forward = works[static_cast<size_t>(work.forwardIndex)];
-    return forward.speeds[static_cast<size_t>(DisplayStageOf(forward))];
+    return ShownSpeedKmh(works[static_cast<size_t>(work.forwardIndex)]);
+}
+
+// signal の前方を、シーン間ワープを跨いで探す。
+rs::world::SpeedSignalForwardResult SearchAheadOf(
+    const std::function<const rs::world::TrackGraph*(size_t)>& graphForScene,
+    const rs::world::WarpLinkTable& warpTable, size_t sceneIndex, const rs::world::SpeedSignal& signal) {
+    return rs::world::SearchForwardSpeedSignalAcrossScenes(
+        graphForScene, warpTable, sceneIndex, rs::world::TrackPosition{signal.edge, signal.s, signal.direction},
+        +1, signal.guid, rs::world::kSpeedSignalForwardSearchM);
 }
 
 // 計算に入れる信号をworksへ足す。担当閉塞が無い信号と段表が不正な信号は入れない。
@@ -74,10 +87,7 @@ void LinkForwardSignals(const std::function<const rs::world::TrackGraph*(size_t)
     for (SignalWork& work : works) {
         const rs::world::SpeedSignal& signal = *work.signal;
         const rs::world::SpeedSignalForwardResult forward =
-            rs::world::SearchForwardSpeedSignalAcrossScenes(
-                graphForScene, warpTable, work.sceneIndex,
-                rs::world::TrackPosition{signal.edge, signal.s, signal.direction}, +1, signal.guid,
-                rs::world::kSpeedSignalForwardSearchM);
+            SearchAheadOf(graphForScene, warpTable, work.sceneIndex, signal);
         work.deadEndAhead = forward.endsAtDeadEnd;
         work.routeDenied = forward.routeNotAligned;
         if (!forward.ahead.has_value()) continue;
@@ -141,16 +151,12 @@ void ComputeDisplayOnlyStates(
                 if (forcedRed.contains(signal.guid)) stage = 0;
             } else {
                 const rs::world::SpeedSignalForwardResult forward =
-                    rs::world::SearchForwardSpeedSignalAcrossScenes(
-                        graphForScene, warpTable, sceneIndex,
-                        rs::world::TrackPosition{signal.edge, signal.s, signal.direction}, +1, signal.guid,
-                        rs::world::kSpeedSignalForwardSearchM);
+                    SearchAheadOf(graphForScene, warpTable, sceneIndex, signal);
                 std::optional<int> forwardSpeedKmh;
                 if (forward.ahead.has_value()) {
                     const auto it = workIndex.find(forward.ahead->signal);
                     if (it != workIndex.end()) {
-                        const SignalWork& main = works[it->second];
-                        forwardSpeedKmh = main.speeds[static_cast<size_t>(DisplayStageOf(main))];
+                        forwardSpeedKmh = ShownSpeedKmh(works[it->second]);
                     }
                 } else if (forward.endsAtDeadEnd) {
                     forwardSpeedKmh = kDeadEndForwardSpeedKmh;
@@ -185,12 +191,7 @@ int ComputeSignalAspectIndex(const std::vector<int>& speeds, bool blockOccupiedO
     const int topIndex = static_cast<int>(speeds.size()) - 1;
     if (!forwardAspectSpeedKmh.has_value()) return topIndex;
 
-    int matchingIndex = 0;
-    for (size_t index = 1; index < speeds.size(); ++index) {
-        if (speeds[index] > *forwardAspectSpeedKmh) break;
-        matchingIndex = static_cast<int>(index);
-    }
-    return std::min(matchingIndex + 1, topIndex);
+    return std::min(HighestStageAtOrBelow(speeds, *forwardAspectSpeedKmh) + 1, topIndex);
 }
 
 int StageForTrain(int clearStage, bool forcedRed, bool routeDenied,

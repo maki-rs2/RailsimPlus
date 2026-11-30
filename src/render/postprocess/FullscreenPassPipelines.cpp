@@ -68,9 +68,20 @@ bool FullscreenPassPipelines::Init(const rs::rhi::Device& device, const rs::rhi:
     D3D12_ROOT_SIGNATURE_DESC rootDesc = {};
     rootDesc.NumParameters = _countof(params);
     rootDesc.pParameters = params;
+    D3D12_STATIC_SAMPLER_DESC samplers[2] = {};
+    for (UINT i = 0; i < _countof(samplers); ++i) {
+        samplers[i].Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+        samplers[i].AddressU = samplers[i].AddressV = samplers[i].AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+        samplers[i].MaxLOD = D3D12_FLOAT32_MAX;
+        samplers[i].ShaderRegister = i;
+        samplers[i].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+    }
+    samplers[0].AddressU = samplers[0].AddressV = samplers[0].AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+    rootDesc.NumStaticSamplers = _countof(samplers);
+    rootDesc.pStaticSamplers = samplers;
     ComPtr<ID3DBlob> signature, error;
     if (FAILED(D3D12SerializeRootSignature(&rootDesc, D3D_ROOT_SIGNATURE_VERSION_1, &signature, &error))) {
-        if (error) spdlog::error("[{}] rootsig: {}", impl->tag, static_cast<const char*>(error->GetBufferPointer()));
+        if (error) spdlog::error("[{}] ルートシグネチャのシリアライズに失敗しました: {}", impl->tag, static_cast<const char*>(error->GetBufferPointer()));
         return false;
     }
     if (FAILED(impl->device->CreateRootSignature(0, signature->GetBufferPointer(), signature->GetBufferSize(),
@@ -83,7 +94,7 @@ bool FullscreenPassPipelines::Init(const rs::rhi::Device& device, const rs::rhi:
     return true;
 }
 
-bool FullscreenPassPipelines::AddPixelShader(const wchar_t* entry, HdrTargetFormat format) {
+bool FullscreenPassPipelines::AddPixelShader(const wchar_t* entry, HdrTargetFormat format, bool transmittanceBlend) {
     if (!impl_) return false;
     Impl& impl = *impl_;
     DXGI_FORMAT dxgiFormat = DXGI_FORMAT_UNKNOWN;
@@ -98,6 +109,16 @@ bool FullscreenPassPipelines::AddPixelShader(const wchar_t* entry, HdrTargetForm
     pd.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
     pd.RasterizerState.DepthClipEnable = TRUE;
     pd.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+    if (transmittanceBlend) {
+        D3D12_RENDER_TARGET_BLEND_DESC& blend = pd.BlendState.RenderTarget[0];
+        blend.BlendEnable = TRUE;
+        blend.SrcBlend = D3D12_BLEND_ONE;
+        blend.DestBlend = D3D12_BLEND_SRC_ALPHA;
+        blend.BlendOp = D3D12_BLEND_OP_ADD;
+        blend.SrcBlendAlpha = D3D12_BLEND_ZERO;
+        blend.DestBlendAlpha = D3D12_BLEND_ONE;
+        blend.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+    }
     pd.DepthStencilState.DepthEnable = FALSE;
     pd.SampleMask = UINT_MAX;
     pd.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
@@ -106,7 +127,7 @@ bool FullscreenPassPipelines::AddPixelShader(const wchar_t* entry, HdrTargetForm
     pd.SampleDesc.Count = 1;
     ComPtr<ID3D12PipelineState> pso;
     if (FAILED(impl.device->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&pso)))) {
-        spdlog::error("[{}] PSO", impl.tag);
+        spdlog::error("[{}] PSOの作成に失敗しました", impl.tag);
         return false;
     }
     impl.psos.push_back(std::move(pso));
@@ -136,6 +157,12 @@ void FullscreenPassPipelines::Draw(const rs::rhi::CommandList& commandList, Scen
     const D3D12_RECT scissor = {0, 0, static_cast<LONG>(target.Width()), static_cast<LONG>(target.Height())};
     list->RSSetViewports(1, &viewport);
     list->RSSetScissorRects(1, &scissor);
+    DrawBound(commandList, pixelShaderIndex);
+}
+
+void FullscreenPassPipelines::DrawBound(const rs::rhi::CommandList& commandList, std::size_t pixelShaderIndex) {
+    if (!impl_ || pixelShaderIndex >= impl_->psos.size()) return;
+    ID3D12GraphicsCommandList* list = commandList.Native();
     list->SetPipelineState(impl_->psos[pixelShaderIndex].Get());
     list->DrawInstanced(3, 1, 0, 0);
 }

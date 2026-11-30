@@ -67,13 +67,14 @@ float EffectiveModelScale(float scale) {
     return scale > 0.0f ? scale : 1.0f;
 }
 
-void RebuildAssembly(LoadedPlugin& lp) {
+void RebuildAssembly(LoadedPlugin& lp, EmissiveBuildTiming emissive) {
     // lp.models[*].partDefIndex で lp.def.parts との対応を取る（Dummy パーツ等で
     // modelFile が空の場合 models 側にエントリが無いため、位置一致は前提にしない）。
     if (lp.def.parts.empty() && lp.stretchZyParts.empty()) {
         lp.assemblyMesh = rs::render::Mesh{};
         lp.assemblyPlacements.clear();
         lp.hasAssembly = false;
+        lp.emissiveClusters.reset();
         return;
     }
     std::vector<const rs::render::Mesh*> assemblyParts;
@@ -124,6 +125,7 @@ void RebuildAssembly(LoadedPlugin& lp) {
         lp.assemblyPlacements.clear();
         lp.hasAssembly = false;
     }
+    RefreshEmissiveClusters(lp, emissive);
 }
 
 void AdoptMeshAsAssembly(LoadedPlugin& lp, rs::render::Mesh mesh) {
@@ -132,6 +134,7 @@ void AdoptMeshAsAssembly(LoadedPlugin& lp, rs::render::Mesh mesh) {
     // 反映されないため、1件は必ず積む。
     lp.assemblyPlacements.assign(1, LoadedPlugin::PartPlacement{});
     lp.hasAssembly = !lp.assemblyMesh.Empty();
+    RefreshEmissiveClusters(lp);
 }
 
 bool ApplyModelVariant(LoadedPlugin& lp, int partDefIndex, int variantIndex, float scale) {

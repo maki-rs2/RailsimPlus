@@ -19,7 +19,7 @@ NodePropertyAction::NodePropertyAction(rs::editor::Editor& editor,
 
 
 void NodePropertyAction::BeginWarpPending() {
-    warpAuthoring_.BeginPending(layoutSession_.activeIndex, editor_.selectedNode);
+    warpAuthoring_.BeginPending(layoutSession_.activeIndex, editor_.selectedNode, editor_.graph);
 }
 
 bool NodePropertyAction::ConfirmWarpPending() {
@@ -63,6 +63,7 @@ NodePropertyViewModel NodePropertyAction::ViewModel() {
     viewModel.elevation = node.pos.y;
     viewModel.linkCount = node.links.size();
     viewModel.hasWarpPending = warpAuthoring_.HasPending();
+    viewModel.warpAllowed = rs::editor::IsWarpEndpointNode(editor_.graph, editor_.selectedNode);
     const std::optional<rs::world::WarpEndpoint> warpPartner =
         layoutSession_.warpLinks.Find(layoutSession_.activeIndex, editor_.selectedNode);
     viewModel.hasWarpLink = warpPartner.has_value();

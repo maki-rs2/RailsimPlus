@@ -45,7 +45,7 @@ ScreenshotSaveResult SaveScreenshotPng(const std::vector<std::uint8_t>& pixels,
     std::error_code error;
     std::filesystem::create_directories(directory, error);
     if (error) {
-        spdlog::error("[screenshot] 保存先フォルダを作れません: {}", error.message());
+        spdlog::error("[screenshot] 保存先フォルダを作れませんでした: {}", error.message());
         return {{}, "camera.photo.directory_failed"};
     }
 
@@ -59,12 +59,7 @@ ScreenshotSaveResult SaveScreenshotPng(const std::vector<std::uint8_t>& pixels,
     const std::string pathUtf8 =
         rs::platform_text::WideToUtf8((directory / rs::platform_text::Utf8ToWide(fileName)).wstring());
 
-    std::vector<std::string> log;
-    const bool saved = SaveBackBufferPng(pathUtf8, pixels, width, height, rowPitch, log);
-    for (const std::string& line : log) {
-        if (saved) spdlog::info("{}", line);
-        else spdlog::error("{}", line);
-    }
+    const bool saved = SaveBackBufferPng(pathUtf8, pixels, width, height, rowPitch);
     if (!saved) return {{}, "camera.photo.write_failed"};
     return {pathUtf8, {}};
 }

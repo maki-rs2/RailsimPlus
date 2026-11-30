@@ -17,6 +17,24 @@
 
 namespace rs::app {
 
+namespace {
+
+// 最近使用順の一覧(lru、先頭が最新)の末尾から、live以外を破棄して上限(maxEntries)以下にする。
+// liveだけが残った時点で上限以下にできなくても打ち切る(理由はヘッダのコメント参照)。
+template <typename Map>
+void PruneLru(Map& cache, std::list<std::string>& lru, size_t maxEntries,
+              const std::unordered_set<std::string>& liveKeys) {
+    std::list<std::string>::iterator it = lru.end();
+    while (cache.size() > maxEntries && it != lru.begin()) {
+        --it;
+        if (liveKeys.count(*it) != 0) continue;
+        cache.erase(*it);
+        it = lru.erase(it);
+    }
+}
+
+} // namespace
+
 bool StaticMeshCache::RefreshGeneration() {
     const uint64_t generation = Generation();
     if (generation_ == generation) return false;
@@ -78,10 +96,9 @@ PluginSession* StaticMeshCache::FindRetainedProbeSession(const std::string& fold
 
 bool StaticMeshCache::TryGetStaticInstanceMesh(const std::string& folderUtf8,
                                                const std::vector<int32_t>& switchOptions,
-                                               std::vector<std::string>& log,
                                                const rs::render::Mesh** outMesh, bool signalModel, const std::string& definitionFile) {
     const StaticMeshVariantSet* variants = nullptr;
-    if (!TryGetStaticInstanceVariants(folderUtf8, switchOptions, log, &variants, signalModel, definitionFile) ||
+    if (!TryGetStaticInstanceVariants(folderUtf8, switchOptions, &variants, signalModel, definitionFile) ||
         variants->variants.empty()) {
         *outMesh = nullptr;
         return false;
@@ -100,7 +117,6 @@ bool StaticMeshCache::TryGetStaticInstanceMesh(const std::string& folderUtf8,
 
 bool StaticMeshCache::TryGetStaticInstanceVariants(const std::string& folderUtf8,
                                                    const std::vector<int32_t>& switchOptions,
-                                                   std::vector<std::string>& log,
                                                    const StaticMeshVariantSet** outVariants, bool signalModel, const std::string& definitionFile) {
     RefreshGeneration();
     const std::string key = MakePluginMeshKey(MakeStaticInstanceKey(folderUtf8, switchOptions, signalModel, definitionFile));
@@ -109,7 +125,6 @@ bool StaticMeshCache::TryGetStaticInstanceVariants(const std::string& folderUtf8
     std::unordered_map<std::string, StaticClassification>::iterator it = staticClassCache_.find(key);
     if (it == staticClassCache_.end()) {
         StaticClassification cls;
-        std::vector<std::string> probeLog;
         PluginSession* retained = FindRetainedProbeSession(MakePluginSourceKey(folderUtf8, definitionFile));
         if (retained != nullptr) {
             // 配置スイッチ編集UI(TryGetSwitchDefs)が既にLoadFolder済みのsessionを
@@ -126,7 +141,7 @@ bool StaticMeshCache::TryGetStaticInstanceVariants(const std::string& folderUtf8
             static const bool kProfileStaticProbe = rs::platform::ReadEnvironmentVariable("RS_PROFILE_LOAD") != nullptr;
             const std::chrono::steady_clock::time_point tProbe0 = std::chrono::steady_clock::now();
             PluginSession probe;
-            const bool cacheHit = ParsedPlugins().LoadInto(probe, PluginSource{folderUtf8, definitionFile}, probeLog);
+            const bool cacheHit = ParsedPlugins().LoadInto(probe, PluginSource{folderUtf8, definitionFile});
             if (kProfileStaticProbe && !cacheHit) {
                 probeLoadMs_ += std::chrono::duration<double, std::milli>(
                                     std::chrono::steady_clock::now() - tProbe0)
@@ -142,8 +157,6 @@ bool StaticMeshCache::TryGetStaticInstanceVariants(const std::string& folderUtf8
         }
         it = staticClassCache_.emplace(key, std::move(cls)).first;
         it->second.lruIt = staticClassLru_.insert(staticClassLru_.begin(), key);
-        if (!it->second.eligible)
-            log.insert(log.end(), probeLog.begin(), probeLog.end());
         // ここでは破棄しない(PruneStaticMeshCache のコメント参照)。1フレーム内の
         // リビルドで上限を一時的に超えることは許容し、破棄は安全な地点でのみ行う。
     } else {
@@ -158,125 +171,89 @@ bool StaticMeshCache::TryGetStaticInstanceVariants(const std::string& folderUtf8
 }
 
 void StaticMeshCache::PruneStaticMeshCache(const std::unordered_set<std::string>& liveKeys) {
-    // LRU末尾(最も長く使われていない側)から、live以外を破棄する。liveだけが
-    // 残った時点で上限未満にできなくても打ち切る(理由はヘッダのコメント参照)。
-    std::list<std::string>::iterator it = staticClassLru_.end();
-    while (staticClassCache_.size() > kMaxStaticClassEntries && it != staticClassLru_.begin()) {
-        --it;
-        if (liveKeys.count(*it) != 0) continue;
-        staticClassCache_.erase(*it);
-        it = staticClassLru_.erase(it);
-    }
+    // 末尾(最も長く使われていない側)から、live以外を破棄する。
+    PruneLru(staticClassCache_, staticClassLru_, kMaxStaticClassEntries, liveKeys);
 }
 
 void StaticMeshCache::PruneTrackPluginAssemblyCache(const std::unordered_set<std::string>& liveKeys) {
-    // LRU末尾(最も長く使われていない側)から、live以外を破棄する。liveだけが
-    // 残った時点で上限未満にできなくても打ち切る(理由はヘッダのコメント参照)。
-    std::list<std::string>::iterator it = trackPluginLru_.end();
-    while (trackPluginAssemblyCache_.size() > kMaxTrackPluginAssemblyEntries &&
-           it != trackPluginLru_.begin()) {
-        --it;
-        if (liveKeys.count(*it) != 0) continue;
-        trackPluginAssemblyCache_.erase(*it);
-        it = trackPluginLru_.erase(it);
-    }
+    // 末尾(最も長く使われていない側)から、live以外を破棄する。
+    PruneLru(trackPluginAssemblyCache_, trackPluginLru_, kMaxTrackPluginAssemblyEntries, liveKeys);
 }
 
 void StaticMeshCache::PrunePierAssemblyCache(const std::unordered_set<std::string>& liveKeys) {
-    // LRU末尾(最も長く使われていない側)から、live以外を破棄する。liveだけが
-    // 残った時点で上限未満にできなくても打ち切る(理由はヘッダのコメント参照)。
-    std::list<std::string>::iterator it = pierAssemblyLru_.end();
-    while (pierAssemblyCache_.size() > kMaxPierAssemblyEntries && it != pierAssemblyLru_.begin()) {
-        --it;
-        if (liveKeys.count(*it) != 0) continue;
-        pierAssemblyCache_.erase(*it);
-        it = pierAssemblyLru_.erase(it);
-    }
+    // 末尾(最も長く使われていない側)から、live以外を破棄する。
+    PruneLru(pierAssemblyCache_, pierAssemblyLru_, kMaxPierAssemblyEntries, liveKeys);
 }
 
-bool StaticMeshCache::TryGetTrackPluginAssemblyMesh(const std::string& folderUtf8,
-                                                   std::vector<std::string>& log,
-                                                   const rs::render::Mesh** outMesh) {
-    RefreshGeneration();
-    const std::string key = MakePluginMeshKey(MakePluginSourceKey(folderUtf8, ""));
-    std::unordered_map<std::string, TrackPluginClassification>::iterator it = trackPluginAssemblyCache_.find(key);
-    if (it == trackPluginAssemblyCache_.end()) {
+namespace {
+
+// 組立メッシュのキャッシュ引き。無ければ load(probe) で読み込ませて焼く。
+// ここでは破棄しない(PruneStaticMeshCache のコメント参照)。1フレーム内のリビルドで上限を
+// 一時的に超えることは許容し、破棄は安全な地点でのみ行う。
+template <class Cache, class Load>
+bool TryGetAssemblyMeshCached(Cache& cache, std::list<std::string>& lru, const std::string& key, Load load,
+                              const rs::render::Mesh** outMesh, ModelLights* outLights) {
+    typename Cache::iterator it = cache.find(key);
+    if (it == cache.end()) {
         PluginSession probe;
-        std::vector<std::string> probeLog;
-        rs::app::GetParsedPluginCache().LoadInto(probe, folderUtf8, probeLog);
-        TrackPluginClassification cls;
+        load(probe);
+        typename Cache::mapped_type cls;
         cls.ok = probe.plugin.ok && probe.plugin.hasAssembly;
         if (cls.ok) {
             // 焼き込み(パーツのオフセット)とモデル実寸バウンディングの計算を1回だけ行い
             // キャッシュに持つ(配置ピッキングのモデル実寸バウンディング用)。
-            // EditorViewport.cppのPickTrackPluginPlacementが
-            // mesh->aabbMin/aabbMaxをそのまま読む。
-            cls.mesh = BakeSessionAssemblyMesh(probe);
+            cls.mesh = BakeDefaultAssemblyMesh(probe);
+            cls.lights = CollectBakedLights(probe, cls.mesh);
         }
-        it = trackPluginAssemblyCache_.emplace(key, std::move(cls)).first;
-        it->second.lruIt = trackPluginLru_.insert(trackPluginLru_.begin(), key);
-        if (!it->second.ok) log.insert(log.end(), probeLog.begin(), probeLog.end());
-        // ここでは破棄しない(PruneStaticMeshCache/PruneTrackPluginAssemblyCache の
-        // コメント参照)。1フレーム内のリビルドで上限を一時的に超えることは許容し、
-        // 破棄は安全な地点でのみ行う。
+        it = cache.emplace(key, std::move(cls)).first;
+        it->second.lruIt = lru.insert(lru.begin(), key);
     } else {
-        trackPluginLru_.splice(trackPluginLru_.begin(), trackPluginLru_, it->second.lruIt);
+        lru.splice(lru.begin(), lru, it->second.lruIt);
     }
     if (!it->second.ok) {
         *outMesh = nullptr;
         return false;
     }
     *outMesh = &it->second.mesh;
+    if (outLights != nullptr) *outLights = it->second.lights;
     return true;
+}
+
+} // namespace
+
+bool StaticMeshCache::TryGetTrackPluginAssemblyMesh(const std::string& folderUtf8,
+                                                   const rs::render::Mesh** outMesh, ModelLights* outLights) {
+    RefreshGeneration();
+    const std::string key = MakePluginMeshKey(MakePluginSourceKey(folderUtf8, ""));
+    return TryGetAssemblyMeshCached(
+        trackPluginAssemblyCache_, trackPluginLru_, key,
+        [&](PluginSession& probe) { rs::app::GetParsedPluginCache().LoadInto(probe, folderUtf8); }, outMesh,
+        outLights);
 }
 
 bool StaticMeshCache::TryGetPierAssemblyMesh(const std::string& folderUtf8, float heightM,
-                                             std::vector<std::string>& log,
-                                             const rs::render::Mesh** outMesh) {
+                                             const rs::render::Mesh** outMesh, ModelLights* outLights) {
     RefreshGeneration();
     const std::string key = MakePluginMeshKey(MakePluginSourceKey(folderUtf8, "") + "|" + std::to_string(heightM));
-    std::unordered_map<std::string, TrackPluginClassification>::iterator it = pierAssemblyCache_.find(key);
-    if (it == pierAssemblyCache_.end()) {
-        PluginSession probe;
-        std::vector<std::string> probeLog;
-        rs::app::GetParsedPluginCache().LoadInto(probe, folderUtf8, probeLog, heightM);
-        TrackPluginClassification cls;
-        cls.ok = probe.plugin.ok && probe.plugin.hasAssembly;
-        if (cls.ok) {
-            cls.mesh = BakeSessionAssemblyMesh(probe);
-        }
-        it = pierAssemblyCache_.emplace(key, std::move(cls)).first;
-        it->second.lruIt = pierAssemblyLru_.insert(pierAssemblyLru_.begin(), key);
-        if (!it->second.ok) log.insert(log.end(), probeLog.begin(), probeLog.end());
-        // ここでは破棄しない(PruneStaticMeshCache/PrunePierAssemblyCache の
-        // コメント参照)。1フレーム内のリビルドで上限を一時的に超えることは許容し、
-        // 破棄は安全な地点でのみ行う。
-    } else {
-        pierAssemblyLru_.splice(pierAssemblyLru_.begin(), pierAssemblyLru_, it->second.lruIt);
-    }
-    if (!it->second.ok) {
-        *outMesh = nullptr;
-        return false;
-    }
-    *outMesh = &it->second.mesh;
-    return true;
+    return TryGetAssemblyMeshCached(
+        pierAssemblyCache_, pierAssemblyLru_, key,
+        [&](PluginSession& probe) { rs::app::GetParsedPluginCache().LoadInto(probe, folderUtf8, heightM); }, outMesh,
+        outLights);
 }
 
 const std::vector<rs::legacy_pi::SwitchDef>* StaticMeshCache::TryGetSwitchDefs(
-    const std::string& folderUtf8, std::vector<std::string>& log) {
+    const std::string& folderUtf8) {
     RefreshGeneration();
     const std::string key = MakePluginSourceKey(folderUtf8, "");
     std::unordered_map<std::string, SwitchDefsClassification>::iterator it =
         switchDefsCache_.find(key);
     if (it == switchDefsCache_.end()) {
         PluginSession probe;
-        std::vector<std::string> probeLog;
-        rs::app::GetParsedPluginCache().LoadInto(probe, folderUtf8, probeLog);
+        rs::app::GetParsedPluginCache().LoadInto(probe, folderUtf8);
         SwitchDefsClassification cls;
         cls.ok = probe.plugin.ok;
         if (cls.ok) cls.switches = probe.plugin.def.switches;
         it = switchDefsCache_.emplace(key, std::move(cls)).first;
-        if (!it->second.ok) log.insert(log.end(), probeLog.begin(), probeLog.end());
         // LoadFolder済みのsessionを保持する。これにより同じ配置のスイッチをGUIで
         // 切り替えるたびにTryGetStaticInstanceMeshがディスク再読込を省ける(スイッチ切替
         // ヒッチ対策)。保持数はkMaxRetainedProbeSessionsで

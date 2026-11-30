@@ -65,7 +65,7 @@ bool CubeTarget::Init(const rs::rhi::Device& device, const rs::rhi::SrvHeap& srv
     if (FAILED(impl->device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
                                                      kShaderReadState, nullptr,
                                                      IID_PPV_ARGS(&impl->resource)))) {
-        spdlog::error("[cube_target] resource {}x{}x6 mip{}", size, size, mipCount);
+        spdlog::error("[cube_target] リソースの作成に失敗しました({}x{}x6 mip{})", size, size, mipCount);
         return false;
     }
 
@@ -73,7 +73,7 @@ bool CubeTarget::Init(const rs::rhi::Device& device, const rs::rhi::SrvHeap& srv
     rtvHeapDesc.NumDescriptors = ibl::kIblCubeFaceCount * mipCount;
     rtvHeapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
     if (FAILED(impl->device->CreateDescriptorHeap(&rtvHeapDesc, IID_PPV_ARGS(&impl->rtvHeap)))) {
-        spdlog::error("[cube_target] rtv heap");
+        spdlog::error("[cube_target] RTVヒープの作成に失敗しました");
         return false;
     }
     impl->rtvStride = impl->device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);

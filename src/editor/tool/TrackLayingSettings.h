@@ -7,36 +7,58 @@
 #pragma once
 
 #include <algorithm>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "../../core/Math.h"
 #include "../../world/alignment/Alignment.h"
+#include "../../world/alignment/TrackEdge.h"
 #include "../../world/geometry/GeometrySolvers.h"
 
 namespace rs::editor {
 
 struct TrackLayingSettings {
+    static constexpr double kDefaultCantMm = 100.0;
+    // 選択中のレールの軌間で換算した新規敷設用カント(tan比)。表示側が更新する。
+    double defaultCantAutoMax = kDefaultCantMm / rs::world::TrackEdge::kDefaultGaugeMm;
+    // 新規edgeにカント(自動)を付けるか。OFFならカントなしで敷く。
+    bool cantEnabled = true;
+    // 新規edgeへ渡すカント上限。カントを付けないときは値なし(単線・複線の確定が共有する)。
+    std::optional<double> LayingCantAutoMax() const {
+        if (!cantEnabled) return std::nullopt;
+        return defaultCantAutoMax;
+    }
     // 敷設入力の範囲。設定の変更と保存ファイルの読込で同じ制約を使う。
     static constexpr float kMinAngleSnapDegrees = 1.0f;
     static constexpr float kMaxAngleSnapDegrees = 90.0f;
+    static constexpr float kMinHeightSnapM = 0.01f;
+    static constexpr float kMaxHeightSnapM = 10.0f;
     static constexpr int kMinParallelTrackCount = 1;
     static constexpr float kMinTrackSpacingM = 0.0f;
     static constexpr float kMinTransitionLengthM = 0.0f;
+    // 緩和曲線を有効にしたときの片側の長さの既定[m]。
+    static constexpr float kDefaultTransitionLengthM = 40.0f;
     // 複線一括敷設の最大本数。trackCount/activeTrackCount_はこれへclampして使う。
     static constexpr int kMaxParallelTrackCount = 8;
 
     // ---- 円弧敷設: 角度スナップ設定（app/uiのパネルから変更される） ----
-    // 常時スナップするか(既定OFF)。通常はShift押下中だけ angleSnapHeld で有効にする。
+    // 常時スナップするか(既定OFF)。通常は角度スナップキーの押下中だけ有効にする。
     bool angleSnapEnabled = false;
     float angleSnapDeg = 15.0f; // 1〜90度にclampして使う
-    // Shiftを押している間だけtrue(ビューポート入力が毎フレーム書く一時状態、保存しない)。
+    // 角度スナップキー(既定X)を押している間だけtrue(保存しない一時状態)。
     bool angleSnapHeld = false;
     // スナップ解除キーを押している間だけtrue(同上の一時状態)。ノード・並走位置・edge上の
     // スナップをすべて切り、クリックは敷設面の点として扱う。
     bool snapDisabledHeld = false;
     // 角度スナップの判定はここ1か所(ソルバ・プレビュー・UIの表示が共有する)。
     bool AngleSnapActive() const { return angleSnapEnabled || angleSnapHeld; }
+
+    // ---- 高さスナップ（app/uiのパネルから変更される） ----
+    // 入れている間は、敷設の高さ・ノードの標高を↑↓キー・Ctrl+ホイールで動かす刻みが heightSnapM になり、
+    // 値もその倍数に寄る(PlacementHeightAction)。
+    bool heightSnapEnabled = false;
+    float heightSnapM = 1.0f; // 0.01〜10mにclampして使う
 
     // ---- 複線(平行N本)一括敷設設定（app/uiのパネルから変更される） ----
     int trackCount = 1;        // 敷設本数(1=単線)。1〜8にclamp
@@ -49,10 +71,11 @@ struct TrackLayingSettings {
     bool transEnabled = false;
     rs::world::AlignmentSegment::TransitionShape transShape =
         rs::world::AlignmentSegment::TransitionShape::Clothoid;
-    float transLen = 20.0f;    // 片側の緩和曲線長[m]
+    float transLen = kDefaultTransitionLengthM; // 片側の緩和曲線長[m]
     static float ClampAngleSnapDegrees(float degrees) {
         return std::clamp(degrees, kMinAngleSnapDegrees, kMaxAngleSnapDegrees);
     }
+    static float ClampHeightSnapM(float meters) { return std::clamp(meters, kMinHeightSnapM, kMaxHeightSnapM); }
     static int ClampTrackCount(int count) {
         return std::clamp(count, kMinParallelTrackCount, kMaxParallelTrackCount);
     }
@@ -80,12 +103,26 @@ struct TrackLayingSettings {
     }
 
     // ---- 敷設テンプレート ----
-    // 「今から敷設するedgeに適用するプラグイン」のfolderUtf8リスト。UI
-    // (DrawTrackPluginListPanel)がedge未選択時に直接編集する(グラフに属さない
+    // 「今から敷設するedgeに適用するプラグイン」のfolderUtf8リスト。
+    // TrackPluginSetActionがedge未選択時に編集する(グラフに属さない
     // エディタ状態のためUndo対象外、trackCount等の敷設設定と同じ扱い)。
     // 敷設確定(CommitArc/CommitMultiTrackNodes)時、新規edge.pluginSectionsへ
     // そのままコピーされる(「敷設した瞬間にリストの内容を適用」)。
     std::vector<std::string> defaultTrackPlugins;
+    // 一覧に残したまま、次の敷設では使わない項目(defaultTrackPluginsの要素と同じ文字列)。
+    // 一覧から外れた項目は使う側で無視されるので、残っていても害はない。
+    std::vector<std::string> disabledTrackPlugins;
+    bool IsTrackPluginDisabled(const std::string& folder) const {
+        return std::find(disabledTrackPlugins.begin(), disabledTrackPlugins.end(), folder) !=
+               disabledTrackPlugins.end();
+    }
+    // 敷設・プレビュー・高さの計算が使う、無効を除いた一覧。
+    std::vector<std::string> ActiveTrackPlugins() const {
+        std::vector<std::string> active;
+        for (const std::string& folder : defaultTrackPlugins)
+            if (!IsTrackPluginDisabled(folder)) active.push_back(folder);
+        return active;
+    }
 
     // ---- 敷設面の高さ ----
     // 新規ノードの標高(pos.y)[m]。= 水平位置を決める基準面の高さ + placeHeightOffset。
@@ -97,6 +134,8 @@ struct TrackLayingSettings {
     // 敷設テンプレートのレールの天端の、地面からの持ち上げ量[m](app/uiが毎フレーム書く一時状態)。
     // 見えているレールの天端で視線を受けるために、基準面をこの分だけ上げる。
     float placeRailTopLift = 0.0f;
+    // 中央ポインタの注目点。画面中央の視線が水平でも敷設位置を決められる。
+    std::optional<rs::core::Vec3> centeredPointerTarget;
 
     // マウスの視線から、新規ノードを置く点を求める。水平位置は基準面
     // (Y = placeHeight - placeHeightOffset + placeRailTopLift)との交点で決め、高さだけ
@@ -104,6 +143,11 @@ struct TrackLayingSettings {
     // 変わらない)ための形。基準面を天端の高さにするのは、レール上のカーソルの視線が
     // 地面まで抜けて奥へずれ、並走位置の判定が上側で外れるのを防ぐため。
     bool RayHitPlacementPoint(const rs::core::Ray& ray, rs::core::Vec3& outHit) const {
+        if (centeredPointerTarget.has_value()) {
+            outHit = *centeredPointerTarget;
+            outHit.y = placeHeight;
+            return true;
+        }
         if (!rs::core::RayHitPlaneY(ray, placeHeight - placeHeightOffset + placeRailTopLift, outHit)) {
             return false;
         }

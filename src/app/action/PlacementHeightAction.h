@@ -21,12 +21,15 @@ public:
     // 1歩の高さ[m]。施設配置のCtrl+ホイール1ノッチと同じ刻み。
     static constexpr float kStepMeters = 0.2f;
 
+    // 今の1歩の高さ[m]。線路を動かすときに高さスナップを入れていればその刻み、ほかは kStepMeters。
+    float StepMeters() const;
+
     explicit PlacementHeightAction(rs::editor::Editor& editor) : editor_(editor) {}
 
     // 動かす先があるか(ノードのドラッグ中、施設配置モード、敷設ツール、または選択ノード)。
     bool HasTarget() const;
 
-    // 符号付きの歩数だけ動かす。結果は常にkStepMetersの倍数になる。動かす先が無ければ
+    // 符号付きの歩数だけ動かす。結果は常にStepMeters()の倍数になる。動かす先が無ければ
     // 何もせずfalseを返す。
     bool AdjustSteps(int steps);
 

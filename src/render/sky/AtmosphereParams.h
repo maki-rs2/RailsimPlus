@@ -68,6 +68,10 @@ constexpr float kFullMoonToSunIrradianceRatio = 2.5e-6f;
 // この大きさから求める(反射率の定数は別に持たない)。
 constexpr float kMoonAngularRadiusRad = 0.2591f * std::numbers::pi_v<float> / 180.0f;
 
+// 空に描く月の円盤だけに掛ける明るさの倍率。実測どおりの円盤は、夜に合わせた露出では白く飛んで大きく
+// にじむので下げる。月明かりとして地面・空・IBLを照らす量(kFullMoonToSunIrradianceRatio)には掛けない。
+constexpr float kMoonDiskBrightnessScale = 0.1f;
+
 // 月のない晴れた夜空の放射輝度(星明かり・大気光)の、太陽の放射輝度に対する比。月のない晴れた夜の地上照度は
 // 約0.002ルクス、太陽は約10万ルクスなので 0.002 / 100000 = 2e-8。一様な空なら照度 = π × 放射輝度で、太陽の放射照度も π なので、
 // 放射輝度の比も同じ値になる。色は白。空の向き(地面に当たらない向き)へ一様に足す(AtmosphereShader.h:SkyRadianceWithMoon)。

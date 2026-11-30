@@ -114,12 +114,12 @@ std::unique_ptr<MeshPrepassPsoStore> CreatePrepassPsos(ID3D12Device* device,
     prepass.BlendState.RenderTarget[0] = {};
     std::unique_ptr<MeshPrepassPsoStore> store = std::make_unique<MeshPrepassPsoStore>();
     if (FAILED(device->CreateGraphicsPipelineState(&prepass, IID_PPV_ARGS(&store->solid)))) {
-        spdlog::error("[mesh] prepass solid PSO");
+        spdlog::error("[mesh] prepass solid PSOの作成に失敗しました");
         return nullptr;
     }
     prepass.PS = psAlphaTest;
     if (FAILED(device->CreateGraphicsPipelineState(&prepass, IID_PPV_ARGS(&store->alphaTest)))) {
-        spdlog::error("[mesh] prepass alpha-test PSO");
+        spdlog::error("[mesh] prepass alpha-test PSOの作成に失敗しました");
         return nullptr;
     }
     return store;
@@ -141,12 +141,12 @@ std::unique_ptr<MeshVelocityPsoStore> CreateVelocityPsos(ID3D12Device* device,
     velocity.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_GREATER_EQUAL;
     std::unique_ptr<MeshVelocityPsoStore> store = std::make_unique<MeshVelocityPsoStore>();
     if (FAILED(device->CreateGraphicsPipelineState(&velocity, IID_PPV_ARGS(&store->solid)))) {
-        spdlog::error("[mesh] velocity solid PSO");
+        spdlog::error("[mesh] velocity solid PSOの作成に失敗しました");
         return nullptr;
     }
     velocity.PS = psAlphaTest;
     if (FAILED(device->CreateGraphicsPipelineState(&velocity, IID_PPV_ARGS(&store->alphaTest)))) {
-        spdlog::error("[mesh] velocity alpha-test PSO");
+        spdlog::error("[mesh] velocity alpha-test PSOの作成に失敗しました");
         return nullptr;
     }
     return store;
@@ -181,7 +181,8 @@ bool MeshPipelineSharedState::Init(ID3D12Device* device, DXGI_FORMAT rtvFormat) 
     const D3D12_GRAPHICS_PIPELINE_STATE_DESC pd =
         MakeBaseMeshPsoDesc(rootSig_.Get(), rtvFormat, Bytecode(sh.vsInstancedMultiPart), Bytecode(sh.ps));
 
-    if (!CreateSolidAndCutoutPsos(device, pd)) return false;
+    if (!CreateSolidPso(device, pd)) return false;
+    if (!CreateCutoutPso(device, pd)) return false;
     if (!CreateInstancedPsos(device, pd, Bytecode(sh.vsInstancedMultiPart), Bytecode(sh.psHighlight)))
         return false;
     if (!CreateInstancedMultiPartPsos(device, pd, Bytecode(sh.vsInstancedMultiPart),

@@ -74,6 +74,9 @@ struct LensFlareFrame {
     // 太陽に大気の透過率LUT(共有ヒープの絶対番号 transmittanceSrvIndex)の色と強さを掛けるか。
     bool sunAtmosphere = false;
     std::uint32_t transmittanceSrvIndex = 0;
+    // 太陽の可視度に、雲の透過率(共有ヒープの絶対番号 cloudSunSrvIndex の1×1、r の値)を掛けるか。
+    bool sunCloud = false;
+    std::uint32_t cloudSunSrvIndex = 0;
 
     bool HasWork() const { return !draws.empty() || whiteout.enabled; }
 };

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "PluginSelector.h"
+#include "../../plugins/load/ExtrusionTransform.h"
 #include "../../plugins/schema/PluginTypeTraits.h"
 
 namespace rs::world {
@@ -22,6 +23,8 @@ namespace rs::app {
 struct RailTieHeights {
     float maxRailHeight = 0.0f;
     float maxTieHeight = 0.0f;
+    bool railFlattenCant = false;
+    bool tieFlattenCant = false;
 
     //レール頭頂面の、地面(ノード標高)からの持ち上げ量
     float TopLift() const { return maxRailHeight + maxTieHeight; }
@@ -39,6 +42,10 @@ RailTieHeights ComputeRailTieHeights(const std::vector<std::string>& trackPlugin
 // 作るときの、上下方向の移動量。Tieは下にRail分、Girderはさらに下にTie分沈む(RailSim II準拠)。
 // 種別の表(PluginTypeTraits)と高さだけで決まる。
 float ExtrusionOffsetY(rs::legacy_pi::PluginType type, const RailTieHeights& h);
+
+// 上の層で最後に指定されたFlattenCantの底面を、カント回転軸にする。
+rs::legacy_plugin::ExtrusionTransform ComputeExtrusionTransform(
+    rs::legacy_pi::PluginType type, const RailTieHeights& h);
 
 // entries直接版(selectorを持たない呼び出し元向け。TrackPluginPlacement.cpp/
 // PlacementMaterialize.cpp/ViewportRailMeshBuild.cppのようにentriesのみを

@@ -34,12 +34,12 @@ TemplateSaveResult WriteText(const std::string& pluginRootUtf8, TemplateKind kin
     TemplateSaveResult result;
     result.path = TemplateSavePath(pluginRootUtf8, kind, nameUtf8);
     if (result.path.empty()) {
-        result.error = "The template name is empty or contains characters that cannot be used.";
+        result.error = "テンプレート名が空か、使えない文字を含んでいます";
         result.badField = "Name";
         return result;
     }
     if (!text.ok) {
-        result.error = "A value cannot be written in CP932: " + text.badField;
+        result.error = "CP932で書けない値があります: " + text.badField;
         result.badField = text.badField;
         return result;
     }
@@ -47,17 +47,17 @@ TemplateSaveResult WriteText(const std::string& pluginRootUtf8, TemplateKind kin
     std::error_code ec;
     std::filesystem::create_directories(result.path.parent_path(), ec);
     if (ec) {
-        result.error = "Could not create the template folder: " + ec.message();
+        result.error = "テンプレートのフォルダを作れませんでした: " + ec.message();
         return result;
     }
     if (!rs::platform_file::WriteFileAtomically(result.path,
                                                 rs::platform_text::Utf8ToCp932(text.text),
                                                 result.error)) {
-        spdlog::warn("[template] failed to save {}: {}",
+        spdlog::warn("[template] {}の保存に失敗しました: {}",
                      rs::platform_text::WideToUtf8(result.path.wstring()), result.error);
         return result;
     }
-    spdlog::info("[template] saved {}", rs::platform_text::WideToUtf8(result.path.wstring()));
+    spdlog::info("[template] {}を保存しました", rs::platform_text::WideToUtf8(result.path.wstring()));
     result.ok = true;
     return result;
 }

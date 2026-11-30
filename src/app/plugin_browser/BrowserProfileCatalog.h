@@ -39,6 +39,12 @@ enum class BrowserSelectedFolder {
 // 1プロファイルの種別タブの最大数(今はRailの6種別)。
 inline constexpr std::size_t kMaxProfileTabs = 6;
 
+struct BrowserTemplateTab {
+    BrowserKind kind;
+    std::size_t position; // お気に入りを含めたタブ列への挿入位置
+    const char* label;
+};
+
 struct BrowserProfileTraits {
     BrowserProfile profile;
     std::array<BrowserKind, kMaxProfileTabs> tabs; // 先頭からtabCount個が有効
@@ -46,6 +52,10 @@ struct BrowserProfileTraits {
     BrowserCardAction cardAction;
     BrowserSelectedFolder selectedFolder;
     bool showPlacementOptions; // 情景の配置設定(連続配置・プラットフォームレール自動生成)を出すか
+    bool allTrains = false;
+    std::array<BrowserTemplateTab, 2> templateTabs{};
+    std::size_t templateTabCount = 0;
+    std::array<const char*, kMaxProfileTabs> tabLabels{};
 };
 
 inline constexpr BrowserProfileTraits kBrowserProfiles[] = {
@@ -53,13 +63,17 @@ inline constexpr BrowserProfileTraits kBrowserProfiles[] = {
     {BrowserProfile::Rail,
      {BrowserKind::Rail, BrowserKind::Tie, BrowserKind::Girder, BrowserKind::Pier, BrowserKind::Line,
       BrowserKind::Pole},
-     6, BrowserCardAction::ToggleSet, BrowserSelectedFolder::None, false},
+     6, BrowserCardAction::ToggleSet, BrowserSelectedFolder::None, false,
+     false, {{{BrowserKind::Rail, 1, "テンプレート"}}}, 1},
     {BrowserProfile::Scenery, {BrowserKind::Station, BrowserKind::Struct}, 2, BrowserCardAction::Place,
-     BrowserSelectedFolder::SceneryPlacement, true},
+     BrowserSelectedFolder::SceneryPlacement, true,
+     false, {{{BrowserKind::Station, 1, "駅テンプレート"}, {BrowserKind::Struct, 2, "施設テンプレート"}}}, 2,
+     {"駅", "施設"}},
     {BrowserProfile::Signal, {BrowserKind::Signal}, 1, BrowserCardAction::SelectSignal,
      BrowserSelectedFolder::SignalPlugin, false},
     {BrowserProfile::Train, {BrowserKind::Train}, 1, BrowserCardAction::DragToFormation,
-     BrowserSelectedFolder::None, false},
+     BrowserSelectedFolder::None, false,
+     true, {{{BrowserKind::Train, 2, "テンプレート"}}}, 1},
 };
 
 static_assert(std::size(kBrowserProfiles) == kBrowserProfileCount, "kBrowserProfilesの行数がBrowserProfileと一致しない");
@@ -69,6 +83,10 @@ static_assert(rs::app::workspace::IsCatalogInEnumOrder(kBrowserProfiles, &Browse
 constexpr bool AreProfileTabCountsValid() {
     for (const BrowserProfileTraits& row : kBrowserProfiles) {
         if (row.tabCount > kMaxProfileTabs) return false;
+        if (row.templateTabCount > row.templateTabs.size()) return false;
+        for (std::size_t i = 0; i < row.templateTabCount; ++i) {
+            if (row.templateTabs[i].position > row.tabCount + i + (row.allTrains ? 2 : 1)) return false;
+        }
     }
     return true;
 }

@@ -9,16 +9,24 @@
 namespace rs::app::plugin_browser {
 
 void PluginTreeIndex::FillNode(Node& node, const rs::legacy_layout::PluginTreeDir& dir, BrowserKind kind,
-                               const PluginCatalog& catalog, std::unordered_set<EntryId>& listed) {
+                               const PluginCatalog& catalog, std::unordered_set<EntryId>& listed,
+                               std::span<const BrowserTemplateCard> templates, bool includePlugins) {
     const char* const folderName = GetBrowserKind(kind).folderName;
     for (const rs::legacy_layout::PluginTreeFile& file : dir.files) {
         // 木にはブラウザの対象でない種別(編成のひな形など)も混ざるので、このタブの種別だけ使う。
         if (!rs::platform_text::EqualsIgnoreAsciiCase(file.kind, folderName)) continue;
-        const std::optional<std::size_t> id = catalog.FindByRelativeKey(std::string(folderName) + "/" + file.name);
-        if (!id.has_value() || !EntryMatchesKind(catalog.Entries()[*id], kind)) continue;
-        if (std::find(node.entries.begin(), node.entries.end(), *id) != node.entries.end()) continue;
-        node.entries.push_back(*id);
-        listed.insert(*id);
+        const std::string key = std::string(folderName) + "/" + file.name;
+        const std::optional<std::size_t> id = catalog.FindByRelativeKey(key);
+        const auto add = [&](EntryId item) {
+            if (std::find(node.entries.begin(), node.entries.end(), item) != node.entries.end()) return;
+            node.entries.push_back(item);
+            listed.insert(item);
+        };
+        if (includePlugins && id.has_value() && EntryMatchesKind(catalog.Entries()[*id], kind)) add(*id);
+        for (std::size_t i = 0; i < templates.size(); ++i) {
+            if (templates[i].entry.kind == kind && templates[i].info.has_value() &&
+                rs::platform_text::EqualsIgnoreAsciiCase(templates[i].info->leadRelativeKey, key)) add(TemplateItem(i));
+        }
     }
     node.count = node.entries.size();
 
@@ -28,7 +36,7 @@ void PluginTreeIndex::FillNode(Node& node, const rs::legacy_layout::PluginTreeDi
         if (duplicated) continue; // 同名の兄弟は先に出たものを使う
         Node child;
         child.name = childDir.name;
-        FillNode(child, childDir, kind, catalog, listed);
+        FillNode(child, childDir, kind, catalog, listed, templates, includePlugins);
         if (child.count == 0) continue;
         node.count += child.count;
         node.children.push_back(std::move(child));
@@ -36,18 +44,23 @@ void PluginTreeIndex::FillNode(Node& node, const rs::legacy_layout::PluginTreeDi
 }
 
 void PluginTreeIndex::Build(const rs::legacy_layout::PluginTreeDir* tree, BrowserKind kind,
-                            const PluginCatalog& catalog) {
+                            const PluginCatalog& catalog, std::span<const BrowserTemplateCard> templates,
+                            bool includePlugins) {
     root_ = Node{};
     hasTree_ = tree != nullptr;
     if (!hasTree_) return;
 
     std::unordered_set<EntryId> listed;
-    FillNode(root_, *tree, kind, catalog, listed);
+    FillNode(root_, *tree, kind, catalog, listed, templates, includePlugins);
 
     // 木に載っていないエントリは最上位の直下に出す。
     const std::vector<PluginCatalogEntry>& entries = catalog.Entries();
-    for (EntryId id = 0; id < entries.size(); ++id) {
-        if (listed.count(id) != 0 || !EntryMatchesKind(entries[id], kind)) continue;
+    const std::size_t total = entries.size() + templates.size();
+    for (std::size_t i = 0; i < total; ++i) {
+        const EntryId id = i < entries.size() ? i : TemplateItem(i - entries.size());
+        if (i < entries.size() && !includePlugins) continue;
+        const PluginCatalogEntry& entry = i < entries.size() ? entries[id] : templates[i - entries.size()].entry;
+        if (listed.count(id) != 0 || !EntryMatchesKind(entry, kind)) continue;
         root_.entries.push_back(id);
         ++root_.count;
     }

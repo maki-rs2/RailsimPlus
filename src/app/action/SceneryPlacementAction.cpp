@@ -3,6 +3,10 @@
 #include "../../editor/tool/Editor.h"
 #include "../../plugins/load/PluginDefinitionLookup.h"
 #include "../../plugins/schema/PluginSchema.h"
+#include "../../plugins/layout/SceneryTemplateResolve.h"
+#include "../../world/scene/SceneRegistry.h"
+#include "ToastQueue.h"
+#include <memory>
 
 namespace rs::app {
 
@@ -32,6 +36,10 @@ void SceneryPlacementAction::End() {
     editor_.stationAnchorFolder.clear();
     editor_.sceneryPlacementMode = false;
     editor_.sceneryPlacementFolder.clear();
+    editor_.sceneryTemplateKey.clear();
+    editor_.sceneryTemplateEntities.clear();
+    editor_.sceneryTemplateMissingCount = 0;
+    editor_.sceneryTemplateYawDeg = 0.0;
     editor_.sceneryPlacementHeightOffset = 0.0f;
 }
 
@@ -42,6 +50,45 @@ bool SceneryPlacementAction::IsPlacing(const std::string& folderUtf8) const {
 
 bool SceneryPlacementAction::Active() const {
     return editor_.sceneryPlacementMode || editor_.stationAnchorMode;
+}
+
+void SceneryPlacementAction::BeginTemplate(const std::string& key,
+    const rs::legacy_layout::SceneryTemplateDef& def, const std::vector<std::string>& roots,
+    const SceneryPlacementOptions& options) {
+    Begin({}, options);
+    editor_.sceneryTemplateKey = key;
+    editor_.sceneryTemplateEntities = rs::legacy_layout::ResolveSceneryTemplate(def, roots);
+    editor_.sceneryTemplateMissingCount = def.entries.size() - editor_.sceneryTemplateEntities.size();
+}
+
+bool SceneryPlacementAction::PlaceTemplate(rs::world::SceneRegistry& registry,
+    const rs::core::Vec3& origin, ToastQueue* queue) {
+    std::vector<rs::editor::SceneEntityCommand::Change> changes;
+    std::vector<rs::world::Guid> ids;
+    for (const rs::world::SceneEntity& source : editor_.sceneryTemplateEntities) {
+        rs::world::SceneEntity entity = source;
+        entity.guid = rs::world::GenerateGuid();
+        entity.placement = rs::legacy_layout::PlaceSceneryTemplateEntity(
+            source.placement, origin, editor_.sceneryTemplateYawDeg, editor_.graph);
+        rs::editor::SceneEntityCommand::Change change;
+        change.guid = entity.guid;
+        change.after = entity;
+        change.afterIndex = registry.Entities().size() + changes.size();
+        changes.push_back(std::move(change));
+        ids.push_back(entity.guid);
+    }
+    if (changes.empty()) {
+        if (queue) queue->Post(ToastSeverity::Warning, "テンプレートのプラグインが見つからないため、配置できませんでした");
+        return false;
+    }
+    if (!editor_.ExecuteCommand(std::make_unique<rs::editor::SceneEntityCommand>(std::move(changes)), &registry))
+        return false;
+    editor_.NotePlaced();
+    editor_.SelectSceneEntities(ids);
+    if (queue && editor_.sceneryTemplateMissingCount > 0)
+        queue->Post(ToastSeverity::Warning, std::to_string(editor_.sceneryTemplateMissingCount) +
+                    "個の見つからないプラグインを飛ばしました");
+    return true;
 }
 
 } // namespace rs::app

@@ -109,6 +109,12 @@ Mat4 ResolveWorldMatrix(const ScenePlacement& placement, const TrackGraph& graph
     return ComposeRigid(free.position, forward, up);
 }
 
+PlacementPose ResolvePlacementPose(const ScenePlacement& placement, const TrackGraph& graph) {
+    const Mat4 world = ResolveWorldMatrix(placement, graph);
+    return {{world.m[12], world.m[13], world.m[14]}, {world.m[8], world.m[9], world.m[10]},
+            {world.m[4], world.m[5], world.m[6]}};
+}
+
 FreePlacement DecomposeFreePlacement(const Vec3& pos, const Vec3& dir, const Vec3& up) {
     const Vec3 forward = dir.Normalized();
     // Gram-Schmidt: forwardに直交するupへ補正する(入力が厳密な直交でなくてもよい)。

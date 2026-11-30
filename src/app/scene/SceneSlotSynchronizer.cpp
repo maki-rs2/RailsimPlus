@@ -225,8 +225,7 @@ void SceneSlotSynchronizer::RunLoadJobBudget(SyncContext& ctx,
 
 void SceneSlotSynchronizer::Sync(App& app, const rs::world::SceneRegistry& registry,
                                  StaticMeshCache& staticMeshCache,
-                                 const ExternalSceneMeshes& externalMeshes,
-                                 std::vector<std::string>& log) {
+                                 const ExternalSceneMeshes& externalMeshes) {
     const uint64_t generation = staticMeshCache.Generation();
     if (pluginGeneration_ != generation) {
         // 保管中のセッションも同じ読込結果から派生するため、復活の対象から外す。
@@ -266,13 +265,13 @@ void SceneSlotSynchronizer::Sync(App& app, const rs::world::SceneRegistry& regis
         // スロット数のO(N)走査を毎フレーム避けるため)。
         if (registry.Revision() == lastSyncedRevision_) return;
 
-        SyncContext startCtx{app,      registry,       staticMeshCache, externalMeshes, log,
+        SyncContext startCtx{app,      registry,       staticMeshCache, externalMeshes,
                              slots,    registry.Revision(), kProfileSwitch,  switchProf,
                              pendingUploads};
         StartLoadJob(startCtx);
     }
 
-    SyncContext ctx{app,      registry, staticMeshCache, externalMeshes, log,
+    SyncContext ctx{app,      registry, staticMeshCache, externalMeshes,
                     slots,    loadJob_.targetRevision, kProfileSwitch, switchProf,
                     pendingUploads};
     RunLoadJobBudget(ctx, tFrame0);

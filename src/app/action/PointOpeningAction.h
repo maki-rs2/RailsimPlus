@@ -1,5 +1,5 @@
 //
-// PointOpeningAction.h - 分岐の開通先を手で切り替える操作(左タブの開通先の行と、3D画面の左右の印が共通で呼ぶ)
+// PointOpeningAction.h - 分岐の開通先を手で切り替える操作(3D画面の左右の印から呼ぶ想定)
 //
 // 分岐につながるレールのどれかに列車がいるときは転換しない。在線の判定は走行中の分岐と同じ
 // IsNodeAdjacentToOccupiedBlock を使う。

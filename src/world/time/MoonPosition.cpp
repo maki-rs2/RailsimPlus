@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <numbers>
 
+#include "CalendarUtil.h"
 #include "SolarGeometry.h"
 #include "../../core/Math.h"
 
@@ -18,7 +19,6 @@ constexpr double kLunarOrbitInclinationDeg = 5.14;
 constexpr double kEarthRevolutionPeriodDays = 365.2425;
 // RailSim II の太陽の公転角の位相ずれ[日](冬至基準。公転角 = (abstime + 10) × 2π / 365.2425)。
 constexpr double kEarthRevolutionPhaseDays = 10.0;
-constexpr double kSecondsPerDay = 86400.0;
 
 // 月の等級の経験式(Allen, Astrophysical Quantities): m(α) = −12.73 + 0.026|α| + 4×10⁻⁹ α⁴(αは度)。
 constexpr double kMoonMagnitudeAtFull = -12.73;

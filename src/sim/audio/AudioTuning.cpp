@@ -15,17 +15,15 @@ AudioTuning ParseEmbedded() {
         rs::embedded::kAudioTuningJson, rs::embedded::kAudioTuningJsonSize, "AudioTuning",
         [](const nlohmann::json& root) {
             AudioTuning tuning;
-            tuning.placedSoundReferenceDistanceMeters = root.value(
-                "placedSoundReferenceDistanceMeters", tuning.placedSoundReferenceDistanceMeters);
-            tuning.placedSoundCullRadiusMeters = root.value(
-                "placedSoundCullRadiusMeters", tuning.placedSoundCullRadiusMeters);
-            tuning.listenerTeleportThresholdMeters = root.value(
-                "listenerTeleportThresholdMeters", tuning.listenerTeleportThresholdMeters);
-            tuning.dopplerFactor = root.value("dopplerFactor", tuning.dopplerFactor);
-            tuning.listenerVelocityEnabled = root.value("listenerVelocityEnabled", tuning.listenerVelocityEnabled);
-            tuning.velocitySmoothingSeconds = root.value("velocitySmoothingSeconds", tuning.velocitySmoothingSeconds);
-            tuning.masterVolume = root.value("masterVolume", tuning.masterVolume);
-            tuning.wheelSoundMaxTotalVoices = root.value("wheelSoundMaxTotalVoices", tuning.wheelSoundMaxTotalVoices);
+            rs::core::ReadFields(root, tuning,
+                "placedSoundReferenceDistanceMeters", &AudioTuning::placedSoundReferenceDistanceMeters,
+                "placedSoundCullRadiusMeters", &AudioTuning::placedSoundCullRadiusMeters,
+                "listenerTeleportThresholdMeters", &AudioTuning::listenerTeleportThresholdMeters,
+                "dopplerFactor", &AudioTuning::dopplerFactor,
+                "listenerVelocityEnabled", &AudioTuning::listenerVelocityEnabled,
+                "velocitySmoothingSeconds", &AudioTuning::velocitySmoothingSeconds,
+                "masterVolume", &AudioTuning::masterVolume,
+                "wheelSoundMaxTotalVoices", &AudioTuning::wheelSoundMaxTotalVoices);
             return tuning;
         });
 }

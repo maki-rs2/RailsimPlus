@@ -38,8 +38,8 @@ float AutoCantPlateau(const std::vector<AlignmentSegment>& curve, float cantAuto
     for (const AlignmentSegment& seg : curve) {
         const float turn = TurnSign(seg);
         //ComposeCantUp は正のカントで up を右側へ倒す(右が低い)。右へ曲がる曲線は
-        //内側=右を高くしたいので負、左へ曲がる曲線は正にする。
-        if (turn != 0.0f) return -turn * std::fabs(cantAutoMax);
+        //外側=左を高くするため正にする。最大カントが負なら、この向きを反転する。
+        if (turn != 0.0f) return turn * cantAutoMax;
     }
     return 0.0f;
 }

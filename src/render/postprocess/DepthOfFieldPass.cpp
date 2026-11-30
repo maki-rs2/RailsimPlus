@@ -121,7 +121,7 @@ bool DepthOfFieldPass::Resize(std::uint32_t width, std::uint32_t height) {
         !impl.tile.Resize(tilesX, tilesY) || !impl.neighbor.Resize(tilesX, tilesY) ||
         !impl.farField.Resize(halfWidth, halfHeight) || !impl.nearField.Resize(halfWidth, halfHeight) ||
         !impl.output.Resize(width, height)) {
-        spdlog::error("[depth_of_field] 資源を作れませんでした {}x{}", width, height);
+        spdlog::error("[depth_of_field] リソースの作成に失敗しました({}x{})", width, height);
         return false;
     }
     impl.width = width;

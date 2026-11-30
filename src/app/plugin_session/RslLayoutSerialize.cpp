@@ -80,12 +80,16 @@ nlohmann::json LayingSettingsToJson(const rs::editor::TrackLayingSettings& setti
     return {
         { "angleSnapAlways", settings.angleSnapEnabled },
         { "angleSnap", settings.angleSnapDeg },
+        { "heightSnapAlways", settings.heightSnapEnabled },
+        { "heightSnap", settings.heightSnapM },
         { "trackCount", settings.trackCount },
         { "trackSpacing", settings.trackSpacing },
+        { "cantEnabled", settings.cantEnabled },
         { "transitionEnabled", settings.transEnabled },
         { "transitionShape", rs::world::TransitionShapeToJson(settings.transShape) },
         { "transitionLength", settings.transLen },
         { "defaultPlugins", settings.defaultTrackPlugins },
+        { "disabledPlugins", settings.disabledTrackPlugins },
     };
 }
 
@@ -162,7 +166,7 @@ rs::legacy_pi::PluginType DefaultClassifyPluginType(const std::string& folderUtf
             return result.def.header.type;
         }
     } catch (const std::exception& exception) {
-        spdlog::warn("[rsl_layout_serialize] could not classify '{}': {}", folderUtf8, exception.what());
+        spdlog::warn("[rsl_layout_serialize] '{}'を分類できませんでした: {}", folderUtf8, exception.what());
     }
     return rs::legacy_pi::PluginType::Unknown;
 }
@@ -183,7 +187,7 @@ LayoutActionResult SaveRslLayout(const std::string& pathUtf8, const RslPersisten
     LayoutActionResult result;
     try {
         if (!classifier) {
-            result = LayoutActionResult::Failure(LayoutActionStatus::ClassifierMissing, pathUtf8, "Plugin type classifier is not set.");
+            result = LayoutActionResult::Failure(LayoutActionStatus::ClassifierMissing, pathUtf8, "プラグインの種別判定が設定されていません");
             return result;
         }
         CopyBackActiveScene(session, editor, sceneRegistry, camera, refs.importedWireSpans);
@@ -214,7 +218,7 @@ LayoutActionResult SaveRslLayout(const std::string& pathUtf8, const RslPersisten
         const rs::world::Guid activeScene = (*sceneCaches)[std::min(session.activeIndex, sceneCaches->size() - 1)].guid;
         nlohmann::json time = LayoutTimeToJson(gameClock, refs.solarOverrides);
         nlohmann::json document = {
-            { "specVersion", 2 },
+            { "specVersion", kRslSpecVersion },
             { "type", "Layout" },
             { "info", { { "guid", rs::world::GuidToJson(guid) }, { "appVersion", RS_APP_VERSION } } },
             { "world", { { "activeScene", rs::world::GuidToJson(activeScene) }, { "scenes", std::move(scenes) },
@@ -230,9 +234,10 @@ LayoutActionResult SaveRslLayout(const std::string& pathUtf8, const RslPersisten
         };
         const size_t repairedSceneRefs = ReplaceSceneIndicesWithGuids(document, *sceneCaches);
         if (repairedSceneRefs > 0) {
-            const std::string warning = "存在しないSceneを指す参照が" + std::to_string(repairedSceneRefs) +
-                                        "件あったため、先頭のSceneへ寄せて保存しました";
-            spdlog::warn("[rsl_layout_serialize] {}", warning);
+            const rs::core::LayoutWarning warning{
+                "存在しないシーンを参照しています",
+                std::to_string(repairedSceneRefs) + "件", true};
+            spdlog::warn("[layout] {}: {}", warning.summary, warning.detail);
             result.warnings.push_back(warning);
         }
         RelativizeLayoutPluginReferences(document, refs.pluginRoots);

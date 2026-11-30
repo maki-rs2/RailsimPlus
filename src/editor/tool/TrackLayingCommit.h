@@ -41,6 +41,7 @@ struct LaidEdgeInput {
     LaidEdgeEnd a;
     LaidEdgeEnd b;
     float horizontalLength = 0.0f;  // 水平 curve の弧長(新規ノードの弦勾配の計算にだけ使う)
+    std::optional<double> cantAutoMax;
     rs::world::TrackEdge::Refit refit;  // available のときだけ edge.refit に入れる
 };
 
@@ -65,6 +66,7 @@ rs::world::EdgeShapeBuild BuildLaidEdgeShape(const LaidEdgePlan& plan);
 
 // 敷設で作る edge 群(複線の実レール N 本と、N>=2 のときの中心線)の計画の入力。
 struct LaidTracksInput {
+    std::optional<double> cantAutoMax;
     std::vector<rs::world::AlignmentSegment> curve;  // 基準 curve(オフセット0)
     rs::core::Vec3 startPos;
     rs::core::Vec3 startTangent;

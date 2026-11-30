@@ -53,6 +53,10 @@ std::string MakePluginMeshKey(const std::string& contentKey) {
     return contentKey + "|generation=" + std::to_string(GetParsedPluginCache().Generation());
 }
 
+std::string MakePluginGeometryKey(const std::string& contentKey, const PluginSession& session) {
+    return MakePluginMeshKey(contentKey) + "|" + session.ResolvedGeometrySignature();
+}
+
 void ParsedPluginCache::CancelPrefetch() {
     cancelPrefetch_.store(true, std::memory_order_release);
     for (PrefetchBatch& batch : prefetchJobs_) batch.jobs.Join();
@@ -62,6 +66,7 @@ void ParsedPluginCache::CancelPrefetch() {
 
 void ParsedPluginCache::Invalidate() {
     CancelPrefetch();
+    rs::legacy_plugin::ClearPluginFolderKeyCache();
     const std::lock_guard<std::mutex> lock(mutex_);
     entries_.clear();
     generation_.fetch_add(1, std::memory_order_acq_rel);
@@ -110,15 +115,12 @@ std::shared_ptr<const rs::legacy_plugin::LoadedPlugin> ParsedPluginCache::Ensure
     return slot->future.get();
 }
 
-bool ParsedPluginCache::LoadInto(PluginSession& session, const PluginSource& source,
-                                 std::vector<std::string>& log, float pierHeightOverrideM) {
+bool ParsedPluginCache::LoadInto(PluginSession& session, const PluginSource& source, float pierHeightOverrideM) {
     bool cacheHit = false;
     rs::legacy_plugin::LoadOptions options;
     options.pierHeightOverrideM = pierHeightOverrideM;
     const ParsedPtr parsed = EnsureParsed(source, &cacheHit, options);
     session.LoadFromParsed(*parsed, source.folderUtf8);
-    // プリフェッチ経由の登録も含め、ヒット・ミスのどちらでも読込のログを伝える。
-    log.insert(log.end(), parsed->log.begin(), parsed->log.end());
     return cacheHit;
 }
 

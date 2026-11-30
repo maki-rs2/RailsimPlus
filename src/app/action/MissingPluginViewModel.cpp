@@ -20,18 +20,29 @@ using rs::legacy_pi::PluginType;
 struct SiteViewTraits {
     PluginReferenceSite site;
     const char* kindKey;    // 種類名の翻訳キー
-    PluginType folderType;  // フォルダ選択を最初に開く、ルート直下の種別フォルダ(kDefaultPluginKindsの行)
+    PluginType folderType;  // フォルダ選択を最初に開く、ルート直下の種類フォルダ(kDefaultPluginKindsの行)
+    const char* removeLabelKey;
+    const char* removeConfirmKey;
+    const char* removedNoticeKey;
 };
 
 constexpr SiteViewTraits kSiteViewTraits[] = {
-    {PluginReferenceSite::SceneryEntity, "missing_plugin.site.scenery", PluginType::Struct},
-    {PluginReferenceSite::CarEntity, "missing_plugin.site.car", PluginType::Train},
-    {PluginReferenceSite::TrackSection, "missing_plugin.site.track_section", PluginType::Rail},
-    {PluginReferenceSite::Signal, "missing_plugin.site.signal", PluginType::Station},
-    {PluginReferenceSite::PlacedIndividual, "missing_plugin.site.placed_individual", PluginType::Pole},
-    {PluginReferenceSite::WireLine, "missing_plugin.site.wire_line", PluginType::Line},
-    {PluginReferenceSite::FormationCar, "missing_plugin.site.formation_car", PluginType::Train},
-    {PluginReferenceSite::Environment, "missing_plugin.site.environment", PluginType::Env},
+    {PluginReferenceSite::SceneryEntity, "missing_plugin.site.scenery", PluginType::Struct,
+     "missing_plugin.delete", "missing_plugin.delete_confirm", "missing_plugin.notice.deleted"},
+    {PluginReferenceSite::CarEntity, "missing_plugin.site.car", PluginType::Train,
+     "missing_plugin.delete", "missing_plugin.delete_confirm", "missing_plugin.notice.deleted"},
+    {PluginReferenceSite::TrackSection, "missing_plugin.site.track_section", PluginType::Rail,
+     "missing_plugin.detach", "missing_plugin.detach_confirm", "missing_plugin.notice.detached"},
+    {PluginReferenceSite::Signal, "missing_plugin.site.signal", PluginType::Station,
+     "missing_plugin.delete", "missing_plugin.delete_confirm", "missing_plugin.notice.deleted"},
+    {PluginReferenceSite::PlacedIndividual, "missing_plugin.site.placed_individual", PluginType::Pole,
+     "missing_plugin.delete", "missing_plugin.delete_confirm", "missing_plugin.notice.deleted"},
+    {PluginReferenceSite::WireLine, "missing_plugin.site.wire_line", PluginType::Line,
+     "missing_plugin.delete", "missing_plugin.delete_confirm", "missing_plugin.notice.deleted"},
+    {PluginReferenceSite::FormationCar, "missing_plugin.site.formation_car", PluginType::Train,
+     "missing_plugin.delete", "missing_plugin.delete_confirm", "missing_plugin.notice.deleted"},
+    {PluginReferenceSite::Environment, "missing_plugin.site.environment", PluginType::Env,
+     "missing_plugin.delete", "missing_plugin.delete_confirm", "missing_plugin.notice.deleted"},
 };
 
 static_assert(std::size(kSiteViewTraits) == magic_enum::enum_count<PluginReferenceSite>(),
@@ -43,17 +54,10 @@ const SiteViewTraits& TraitsOf(PluginReferenceSite site) {
     return kSiteViewTraits[workspace::EnumIndex(site)];
 }
 
-std::string ReplaceAll(std::string text, std::string_view from, const std::string& to) {
-    for (std::size_t at = text.find(from); at != std::string::npos; at = text.find(from, at + to.size())) {
-        text.replace(at, from.size(), to);
-    }
-    return text;
-}
-
-const char* NoticeKey(MissingPluginReplaceStatus status, bool wasDelete) {
+const char* NoticeKey(MissingPluginReplaceStatus status, std::optional<PluginReferenceSite> deletedSite) {
     switch (status) {
     case MissingPluginReplaceStatus::Ok:
-        return wasDelete ? "missing_plugin.notice.deleted" : "missing_plugin.notice.replaced";
+        return deletedSite.has_value() ? TraitsOf(*deletedSite).removedNoticeKey : "missing_plugin.notice.replaced";
     case MissingPluginReplaceStatus::NothingToReplace: return "missing_plugin.notice.nothing_to_replace";
     case MissingPluginReplaceStatus::SameAsSource: return "missing_plugin.notice.same_as_source";
     case MissingPluginReplaceStatus::LoadFailed: return "missing_plugin.notice.load_failed";
@@ -67,7 +71,7 @@ const char* NoticeKey(MissingPluginReplaceStatus status, bool wasDelete) {
 }  // namespace
 
 std::string ExpandMissingPluginText(const std::string& text, std::size_t count, const std::string& detail) {
-    return ReplaceAll(ReplaceAll(text, "{count}", std::to_string(count)), "{detail}", detail);
+    return ExpandLocalizedText(text, {{"{count}", std::to_string(count)}, {"{detail}", detail}});
 }
 
 std::string MissingPluginKindName(PluginReferenceSite site, const Localization& localization) {
@@ -87,6 +91,7 @@ std::vector<MissingPluginRowView> BuildMissingPluginRows(const std::vector<Missi
         row.path = entry.folderUtf8;
         row.kind = MissingPluginKindName(entry.site, localization);
         row.usage = ExpandMissingPluginText(usageFormat, entry.usageCount, {});
+        row.removeLabel = localization.Text(TraitsOf(entry.site).removeLabelKey);
         row.deletable = entry.site != PluginReferenceSite::Environment;
         rows.push_back(std::move(row));
     }
@@ -95,26 +100,46 @@ std::vector<MissingPluginRowView> BuildMissingPluginRows(const std::vector<Missi
 
 MissingPluginTexts BuildMissingPluginTexts(const Localization& localization) {
     MissingPluginTexts texts;
-    texts.title = localization.Text("missing_plugin.title");
-    texts.badgeTitle = localization.Text("missing_plugin.badge_title");
+    texts.title = localization.Text("load_problem.title");
+    texts.badgeTitle = localization.Text("load_problem.badge_title");
     texts.addRoot = localization.Text("missing_plugin.add_root");
     texts.rescan = localization.Text("missing_plugin.rescan");
     texts.replace = localization.Text("missing_plugin.replace");
-    texts.remove = localization.Text("missing_plugin.delete");
+    texts.copy = localization.Text("layout.warning.copy");
+    texts.confirm = localization.Text("load_problem.confirm");
     return texts;
+}
+
+LoadProblemTabLabels BuildLoadProblemTabLabels(std::size_t missingCount, std::size_t appearanceCount,
+                                               std::size_t otherCount, const Localization& localization) {
+    return {ExpandMissingPluginText(localization.Text("load_problem.tab_missing"), missingCount, {}),
+            ExpandMissingPluginText(localization.Text("load_problem.tab_appearance"), appearanceCount, {}),
+            ExpandMissingPluginText(localization.Text("load_problem.tab_other"), otherCount, {}),
+            missingCount > 0,
+            appearanceCount > 0,
+            otherCount > 0};
 }
 
 std::size_t MissingPluginBadgeCount(const std::vector<MissingPluginEntry>& entries) {
     return entries.size();
 }
 
-MissingPluginNotice BuildMissingPluginNotice(const MissingPluginReplaceResult& result, bool wasDelete,
+MissingPluginNotice BuildMissingPluginNotice(const MissingPluginReplaceResult& result,
+                                             std::optional<PluginReferenceSite> deletedSite,
                                              const Localization& localization) {
     MissingPluginNotice notice;
     notice.warning = !result.Ok();
-    notice.text = ExpandMissingPluginText(localization.Text(NoticeKey(result.status, wasDelete)),
-                                          result.replacedCount, result.detail);
+    notice.text = ExpandMissingPluginText(localization.Text(NoticeKey(result.status, deletedSite)),
+                                          result.replacedCount, localization.Text(result.detail));
     return notice;
+}
+
+MissingPluginDeleteConfirmation BuildMissingPluginDeleteConfirmation(PluginReferenceSite site, std::size_t count,
+                                                                     const std::string& name,
+                                                                     const Localization& localization) {
+    const SiteViewTraits& traits = TraitsOf(site);
+    return {ExpandMissingPluginText(localization.Text(traits.removeConfirmKey), count, name),
+            localization.Text(traits.removeLabelKey)};
 }
 
 std::string MissingPluginPickerStartFolder(PluginReferenceSite site, const std::vector<std::string>& roots,

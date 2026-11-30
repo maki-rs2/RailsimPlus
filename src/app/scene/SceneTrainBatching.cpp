@@ -128,8 +128,10 @@ void SceneTrainBatching::BeginFrame(App& app, const std::vector<SceneSlotPool::S
         }
         slotBatchKeys_[slotIndex] = batchKey;
         ++batchInstanceCounts_[batchKey];
-        contentKeys.insert(slot.residency.contentKey);
-        folders.insert(slot.residency.folderUtf8);
+        if (countKeyKinds_) {
+            contentKeys.insert(slot.residency.contentKey);
+            folders.insert(slot.residency.folderUtf8);
+        }
         ++currentFrameStats_.indexedSlots;
     }
     currentFrameStats_.indexTime = std::chrono::steady_clock::now() - indexStart;
@@ -203,7 +205,7 @@ bool SceneTrainBatching::TryAddInstance(App& app, size_t slotIndex, SceneSlotPoo
             // 内容(mesh/switch確定値等)が変わらない限り再試行しても結果は同じなので、
             // このキーを恒久失敗として記録し、以後はEnsureBatchを呼ばずに即falseへ回す。
             failedBatchKeys_.insert(batchKey);
-            spdlog::warn("[train_batching] EnsureBatch失敗(以後このキーは再試行しません) key={}",
+            spdlog::warn("[train_batching] EnsureBatchに失敗しました(以後このキーは再試行しません): key={}",
                         batchKey);
             return false;
         }
@@ -260,7 +262,7 @@ std::string SceneTrainBatching::MakeBatchKey(const SceneSlotPool::Slot& slot) {
     // バッチ共有のbaseMaterialDataを引くため、先着個体のテクスチャを被る)。
     // InstanceMatOverrideが吸収できるのは「上書きがactiveなマテリアル」だけで、
     // ベース値そのものの差は吸収できない。バッチ数の削減より表示の正しさを優先する。
-    return MakePluginMeshKey(slot.residency.contentKey) + "|" + slot.session.ResolvedGeometrySignature();
+    return MakePluginGeometryKey(slot.residency.contentKey, slot.session);
 }
 
 void SceneTrainBatching::UpdateSlotBatchKey(size_t slotIndex, const std::string& batchKey) {

@@ -5,7 +5,7 @@
 // 最も長くliveでないものから実破棄する運用(TrainInstanceBatchManager::
 // PruneUnusedCapped)で使う。
 // 「どのキーを破棄すべきか」の決定だけを担い、実際のGPUリソース解放
-// (SrvRangeAllocator::Free等)は呼び出し側が行う。ID3D12Deviceに一切依存しないため
+// (SrvRangeAllocator::Free等)は呼び出し側が行う。デバイスに一切依存しないため
 // Catch2で直接検証できる(SrvRangeAllocator.hと同じ「GPU非依存ロジックを切り出して
 // テスト可能にする」方針)。
 #pragma once

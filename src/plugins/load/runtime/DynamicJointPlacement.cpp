@@ -69,7 +69,9 @@ std::vector<Mat4> ResolveDynamicPartWorlds(
     std::vector<rs::legacy_plugin::PartMoverRuntime>& moverRuntimes,
     const rs::legacy_pi::SwitchResolver& resolve, uint64_t switchGeneration, float dt,
     float dynamicRotateSpeedScale, double clockSecondsOfDay,
-    const rs::legacy_plugin::TrackingMoveContext* tracking) {
+    const rs::legacy_plugin::TrackingMoveContext* tracking,
+    const SystemJointFrames* systemFrames,
+    const std::vector<SystemJointFrames>* partSystemFrames) {
     const std::vector<ModelPart>& parts = def.parts;
     size_t n = parts.size();
     std::vector<std::string> labels;
@@ -138,10 +140,12 @@ std::vector<Mat4> ResolveDynamicPartWorlds(
             if (parts[i].joints3d.empty()) continue; // 2.で解決済みのはず
             // resolveJoint3D と同じく、複数Joint3Dがある場合は最後の1つを採用。
             const rs::legacy_pi::Joint3DRef& j = parts[i].joints3d.back();
+            const SystemJointFrames* frames = partSystemFrames && i < partSystemFrames->size()
+                ? &(*partSystemFrames)[i] : systemFrames;
             Mat4 targetFrame{}, dirFrame{}, upFrame{};
-            bool ok = FindDynamicFrame(j.target, labels, resolved, world, targetFrame);
-            ok = ok && FindDynamicFrame(j.dirLink, labels, resolved, world, dirFrame);
-            ok = ok && FindDynamicFrame(j.upLink, labels, resolved, world, upFrame);
+            bool ok = FindLabeledFrame(j.target, labels, resolved, world, targetFrame, frames);
+            ok = ok && FindLabeledFrame(j.dirLink, labels, resolved, world, dirFrame, frames);
+            ok = ok && FindLabeledFrame(j.upLink, labels, resolved, world, upFrame, frames);
             if (!ok) continue; // 依存先が未解決。次のパスへ持ち越し
 
             float jointWorld[16];
@@ -191,7 +195,7 @@ std::vector<Mat4> ResolveSettledPartWorlds(
         }
         if (allSettled) return world;
     }
-    spdlog::warn("[staticbake] 可動部の位相が{}回の更新で静止しませんでした。途中の状態で焼きます",
+    spdlog::warn("[staticbake] 可動部の位相が{}回の更新で静止しなかったため、途中の状態で焼きます",
                  kMaxSettleSteps);
     return world;
 }

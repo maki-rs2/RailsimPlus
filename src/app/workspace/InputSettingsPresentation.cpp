@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "../locale/Localization.h"
+
 namespace rs::app::workspace {
 bool InputSettingsPresentation::BeginCapture(int row) {
     if (row < 0 || static_cast<std::size_t>(row) >= rows_.size()) return false;
@@ -30,6 +32,14 @@ InputSettingsCapture InputSettingsPresentation::Capture(const std::string& bindi
         return InputSettingsCapture::Reserved;
     }
     return ConflictingRows(waitingRow_, binding).empty() ? InputSettingsCapture::Ready : InputSettingsCapture::Conflict;
+}
+
+std::string InputSettingsPresentation::ConflictMessage() const {
+    const std::vector<int> conflicts = ConflictingRows(waitingRow_, pendingBinding_);
+    if (conflicts.empty()) return {};
+    return ExpandLocalizedText(confirmMessage_,
+                               {{"{key}", pendingBinding_},
+                                {"{operation}", rows_[static_cast<std::size_t>(conflicts.front())].operation_}});
 }
 
 namespace {

@@ -8,6 +8,8 @@
 //
 #pragma once
 
+#include "../../core/LayoutWarning.h"
+
 #include <string>
 #include <vector>
 
@@ -44,6 +46,6 @@ struct RailwayPluginSetDef {
 // warnings には DatafileHeader/RailwayPluginSet ブロック不在等の診断メッセージを
 // 追記する(エラーにはしない)。
 RailwayPluginSetDef ParseRailwayPluginSet(const rs::legacy_pi::PiDocument& doc,
-                                          std::vector<std::string>& warnings);
+                                          std::vector<rs::core::LayoutWarning>& warnings);
 
 } // namespace rs::legacy_layout

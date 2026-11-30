@@ -2,15 +2,20 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <format>
 #include <iterator>
 #include <memory>
 
 #include <spdlog/spdlog.h>
 
 #include "AppRuntime.h"
+#include "StartupFailureDialog.h"
 #include "../plugin_session/StartupAssetLoad.h"
+#include "../scene/SceneSceneryPicker.h"
 #include "../plugin_session/ViewerState.h"
 #include "../../platform/text/Encoding.h"
+#include "../../plugins/load/PluginHeaderRead.h"
+#include "../../plugins/schema/PluginTypeTraits.h"
 #include "../plugin_browser/PluginThumbnailRailMesh.h"
 #include "../../world/scene/ScenePlacement.h"
 
@@ -50,10 +55,50 @@ bool BuildDisplayMeshWithoutAssembly(AppRuntimeState& state, const PluginSource&
 void AttachOpenedSession(AppRuntimeState& state, PluginSession& session) {
     ApplyCliSwitchOverrides(session, state.cli);
     if (state.viewerMode) ApplyViewerInitialSwitches(state.viewer, session);
-    state.openedPlugin.fontRebuildNeeded = true;
+}
+
+// 開けないファイルの理由を知らせる。アプリの異常ではないので、ログは通常のレベルで、ダイアログはアイコンなし。
+void ReportUnopenableStartupFile(const AppRuntimeState& state, const std::string& reason) {
+    spdlog::info("[startup] {}", reason);
+    // 起動できなかったことは見ればわかるので、ダイアログには理由だけを出す。
+    if (!IsUnattendedRun(state.cli)) {
+        ShowPlainMessageBox(state.localization.Text("app.open_plugin_failed.title"), reason);
+    }
+}
+
+bool ValidateStartupPlugin(const AppRuntimeState& state, const std::string& folderUtf8) {
+    const rs::legacy_plugin::PluginHeaderReadResult result = rs::legacy_plugin::ReadPluginHeader(
+        rs::platform_text::Utf8ToWide(folderUtf8),
+        rs::platform_text::Utf8ToWide(DefinitionFileNameOf(state.forceDefFile)));
+    const std::string& definitionPath = result.definitionPathUtf8.empty() ? folderUtf8 : result.definitionPathUtf8;
+    std::string reason;
+    if (!result.ok) {
+        reason = std::vformat(state.localization.Text("app.startup_failed.reason_plugin_header"),
+                              std::make_format_args(definitionPath));
+    } else if (!rs::legacy_pi::GetPluginTypeTraits(result.header.type).viewerOpenable) {
+        const std::string typeRaw = result.header.typeRaw.empty()
+            ? state.localization.Text("app.startup_failed.plugin_type_missing") : result.header.typeRaw;
+        reason = std::vformat(state.localization.Text("app.startup_failed.reason_plugin_type"),
+                              std::make_format_args(typeRaw, definitionPath));
+    } else {
+        return true;
+    }
+    ReportUnopenableStartupFile(state, reason);
+    return false;
 }
 
 } // namespace
+
+bool ValidateStartupInputs(const AppRuntimeState& state, const std::string& openPluginPath) {
+    if (!state.cli.unsupportedInputPath.empty()) {
+        const std::string& path = state.cli.unsupportedInputPath;
+        ReportUnopenableStartupFile(
+            state, std::vformat(state.localization.Text("app.startup_failed.reason_input_file"),
+                                std::make_format_args(path)));
+        return false;
+    }
+    return openPluginPath.empty() || ValidateStartupPlugin(state, openPluginPath);
+}
 
 void OpenPlugin(AppRuntimeState& state, const std::string& folderUtf8) {
     RemoveOpenedEntity(state);
@@ -125,6 +170,7 @@ void TickOpenedPlugin(AppRuntimeGlobals& globals, AppRuntimeState& state) {
 
     // 当たり判定の箱は最初のTickで決まる。決まったら、プラグイン全体が収まる位置へカメラを合わせる。
     // 押し出し表示は、直線全体ではなく中央の短い区間に合わせる。
+    if (!opened.cameraFitted) EnsureSceneryPickAabb(*slot);
     if (!opened.cameraFitted && slot->sceneryPick.sceneryPickHasAabb) {
         if (opened.hasFocusBounds) {
             globals.camera.FitToAabb(opened.focusMin, opened.focusMax);

@@ -10,6 +10,7 @@
 #pragma once
 
 #include <functional>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -38,18 +39,20 @@ class RmlUiDiaCardView {
 public:
     using OpenCard = std::function<void(workspace::DiaCardKind, rs::world::Guid)>;
     using RenameCard = std::function<void(workspace::DiaCardKind, rs::world::Guid, const std::string&)>;
+    using GroupCards = std::function<void(std::vector<rs::world::Guid>&)>;
 
     RmlUiDiaCardView();
     ~RmlUiDiaCardView();
     RmlUiDiaCardView(const RmlUiDiaCardView&) = delete;
     RmlUiDiaCardView& operator=(const RmlUiDiaCardView&) = delete;
 
-    void Attach(OpenCard open, RenameCard rename);
+    void Attach(OpenCard open, RenameCard rename, GroupCards group);
     void RegisterModel(Rml::DataModelConstructor& constructor);
     // 毎フレーム呼ぶ。activeはダイヤモードのとき。editorは開いているシーンの軌道と選択を持つ。
     void Refresh(bool active, const rs::editor::Editor& editor, Rml::ElementDocument* document);
     // カメラが決まったあとに呼ぶ。画面内の番線と分岐を選んで、カードの位置を決める。
     void UpdatePositions(const rs::core::Mat4& viewProj, double screenWidth, double screenHeight);
+    workspace::DiaCardSelection& Selection() { return selection_; }
 
 private:
     const workspace::DiaCardCandidate* FindShown(const std::string& id) const;
@@ -57,9 +60,14 @@ private:
     void OnBeginRename(Rml::Event& event, const std::string& id);
     void OnCommitName(Rml::Event& event);
     bool TargetExists(const workspace::DiaCardKind& kind, const rs::world::Guid& id) const;
+    void MeasureCardRects();
+    void UpdateGroupButton(double screenWidth, double screenHeight);
 
     OpenCard open_;
     RenameCard rename_;
+    GroupCards group_;
+    workspace::DiaCardSelection selection_;
+    std::uint64_t sceneGeneration_ = 0;
     RmlUiInlineRename inlineRename_;
     workspace::DiaCardKind editingKind_ = workspace::DiaCardKind::Platform;
     bool active_ = false;

@@ -2,14 +2,16 @@
 // WorkspaceEditorBridge.cpp
 //
 #include "WorkspaceEditorBridge.h"
+#include "WorkspaceBridgeAttach.h"
 
 #include <utility>
 
 #include <RmlUi/Core/ElementDocument.h>
 
+#include "../audio/UiSoundPlayer.h"
 #include "../action/LayoutPersistenceAction.h"
 #include "../action/MissingPluginRefreshGate.h"
-#include "SlowSectionLog.h"
+#include "../diagnostics/SlowSectionLog.h"
 #include "../action/PluginRootAction.h"
 #include "../action/PointRoutineAction.h"
 #include "../action/StationDiaAction.h"
@@ -34,150 +36,11 @@
 
 namespace rs::app {
 
-void WorkspaceEditorBridge::Tick(rmlui::RmlUiIntegration& rmlUi, const rs::app::input::InputSource& input,
-                                 rs::editor::Editor& editor, const rs::editor::PlacePreview& lastArcPreview,
-                                 ViewMode& viewMode, const WorkspaceBridgeServices& services,
-                                 PluginSettingsViewportLink& pluginSettingsLink, double deltaSeconds,
-                                 float framesPerSecond) {
-    editor.BindSceneRegistry(services.sceneRegistry);
-    rmlui::RmlUiWorkspaceView* const view = rmlUi.WorkspaceView();
-    if (view == nullptr) return;
+namespace {
 
-    // UIテーマはユーザー設定の値に合わせる(変わっていなければ何もしない)。
-    rmlUi.SetUiTheme(services.userSettings.uiTheme);
-
-    // 敷設エディタの表示は、最初のTickでEditorと敷設プレビューを渡してから始める。
-    if (!layingEditorAttached_) {
-        view->LayingEditor().Attach(editor, lastArcPreview);
-        view->EdgeEdit().Attach(editor, services.layoutSession, services.pluginSelector,
-                                services.warpAuthoring);
-        view->LayingSet().Attach(editor, services.pluginSelector, services.pluginBrowser);
-        view->TemplateSave().Attach(editor, services.pluginSelector, PluginRootAction(services.userSettings).Roots());
-        SceneRenderer& renderer = services.sceneRenderer;
-        view->DiaCard().Attach(
-            [view](workspace::DiaCardKind kind, rs::world::Guid id) {
-                if (kind == workspace::DiaCardKind::Point) {
-                    view->DiaPanel().OpenPoint(id);
-                } else {
-                    view->DiaPanel().OpenPlatform(id);
-                }
-            },
-            [&editor](workspace::DiaCardKind kind, rs::world::Guid id, const std::string& name) {
-                if (kind == workspace::DiaCardKind::Point) {
-                    PointRoutineAction(editor, id).SetName(name);
-                } else {
-                    StationDiaAction(editor).RenamePlatform(id, name);
-                }
-            });
-        view->RailLabel().Attach(
-            [&editor, &renderer](rs::world::Guid guid, bool ensureSelected) {
-                if (ensureSelected && editor.selectedBlock == guid) return;
-                SceneSignalSidecarSource sidecar(renderer);
-                SceneSignalAspectSource aspects(renderer);
-                SignalBlockAction(editor, sidecar, aspects).SelectBlock(guid);
-            },
-            [&editor, &renderer](rs::world::Guid guid, const std::string& name) {
-                SceneSignalSidecarSource sidecar(renderer);
-                SceneSignalAspectSource aspects(renderer);
-                SignalBlockAction(editor, sidecar, aspects).RenameBlock(guid, name);
-            },
-            [&editor, &renderer, &session = services.layoutSession](rs::world::Guid guid) {
-                SceneSignalSidecarSource sidecar(renderer);
-                SceneSignalAspectSource aspects(renderer);
-                SignalBlockAction(editor, sidecar, aspects).ChooseSpeedSignalOwner(
-                    guid, &session.warpLinks, session.activeIndex);
-            },
-            [&editor] { return editor.CancelSpeedSignalPending(); });
-        view->SignalPanel().Attach(
-            [&editor, &renderer]() {
-                SceneSignalSidecarSource sidecar(renderer);
-                SceneSignalAspectSource aspects(renderer);
-                SignalBlockAction(editor, sidecar, aspects).CreateBlockFromSelection();
-            },
-            [&editor, &renderer, &session = services.layoutSession](
-                const rmlui::RmlUiSignalPanelView::SignalActionFn& run) {
-                SceneSignalSidecarSource sidecar(renderer);
-                SceneSignalAspectSource aspects(renderer);
-                SignalBlockAction action(editor, sidecar, aspects);
-                run(action, &session.warpLinks, session.activeIndex);
-            });
-        layingEditorAttached_ = true;
-    }
-    if (!pluginBrowserAttached_) {
-        view->PluginBrowser().Attach(services.pluginBrowser, editor, services.pluginSelector, services.userSettings,
-                                   services.sceneRenderer, services.sceneRegistry, services.sceneryContinuous,
-                                   services.scenerySnapToRail, lastArcPreview, view->Toasts());
-        // カードの画像(pbimg:...)は、ブラウザの画像の置き場から直接レンダラへ渡す。
-        plugin_browser::PluginBrowserService& browser = services.pluginBrowser;
-        // レンダラの引き先は1つなので、レイアウトの一覧のサムネイル(ltimg:...)もここで引く。
-        rmlUi.SetTextureSourceResolver([&browser, view](const Rml::String& source, rs::render::ImageData& out) {
-            return view->LayoutFiles().ResolveImageSource(source, out) || browser.ResolveImageSource(source, out);
-        });
-        pluginBrowserAttached_ = true;
-    }
-    if (!pluginRootsAttached_) {
-        view->PluginRoots().Attach(services.pluginBrowser, services.userSettings, services.windowHandle);
-        view->CameraScreen().AttachSettings(services.userSettings);
-        view->CameraScreen().AttachCamera(services.gameSettings.camera);
-        // ルートが空のまま起動したら、登録を促すためにルート管理ウィンドウを開く(起動ごとに1回)。
-        if (services.userSettings.pluginRoots.empty()) {
-            view->PluginRoots().SetFirstRun();
-            view->OpenOverlay(workspace::OverlayKind::PluginRoots);
-        }
-        lastPluginRoots_ = services.userSettings.pluginRoots;
-        pluginRootsAttached_ = true;
-    }
-    if (!missingPluginsAttached_) {
-        UserSettingsData& userSettings = services.userSettings;
-        const MissingPluginRefs refs{editor,
-                                     services.sceneRegistry,
-                                     services.pluginSelector,
-                                     services.layoutSession,
-                                     services.importedWireSpans,
-                                     [&userSettings]() { return userSettings.pluginRoots; },
-                                     {},
-                                     {}};
-        view->MissingPlugins().Attach(refs, userSettings, view->Toasts(), services.pluginBrowser, services.localization,
-                                      services.windowHandle);
-        missingPluginsAttached_ = true;
-    }
-    if (!gameSettingsAttached_) {
-        view->GameSettings().Attach(services.gameSettings, services.windowHandle, rmlUi.ThemeSet());
-        view->AttachInput(services.gameSettings.inputSource);
-        view->RenderSettings().Attach(services.renderSettings, services.localization);
-        view->TimeControl().Attach(services.gameSettings);
-        view->ScenePanel().Attach(services.layoutAction, services.localization);
-        gameSettingsAttached_ = true;
-    }
-    if (!sceneryYawStepAttached_) {
-        view->SceneryYawStep().Attach(services.sceneryYawStepDeg);
-        sceneryYawStepAttached_ = true;
-    }
-    if (!formationListAttached_) {
-        view->FormationList().Attach({services.pluginSelector, services.sceneRegistry, services.sceneRenderer,
-                                      services.trainPlacementUi, services.layoutDocument, services.cabinCamera, services.camera},
-                                     services.pluginBrowser, view->Toasts());
-        view->TrainTab().Attach({services.pluginSelector, services.sceneRegistry, services.sceneRenderer,
-                                 services.trainPlacementUi, services.layoutDocument, services.cabinCamera, services.camera});
-        view->TrainTab().AttachLaying(editor, services.pluginSelector, PluginRootAction(services.userSettings).Roots());
-        view->TrainTab().AttachBrowser(services.pluginBrowser);
-        view->TrainInfoCard().Attach({services.pluginSelector, services.sceneRegistry, services.sceneRenderer,
-                                      services.trainPlacementUi, services.layoutDocument, services.cabinCamera, services.camera});
-        view->CabinHud().Attach({services.pluginSelector, services.sceneRegistry, services.sceneRenderer,
-                                 services.trainPlacementUi, services.layoutDocument, services.cabinCamera, services.camera});
-        formationListAttached_ = true;
-    }
-    if (!diaPanelAttached_) {
-        view->DiaPanel().Attach(editor, services.layoutSession, services.pluginSelector, services.sceneRenderer,
-                                services.camera,
-                                [&layoutAction = services.layoutAction](int delta) { layoutAction.SwitchScene(delta); });
-        diaPanelAttached_ = true;
-    }
-    if (!pluginSettingsAttached_) {
-        view->PluginSettings().Attach(services.sceneRegistry, services.sceneRenderer, editor);
-        pluginSettingsAttached_ = true;
-    }
-
+// ビューポートのクリックによるプラグイン設定パネルの開閉と、対象の個体が無くなったときの閉じ処理。
+void UpdatePluginSettingsPanelOpen(rmlui::RmlUiWorkspaceView* const view, const WorkspaceBridgeServices& services,
+                                   PluginSettingsViewportLink& pluginSettingsLink) {
     // ビューポートのクリックで開く。クリックは前のフレームのTickEditorViewportが書いたもので、
     // そのフレームの描画のあとに画面状態へ渡すので、パネルは1フレーム遅れて開く。
     if (!rs::world::GuidIsNil(pluginSettingsLink.clickedEntityId)) {
@@ -194,44 +57,42 @@ void WorkspaceEditorBridge::Tick(rmlui::RmlUiIntegration& rmlUi, const rs::app::
         !SceneEntitySwitchAction::TargetExists(openTarget, services.sceneRegistry, services.sceneRenderer)) {
         view->ClosePluginSettings();
     }
+}
 
-    // 運転台視点の間は固定UIを消す(Escの判定より前に知らせる)。
-    view->SetCabinView(services.cabinCamera.active && !rs::world::GuidIsNil(services.cabinCamera.followedTrainId));
-    view->SetSignalPlacing(editor.signalBlockArmedAction == rs::editor::SignalBlockArmedAction::PlaceSpeedSignal);
+// Esc(WorkspaceBack)。取り消せるツール操作があればそちらを先に取り消す。
+void HandleWorkspaceBack(rmlui::RmlUiWorkspaceView* const view, rs::editor::Editor& editor, ViewMode& viewMode,
+                         const WorkspaceBridgeServices& services) {
+    input::EscapeHandlers handlers{};
+    handlers[workspace::EnumIndex(input::EscapeTarget::SignalPlacement)] = [&] {
+        return editor.CancelSpeedSignalPending();
+    };
+    handlers[workspace::EnumIndex(input::EscapeTarget::Tool)] = [&] {
+        ToolCancelAction toolCancel(editor, viewMode);
+        const workspace::BackResult result = view->Back(toolCancel.HasCancelableOperation());
+        if (result == workspace::BackResult::DeferredToTool) toolCancel.CancelOperation();
+        if (result == workspace::BackResult::LeaveCabinView) {
+            FormationAction({services.pluginSelector, services.sceneRegistry, services.sceneRenderer,
+                             services.trainPlacementUi, services.layoutDocument, services.cabinCamera, services.camera})
+                .LeaveCabinView();
+            view->SetCabinView(false);
+        }
+        return true;
+    };
+    input::DispatchEscape(handlers);
+}
 
-    if (input.Triggered(rs::app::input::InputAction::WorkspaceBack)) {
-        input::EscapeHandlers handlers{};
-        handlers[workspace::EnumIndex(input::EscapeTarget::SignalPlacement)] = [&] {
-            return editor.CancelSpeedSignalPending();
-        };
-        handlers[workspace::EnumIndex(input::EscapeTarget::Tool)] = [&] {
-            ToolCancelAction toolCancel(editor, viewMode);
-            const workspace::BackResult result = view->Back(toolCancel.HasCancelableOperation());
-            if (result == workspace::BackResult::DeferredToTool) toolCancel.CancelOperation();
-            if (result == workspace::BackResult::LeaveCabinView) {
-                FormationAction({services.pluginSelector, services.sceneRegistry, services.sceneRenderer,
-                                 services.trainPlacementUi, services.layoutDocument, services.cabinCamera, services.camera})
-                    .LeaveCabinView();
-                view->SetCabinView(false);
-            }
-            return true;
-        };
-        input::DispatchEscape(handlers);
-    }
-
-    for (const workspace::WorkModeLayout& mode : workspace::kWorkModeCatalog) {
-        if (mode.shortcutAction.has_value() && input.Triggered(*mode.shortcutAction)) view->SelectMode(mode.mode);
-    }
-
-    const workspace::WorkspaceSnapshot& snapshot = view->Snapshot();
-
+// 画面状態の写しから、ルート増加時の新規レイアウト・ViewMode・編集モード・敷設エディタの表示を反映する。
+void ApplySnapshotToEditor(rmlui::RmlUiWorkspaceView* const view, const workspace::WorkspaceSnapshot& snapshot,
+                           rs::editor::Editor& editor, const rs::editor::PlacePreview& lastArcPreview,
+                           ViewMode& viewMode, const WorkspaceBridgeServices& services,
+                           std::vector<std::string>& lastPluginRoots) {
     // ルートが増えたとき(追加の経路は問わない)、何も編集していない新規のレイアウトなら作り直して、
     // 既定プラグインと敷設プラグインを入れる。異常終了の復元を選ぶ前は何も開かないので触らない。
     const std::vector<std::string>& currentRoots = services.userSettings.pluginRoots;
-    if (currentRoots.size() > lastPluginRoots_.size() && !snapshot.Overlay(workspace::OverlayKind::Recovery).open) {
+    if (currentRoots.size() > lastPluginRoots.size() && !snapshot.Overlay(workspace::OverlayKind::Recovery).open) {
         services.layoutAction.NewLayoutIfPristine();
     }
-    lastPluginRoots_ = currentRoots;
+    lastPluginRoots = currentRoots;
 
     const ViewMode previousViewMode = viewMode;
     viewMode = workspace::ToViewMode(snapshot);
@@ -253,39 +114,18 @@ void WorkspaceEditorBridge::Tick(rmlui::RmlUiIntegration& rmlUi, const rs::app::
     } else {
         view->LayingEditor().ResetInputFocus();
     }
+}
 
-    // プラグインブラウザ: 裏側(走査)は毎フレーム進め、画面の値は左タブがブラウザで開いているフレームだけ更新する。
-    const workspace::EdgePanelSnapshot& leftTab = snapshot.Tab(workspace::NotchSide::Left);
-    const bool browserVisible = leftTab.open && leftTab.content == workspace::TabContent::PluginBrowser;
-    const plugin_browser::BrowserProfile profile =
-        snapshot.InWorkMode() ? workspace::GetWorkModeLayout(snapshot.workMode).browserProfile
-                              : plugin_browser::BrowserProfile::None;
-    // 前のフレームの描画で測ったカード画像の作成時間を渡す(新しく見せる枚数を決めるため)。
-    const RenderInterface_DX12::ResolvedTextureLoadStats loadStats = rmlUi.TakeResolvedTextureLoadStats();
-    view->PluginBrowser().ObserveTextureLoads(loadStats.totalMs, loadStats.count);
-    { SlowSectionLog slow("Bridge.pluginBrowser.Tick"); services.pluginBrowser.Tick(services.userSettings.pluginRoots, profile, browserVisible); }
-    Rml::ElementDocument* const document = rmlUi.Document();
-    if (browserVisible && document != nullptr) { SlowSectionLog slow("Bridge.PluginBrowser.Refresh"); view->PluginBrowser().Refresh(*document); }
-    if (browserVisible) view->SceneryYawStep().Refresh();
+// 信号・編成・列車・ダイヤ・閉塞ラベル・ダイヤカードの表示値を更新し、編成画像の1フレームの囲みを閉じる。
+void RefreshTrainSideViews(rmlui::RmlUiWorkspaceView* const view, rs::editor::Editor& editor, ViewMode viewMode,
+                           const WorkspaceBridgeServices& services, plugin_browser::BrowserProfile profile,
+                           bool browserVisible, Rml::ElementDocument* document, double deltaSeconds) {
     const bool trainProfile = profile == plugin_browser::BrowserProfile::Train;
-    const bool signalMode = GetViewModeTraits(viewMode).signalBlock;
-    std::optional<rs::app::rmlui::RmlUiSignalPanelView::BlockAnchor> blockAnchor;
-    std::vector<workspace::SignalPanelSignal> signalCards;
-    if (signalMode) {
-        SceneSignalSidecarSource sidecar(services.sceneRenderer);
-        SceneSignalAspectSource aspects(services.sceneRenderer);
-        const SignalBlockAction signalAction(editor, sidecar, aspects);
-        rs::app::rmlui::RmlUiSignalPanelView::BlockAnchor anchor;
-        if (signalAction.BlockCreateAnchor(anchor.edge, anchor.s)) blockAnchor = anchor;
-        signalCards = BuildSignalPanelSignals(editor.graph, signalAction);
-    }
-    SlowSectionLog slowPanels("Bridge.panels");
-    { SlowSectionLog slow("Bridge.SignalPanel"); view->SignalPanel().Refresh(signalMode, editor.graph, blockAnchor, document, std::move(signalCards)); }
     // 編成リストと編成情報カードは同じ画像を使うので、画像の1フレームの囲みは列車モードの間ここで1回だけ行う。
     rmlui::RmlUiFormationImages& formationImages = view->FormationImages();
     if (trainProfile) formationImages.BeginFrame(services.pluginBrowser);
     { SlowSectionLog slow("Bridge.FormationList"); view->FormationList().Refresh(browserVisible && trainProfile, trainProfile, formationImages); }
-    { SlowSectionLog slow("Bridge.TrainTab"); view->TrainTab().Refresh(profile, PluginRootAction(services.userSettings).Roots()); }
+    { SlowSectionLog slow("Bridge.TrainTab"); view->TrainTab().Refresh(profile); }
     view->CabinHud().Refresh();
     { SlowSectionLog slow("Bridge.DiaPanel"); view->DiaPanel().Tick(); }
     { SlowSectionLog slow("Bridge.TrainInfoCard"); view->TrainInfoCard().Refresh(trainProfile, services.layoutSession.activeIndex, deltaSeconds, document,
@@ -303,6 +143,109 @@ void WorkspaceEditorBridge::Tick(rmlui::RmlUiIntegration& rmlUi, const rs::app::
         if (trainProfile) formationImages.EndFrame();
         else formationImages.ReleaseAll();
     }
+}
+
+} // namespace
+
+void WorkspaceEditorBridge::Tick(rmlui::RmlUiIntegration& rmlUi, const rs::app::input::InputSource& input,
+                                 rs::editor::Editor& editor, const rs::editor::PlacePreview& lastArcPreview,
+                                 ViewMode& viewMode, const WorkspaceBridgeServices& services,
+                                 PluginSettingsViewportLink& pluginSettingsLink, double deltaSeconds,
+                                 float framesPerSecond) {
+    editor.BindSceneRegistry(services.sceneRegistry);
+    rmlui::RmlUiWorkspaceView* const view = rmlUi.WorkspaceView();
+    if (view == nullptr) return;
+
+    // UIテーマはユーザー設定の値に合わせる(変わっていなければ何もしない)。
+    rmlUi.SetUiTheme(services.userSettings.uiTheme);
+
+    // 敷設エディタの表示は、最初のTickでEditorと敷設プレビューを渡してから始める。
+    if (!layingEditorAttached_) {
+        AttachLayingEditorViews(view, editor, lastArcPreview, services);
+        layingEditorAttached_ = true;
+    }
+    if (!pluginBrowserAttached_) {
+        AttachPluginBrowserView(rmlUi, view, editor, lastArcPreview, services);
+        pluginBrowserAttached_ = true;
+    }
+    if (!pluginRootsAttached_) {
+        AttachPluginRootsViews(view, services);
+        lastPluginRoots_ = services.userSettings.pluginRoots;
+        pluginRootsAttached_ = true;
+    }
+    if (!loadProblemsAttached_) {
+        AttachMissingPluginsView(view, editor, services);
+        loadProblemsAttached_ = true;
+    }
+    if (!gameSettingsAttached_) {
+        AttachGameSettingsViews(rmlUi, view, services);
+        gameSettingsAttached_ = true;
+    }
+    if (!sceneryYawStepAttached_) {
+        view->SceneryYawStep().Attach(services.sceneryYawStepDeg);
+        sceneryYawStepAttached_ = true;
+    }
+    if (!formationListAttached_) {
+        AttachFormationViews(view, services);
+        formationListAttached_ = true;
+    }
+    if (!diaPanelAttached_) {
+        view->DiaPanel().Attach(editor, services.layoutSession, services.pluginSelector, services.sceneRenderer,
+                                services.camera,
+                                [&layoutAction = services.layoutAction](int delta) { layoutAction.SwitchScene(delta); });
+        diaPanelAttached_ = true;
+    }
+    if (!pluginSettingsAttached_) {
+        view->PluginSettings().Attach(services.sceneRegistry, services.sceneRenderer, editor);
+        pluginSettingsAttached_ = true;
+    }
+
+    UpdatePluginSettingsPanelOpen(view, services, pluginSettingsLink);
+
+    // 運転台視点の間は固定UIを消す(Escの判定より前に知らせる)。
+    view->SetCabinView(services.cabinCamera.active && !rs::world::GuidIsNil(services.cabinCamera.followedTrainId));
+    view->SetSignalPlacing(editor.signalBlockArmedAction == rs::editor::SignalBlockArmedAction::PlaceSpeedSignal);
+
+    if (input.Triggered(rs::app::input::InputAction::WorkspaceBack)) HandleWorkspaceBack(view, editor, viewMode, services);
+
+    for (const workspace::WorkModeLayout& mode : workspace::kWorkModeCatalog) {
+        if (mode.shortcutAction.has_value() && input.Triggered(*mode.shortcutAction)) {
+            view->SelectMode(mode.mode);
+            services.uiSound.Push(UiSound::Click);
+        }
+    }
+
+    const workspace::WorkspaceSnapshot& snapshot = view->Snapshot();
+
+    ApplySnapshotToEditor(view, snapshot, editor, lastArcPreview, viewMode, services, lastPluginRoots_);
+
+    // プラグインブラウザ: 裏側(走査)は毎フレーム進め、画面の値は左タブがブラウザで開いているフレームだけ更新する。
+    const workspace::EdgePanelSnapshot& leftTab = snapshot.Tab(workspace::NotchSide::Left);
+    const bool browserVisible = leftTab.open && leftTab.content == workspace::TabContent::PluginBrowser;
+    const plugin_browser::BrowserProfile profile =
+        snapshot.InWorkMode() ? workspace::GetWorkModeLayout(snapshot.workMode).browserProfile
+                              : plugin_browser::BrowserProfile::None;
+    // 前のフレームの描画で測ったカード画像の作成時間を渡す(新しく見せる枚数を決めるため)。
+    const RenderInterface_DX12::ResolvedTextureLoadStats loadStats = rmlUi.TakeResolvedTextureLoadStats();
+    view->PluginBrowser().ObserveTextureLoads(loadStats.totalMs, loadStats.count);
+    { SlowSectionLog slow("Bridge.pluginBrowser.Tick"); services.pluginBrowser.Tick(services.userSettings.pluginRoots, profile, browserVisible); }
+    Rml::ElementDocument* const document = rmlUi.Document();
+    if (browserVisible && document != nullptr) { SlowSectionLog slow("Bridge.PluginBrowser.Refresh"); view->PluginBrowser().Refresh(*document); }
+    if (browserVisible) view->SceneryYawStep().Refresh();
+    const bool signalMode = GetViewModeTraits(viewMode).signalBlock;
+    std::optional<rs::app::rmlui::RmlUiSignalPanelView::BlockAnchor> blockAnchor;
+    std::vector<workspace::SignalPanelSignal> signalCards;
+    if (signalMode) {
+        SceneSignalSidecarSource sidecar(services.sceneRenderer);
+        SceneSignalAspectSource aspects(services.sceneRenderer);
+        const SignalBlockAction signalAction(editor, sidecar, aspects);
+        rs::app::rmlui::RmlUiSignalPanelView::BlockAnchor anchor;
+        if (signalAction.BlockCreateAnchor(anchor.edge, anchor.s)) blockAnchor = anchor;
+        signalCards = BuildSignalPanelSignals(editor.graph, signalAction);
+    }
+    SlowSectionLog slowPanels("Bridge.panels");
+    { SlowSectionLog slow("Bridge.SignalPanel"); view->SignalPanel().Refresh(signalMode, editor.graph, blockAnchor, document, std::move(signalCards)); }
+    RefreshTrainSideViews(view, editor, viewMode, services, profile, browserVisible, document, deltaSeconds);
 
     // ルート管理ウィンドウ: 見えているフレームと、ダイアログが開いているフレーム(ウィンドウを閉じたあとも
     // 結果を受け取る)だけ更新する。
@@ -313,17 +256,17 @@ void WorkspaceEditorBridge::Tick(rmlui::RmlUiIntegration& rmlUi, const rs::app::
 
     // 見つからないプラグイン: 警告バッジはウィンドウの開閉に関係なく出すので、毎フレーム呼ぶ。一覧を作り直すのは
     // 状態の写しが変わったときだけ(MissingPluginRefreshGate)。差し替えのダイアログが開いているフレームも呼ぶ。
-    const bool missingWindowVisible = snapshot.Overlay(workspace::OverlayKind::MissingPlugins).visible;
+    const bool missingWindowVisible = snapshot.Overlay(workspace::OverlayKind::LoadProblems).visible;
     SlowSectionLog slowView("Bridge.viewTick+missing");
     { SlowSectionLog slow("Bridge.view.Tick"); view->Tick(deltaSeconds); }
-    { SlowSectionLog slow("Bridge.MissingPlugins"); view->MissingPlugins().Tick(
+    { SlowSectionLog slow("Bridge.MissingPlugins"); view->LoadProblems().Tick(
         MakeMissingPluginSignature(editor, services.sceneRegistry, services.layoutSession, services.pluginSelector,
                                    services.userSettings.pluginRoots),
-        deltaSeconds); }
-    // 全部解決したら閉じる。
-    if (missingWindowVisible && view->MissingPlugins().NothingMissing()) {
+        deltaSeconds, missingWindowVisible); }
+    // 不足プラグインも警告も無くなったら閉じる。
+    if (missingWindowVisible && view->LoadProblems().NothingToShow()) {
         SlowSectionLog slow("Bridge.CloseMissing");
-        view->CloseOverlay(workspace::OverlayKind::MissingPlugins);
+        view->CloseOverlay(workspace::OverlayKind::LoadProblems);
     }
 
     // ゲーム設定: ダイアログの結果を受け取るため毎フレーム呼ぶ。画面の値は見えているフレームだけ更新される。

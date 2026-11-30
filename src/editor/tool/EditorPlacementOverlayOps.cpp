@@ -145,7 +145,7 @@ void EditorPlacementOverlayOps::DeleteSelectedPlacement(rs::world::ManualPlaceme
         return;
     }
 
-    spdlog::warn("[PlacementEdit] deletion target was not materialized: s={}, folder={}", s,
+    spdlog::warn("[placement_edit] 削除対象が実体化されていません: s={}, folder={}", s,
                  folderUtf8);
 }
 
@@ -153,7 +153,7 @@ bool EditorPlacementOverlayOps::AddManualPlacement(rs::world::ManualPlacementOve
                                                    const rs::world::TrackGraph& graph,
                                                    const Guid& edge, double s,
                                                    const std::string& folderUtf8,
-                                                   bool keepUpright, float verticalOffsetM) {
+                                                   float verticalOffsetM) {
     if (folderUtf8.empty()) return false;
     if (graph.edges.find(edge) == graph.edges.end()) return false;
     if (!rs::world::EdgeHasFolder(graph.edges.at(edge), folderUtf8)) {
@@ -180,7 +180,7 @@ bool EditorPlacementOverlayOps::AddManualPlacement(rs::world::ManualPlacementOve
             return true;
         }
     }
-    spdlog::warn("[PlacementEdit] addition target was not materialized: folder={}", folderUtf8);
+    spdlog::warn("[placement_edit] 追加対象が実体化されていません: folder={}", folderUtf8);
     return false;
 }
 
@@ -188,8 +188,7 @@ bool EditorPlacementOverlayOps::MovePlacementTo(rs::world::ManualPlacementOverla
                                                 const rs::world::TrackGraph& graph,
                                                 const Guid& oldEdge, double oldS,
                                                 const std::string& folderUtf8, const Guid& newEdge,
-                                                double newS, bool keepUpright,
-                                                float verticalOffsetM, float oldLateralOffsetM,
+                                                double newS, float oldLateralOffsetM,
                                                 float newLateralOffsetM,
                                                 std::optional<int> newDir) {
     if (graph.edges.find(newEdge) == graph.edges.end()) return false;
@@ -218,7 +217,7 @@ bool EditorPlacementOverlayOps::MovePlacementTo(rs::world::ManualPlacementOverla
     if (IsNoOpPlacementMove(oldEdge, oldS, oldLateralOffsetM, newEdge, newS, newLateralOffsetM))
         return false;
 
-    spdlog::warn("[PlacementEdit] move target was not materialized: s={}, folder={}", oldS,
+    spdlog::warn("[placement_edit] 移動対象が実体化されていません: s={}, folder={}", oldS,
                  folderUtf8);
     return false;
 }

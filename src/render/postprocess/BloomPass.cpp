@@ -107,7 +107,7 @@ bool BloomPass::Impl::CreateRootSignature(ID3D12Device* device) {
 
     ComPtr<ID3DBlob> signature, error;
     if (FAILED(D3D12SerializeRootSignature(&rootDesc, D3D_ROOT_SIGNATURE_VERSION_1, &signature, &error))) {
-        if (error) spdlog::error("[bloom] rootsig: {}", static_cast<const char*>(error->GetBufferPointer()));
+        if (error) spdlog::error("[bloom] ルートシグネチャのシリアライズに失敗しました: {}", static_cast<const char*>(error->GetBufferPointer()));
         return false;
     }
     return SUCCEEDED(device->CreateRootSignature(0, signature->GetBufferPointer(), signature->GetBufferSize(),
@@ -154,7 +154,7 @@ ComPtr<ID3D12PipelineState> BloomPass::Impl::CreatePso(ID3D12Device* device, con
     pd.SampleDesc.Count = 1;
     ComPtr<ID3D12PipelineState> pso;
     if (FAILED(device->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&pso)))) {
-        spdlog::error("[bloom] PSO {}", pixelEntry);
+        spdlog::error("[bloom] PSOの作成に失敗しました: {}", pixelEntry);
         return nullptr;
     }
     return pso;
@@ -221,7 +221,7 @@ bool BloomPass::Resize(std::uint32_t width, std::uint32_t height) {
     impl.levelsReady = false;
     for (std::uint32_t i = 0; i < kLevelCount; ++i) {
         if (!impl.levels[i].Resize(LevelExtent(width, i), LevelExtent(height, i))) {
-            spdlog::error("[bloom] level {} resize {}x{}", i, width, height);
+            spdlog::error("[bloom] レベル{}のリサイズに失敗しました({}x{})", i, width, height);
             return false;
         }
     }

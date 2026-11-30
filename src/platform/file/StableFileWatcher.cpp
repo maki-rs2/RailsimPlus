@@ -53,7 +53,7 @@ std::optional<std::string> StableFileWatcher::Poll(double nowSeconds) {
         // 基準を更新しないので、次の確認で読み直す。
         if (!warnedWriteTime_ || *warnedWriteTime_ != stamp->writeTime) {
             warnedWriteTime_ = stamp->writeTime;
-            spdlog::warn("[file] 変更を検出したが読めなかった。次の確認で再試行する: {}", path_.string());
+            spdlog::warn("[file] 変更を検出しましたが読めなかったため、次の確認で再試行します: {}", path_.string());
         }
         return std::nullopt;
     }

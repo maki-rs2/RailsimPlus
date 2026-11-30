@@ -40,6 +40,14 @@ size_t CamDistBandAssigner::AddMember(size_t groupIndex, const float position[3]
     return members_.size() - 1;
 }
 
+std::string CamDistBandAssigner::MoveMember(size_t memberIndex, const float position[3]) {
+    Member& member = members_[memberIndex];
+    std::copy(position, position + 3, member.position);
+    needsUpdate_ = true;
+    if (member.assignedVariant < 0) return {};
+    return groups_[member.group].variantKeys[static_cast<size_t>(member.assignedVariant)];
+}
+
 void CamDistBandAssigner::Clear() {
     groups_.clear();
     members_.clear();

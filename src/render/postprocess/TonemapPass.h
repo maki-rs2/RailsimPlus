@@ -42,7 +42,7 @@ public:
     // source のSRVヒープをバインドし直す。
     void Record(const rs::rhi::CommandList& commandList, const SceneHdrTarget& source,
                 rs::rhi::CpuDescriptor outputRtv) const;
-    // 設定を引数で上書きして記録する(保持している設定は変えない)。プラグインの空のパススルー用。
+    // 設定を引数で上書きして記録する(保持している設定は変えない)。露出の差し替え用。
     // outRect を渡すと、入力の全体を出力先のその矩形へ引き伸ばして書く(ビューポートも矩形に合わせておく)。
     void Record(const rs::rhi::CommandList& commandList, const SceneHdrTarget& source,
                 rs::rhi::CpuDescriptor outputRtv, const TonemapParams& params,

@@ -23,6 +23,14 @@ bool StaticMeshVariantSet::HasAnyHeadlight() const {
     return false;
 }
 
+bool StaticMeshVariantSet::HasAnyLocalLight() const {
+    if (HasAnyHeadlight()) return true;
+    for (const std::shared_ptr<const EmissiveSourceSet>& sources : emissiveOfVariant) {
+        if (sources != nullptr) return true;
+    }
+    return false;
+}
+
 size_t StaticMeshVariantSet::VariantIndex(size_t stateSlot, int32_t bandStart) const {
     const size_t band = BandIndexOfStart(bandStarts, bandStart);
     const size_t index = stateSlot * BandCount() + band;

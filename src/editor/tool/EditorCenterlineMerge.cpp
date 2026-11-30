@@ -69,8 +69,8 @@ std::optional<EdgeMergeRemap> SyncMergeCenterlineGroupAt(Editor& ed, const Guid&
     const Guid groupB = FindOwningCenterlineGroup(graph, edgeBGuid);
     if (groupA == NilGuid() || groupB == NilGuid()) return std::nullopt;
 
-    const bool aIsCenterline = edgeAIt->second.centerlineOnly;
-    const bool bIsCenterline = edgeBIt->second.centerlineOnly;
+    const bool aIsCenterline = rs::world::IsCenterlineOnlyEdge(edgeAIt->second);
+    const bool bIsCenterline = rs::world::IsCenterlineOnlyEdge(edgeBIt->second);
 
     Guid cl1Guid = NilGuid();
     Guid cl2Guid = NilGuid();

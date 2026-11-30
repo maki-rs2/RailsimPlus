@@ -1,5 +1,6 @@
 #include "Rs2Spike.h"
 #include "../plugin_session/InstallRoot.h"
+#include "../plugin_session/RailTieHeights.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -12,6 +13,7 @@
 #include "../../plugins/layout/Rs2Schema.h"
 #include "../../plugins/layout/PiValueAccessors.h"
 #include "../../plugins/layout/Rs2Import.h"
+#include "../../world/alignment/TrackTraversal.h"
 
 namespace rs::app {
 
@@ -156,7 +158,7 @@ void DumpSceneOverview(const PiBlock& scene) {
 
 // Rs2Schema でも同じファイルを型付け変換し、件数が一致するか確認
 void ReportSchemaCounts(const rs::legacy_layout::Rs2Layout& layout,
-                        const std::vector<std::string>& schemaWarnings) {
+                        const std::vector<rs::core::LayoutWarning>& schemaWarnings) {
     std::printf("[rs2spike] Rs2Schema: scenes=%zu trainGroups=%zu unknownBlocks=%d warnings=%zu\n",
                 layout.scenes.size(), layout.trainGroups.size(), layout.unknownBlockCount,
                 schemaWarnings.size());
@@ -200,18 +202,18 @@ void ReportSchemaCounts(const rs::legacy_layout::Rs2Layout& layout,
                 diaInstCount, diaListCount, diaElementCount, pointInstCount, pointListCount,
                 pointElementCount, defaultDiaListCount, defaultPointListCount);
     for (size_t i = 0; i < schemaWarnings.size() && i < 20; ++i)
-        std::printf("  [warn] %s\n", schemaWarnings[i].c_str());
+        std::printf("  [warn] %s\n", (schemaWarnings[i].summary + ": " + schemaWarnings[i].detail).c_str());
 }
 
 // Rs2Import で最初のシーンを TrackGraph へ変換し、ノード/エッジ数・
 // 総延長・AABB・trackPlugins解決を報告する。
 void ReportImportedGraphStats(const rs::world::TrackGraph& graph,
-                              const std::vector<std::string>& importWarnings) {
+                              const std::vector<rs::core::LayoutWarning>& importWarnings) {
     double totalLength = 0.0;
     rs::core::Vec3 aabbMin(1e9f, 1e9f, 1e9f), aabbMax(-1e9f, -1e9f, -1e9f);
     for (const auto& [guid, edge] : graph.edges) {
         (void)guid;
-        if (!edge.spline.empty()) totalLength += edge.spline.back().s;
+        totalLength += rs::world::EdgeLength(edge);
         for (const auto& s : edge.spline) {
             aabbMin.x = std::min(aabbMin.x, s.pos.x); aabbMax.x = std::max(aabbMax.x, s.pos.x);
             aabbMin.y = std::min(aabbMin.y, s.pos.y); aabbMax.y = std::max(aabbMax.y, s.pos.y);
@@ -230,7 +232,7 @@ void ReportImportedGraphStats(const rs::world::TrackGraph& graph,
     std::printf("  aabbMin=(%.1f,%.1f,%.1f) aabbMax=(%.1f,%.1f,%.1f)\n", aabbMin.x, aabbMin.y,
                 aabbMin.z, aabbMax.x, aabbMax.y, aabbMax.z);
     for (size_t i = 0; i < importWarnings.size() && i < 20; ++i)
-        std::printf("  [import-warn] %s\n", importWarnings[i].c_str());
+        std::printf("  [import-warn] %s\n", (importWarnings[i].summary + ": " + importWarnings[i].detail).c_str());
 }
 
         // trackPlugins に積まれた全プラグインフォルダを重複排除し、
@@ -245,10 +247,15 @@ void ReportTrackPluginLoadability(const rs::world::TrackGraph& graph) {
                 uniqueFolders.push_back(folder);
     }
     int loadOk = 0, loadFail = 0, railMeshOk = 0;
-    for (const auto& folder : uniqueFolders) {
-        std::wstring folderW = rs::platform_text::Utf8ToWide(folder);
+    std::vector<rs::legacy_plugin::LoadedPlugin> plugins;
+    for (const std::string& folder : uniqueFolders) {
         rs::legacy_plugin::LoadOptions opt;
-        rs::legacy_plugin::LoadedPlugin lp = rs::legacy_plugin::LoadPluginFolder(folderW, opt);
+        plugins.push_back(rs::legacy_plugin::LoadPluginFolder(rs::platform_text::Utf8ToWide(folder), opt));
+    }
+    for (size_t i = 0; i < uniqueFolders.size(); ++i) {
+        const std::string& folder = uniqueFolders[i];
+        const std::wstring folderW = rs::platform_text::Utf8ToWide(folder);
+        const rs::legacy_plugin::LoadedPlugin& lp = plugins[i];
         if (!lp.ok) { ++loadFail; continue; }
         ++loadOk;
         if (lp.def.header.type == rs::legacy_pi::PluginType::Rail &&
@@ -260,8 +267,14 @@ void ReportTrackPluginLoadability(const rs::world::TrackGraph& graph) {
                 if (!refs || edge.spline.size() < 2) continue;
                 std::vector<std::string> meshLog;
                 int missing = 0;
+                RailTieHeights heights;
+                for (size_t j = 0; j < uniqueFolders.size(); ++j) {
+                    if (!plugins[j].ok || !rs::world::EdgeHasFolder(edge, uniqueFolders[j])) continue;
+                    AccumulateRailTieHeight(heights, plugins[j].def.header.type, plugins[j].def);
+                }
                 rs::render::Mesh mesh = rs::legacy_plugin::BuildRailMeshAlongSpline(
-                    lp.def, folderW, edge.spline, meshLog, missing);
+                    lp.def, folderW, edge.spline, meshLog, missing,
+                    ComputeExtrusionTransform(lp.def.header.type, heights));
                 if (!mesh.vertices.empty()) ++railMeshOk;
                 break;
             }
@@ -276,7 +289,7 @@ void ReportTrackPluginLoadability(const rs::world::TrackGraph& graph) {
         // プラグイン解決成功率をヘッドレスで確認する。
 void ReportPlacementResolution(const rs::legacy_layout::Rs2Scene& firstScene,
                                const std::string& installRootUtf8) {
-    std::vector<std::string> placementWarnings;
+    std::vector<rs::core::LayoutWarning> placementWarnings;
     std::vector<rs::legacy_layout::ImportedPlacement> placements =
         rs::legacy_layout::ImportPlacements(firstScene, installRootUtf8, placementWarnings);
     int placeOk = 0, placeMissing = 0, placeLoadOk = 0, placeLoadFail = 0;
@@ -340,14 +353,14 @@ int RunRs2Spike(const std::string& utf8Path) {
     for (size_t i = 0; i < conns.size() && i < 3; ++i) DumpConnector(*conns[i], (int)i);
     for (size_t i = 0; i < ways.size() && i < 3; ++i) DumpRailWay(*ways[i], (int)i);
 
-    std::vector<std::string> schemaWarnings;
+    std::vector<rs::core::LayoutWarning> schemaWarnings;
     rs::legacy_layout::Rs2Layout layout = rs::legacy_layout::ParseRs2Layout(doc, schemaWarnings);
     ReportSchemaCounts(layout, schemaWarnings);
 
     const std::filesystem::path installRoot = ResolveInstallRootFromFilePath(std::filesystem::path(w));
     const std::string installRootUtf8 = rs::platform_text::WideToUtf8(installRoot.wstring());
     if (!layout.scenes.empty()) {
-        std::vector<std::string> importWarnings;
+        std::vector<rs::core::LayoutWarning> importWarnings;
         rs::world::TrackGraph graph = rs::legacy_layout::ImportTrackGraph(
             layout.scenes[0], installRootUtf8, importWarnings, nullptr, nullptr);
         ReportImportedGraphStats(graph, importWarnings);

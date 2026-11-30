@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "StaticMeshVariantSet.h"
+#include "TrackLightSources.h"
 #include "../plugin_session/PluginSession.h"
 
 namespace rs::app {
@@ -27,5 +28,13 @@ bool BakeStaticMeshVariants(PluginSession& session, const std::vector<int32_t>& 
 // (session.moverRuntimesをBuild直後から作り直す)で焼き、本配置の姿勢と一致させる。
 // 時間駆動の可動部は初期姿勢のまま。
 rs::render::Mesh BakeSessionAssemblyMesh(PluginSession& session);
+
+// 全スイッチ既定0の姿(ChangeModel・ChangeTexture・ChangeMaterial を既定値で解決した状態)で
+// BakeSessionAssemblyMesh する。配置済みのスイッチ値を持たない見本(ブラウザのサムネイル・
+// 敷設プラグインの輪郭・ピッキング)が、本編と同じ規則で焼く入口。組立が無くなれば空のメッシュを返す。
+rs::render::Mesh BakeDefaultAssemblyMesh(PluginSession& session);
+
+// baked(いまのスイッチ状態で BakeSessionAssemblyMesh したメッシュ)の灯具と自己発光の面の光源の元(個体の座標)。
+ModelLights CollectBakedLights(PluginSession& session, const rs::render::Mesh& baked);
 
 } // namespace rs::app

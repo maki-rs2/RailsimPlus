@@ -7,11 +7,13 @@ void EditorViewportState::Synchronize(uint64_t sceneGeneration, uint64_t pluginG
         pendingEdge = rs::world::NilGuid();
         pendingDematerialize.clear();
         hangerModels.clear();
+        placementUploadQueue.clear();
         lastModeSignature_.reset();
         sceneGeneration_ = sceneGeneration;
     }
     if (pluginGeneration_ != pluginGeneration) {
         hangerModels.clear();
+        placementUploadQueue.clear();
         pluginGeneration_ = pluginGeneration;
     }
 }

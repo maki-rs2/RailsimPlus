@@ -27,7 +27,8 @@ public:
     std::vector<input::InputBinding> Bindings() const;
     // 行(InputActionForRow)の主キーをbindingText(「Ctrl+Z」の形)へ変える。行か表記が読めなければfalseで何もしない。
     bool Assign(int row, const std::string& bindingText);
-    // Assignの前に、unassignRows(行の番号)の操作を未割当にする。競合した行を外して割り当てるときに使う。
+    // 競合したunassignRows(行の番号)の最初の行へ元のキーを移し、残りを未割当にする。
+    // 移したキーが他の行や固定の操作と重なる場合も、相手を未割当にする。
     // 設定の保存と入力への反映は1回にまとめる。読めないときはfalseで何もしない。
     bool AssignUnassigning(int row, const std::string& bindingText, const std::vector<int>& unassignRows);
     // 行を既定へ戻す。行が範囲外なら何もしない。

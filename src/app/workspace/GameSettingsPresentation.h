@@ -26,10 +26,6 @@ struct GameSettingsTexts {
     std::string layoutSaveDirectory;
     std::string browse;
     std::string resetToDefault;
-    std::string camera;
-    std::string resetCamera;
-    std::string dateTime;
-    std::string timeScale;
     std::string fpsDisplay;
     std::string effectsVolume;
     std::string version;
@@ -45,7 +41,7 @@ struct GameSettingsTexts {
 };
 
 namespace workspace {
-// 一般設定と、保持している時間設定の表示用の値。
+// ゲーム設定の表示用の値。
 struct GameSettingsModel {
     std::string tab = "general";
     std::string appVersion;
@@ -72,15 +68,12 @@ struct GameSettingsModel {
     bool layoutSaveDirectoryIsDefault = true;
     bool picking = false;
     std::string framerate;
-    std::string dateTime;
-    std::string timeScale;
 };
 
 struct GameSettingsPresentation {
     std::string fullscreen_;
     std::string label_;
     std::string note_;
-    std::vector<GameSettingsChoice> choices_;
 };
 
 GameSettingsPresentation MakeGameSettingsPlaceholder();

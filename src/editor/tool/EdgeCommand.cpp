@@ -98,7 +98,7 @@ bool AddEdgeCommand::CanApply(const TrackGraph& graph) const {
     ResolveNodeBSign(edge, *nodeB);
     const rs::world::EdgeShapeBuild built =
         rs::world::BuildEdgeShape(rs::world::MakeEdgeShapeInput(edge, *nodeA, *nodeB));
-    if (!built.ok) spdlog::warn("[edge] 形を作れないため追加を拒否: {}", built.error);
+    if (!built.ok) spdlog::warn("[edge] 形を作れないため、追加を拒否しました: {}", built.error);
     return built.ok;
 }
 

@@ -7,6 +7,8 @@
 #include <utility>
 
 #include "../../platform/text/Encoding.h"
+#include "../../plugins/load/PluginDefinitionLookup.h"
+#include <limits>
 
 namespace rs::app {
 
@@ -100,6 +102,48 @@ rs::legacy_layout::TrainGroupTemplateDef BuildTrainGroupTemplateDef(
         def.trains.push_back(std::move(entry));
     }
     return def;
+}
+
+std::array<rs::legacy_layout::SceneryTemplateDef, 2> BuildSceneryTemplateDef(
+    std::span<const rs::world::SceneEntity> selected, const rs::world::TrackGraph& graph,
+    const std::vector<std::string>& rootsUtf8) {
+    using rs::legacy_layout::SceneryTemplateDef;
+    using rs::legacy_layout::SceneryTemplateEntry;
+    using rs::legacy_layout::SceneryTemplateKind;
+    std::array<SceneryTemplateDef, 2> definitions;
+    definitions[0].kind = SceneryTemplateKind::Station;
+    definitions[1].kind = SceneryTemplateKind::Struct;
+    rs::core::DVec3 minimum{std::numeric_limits<double>::max(), std::numeric_limits<double>::max(),
+                            std::numeric_limits<double>::max()};
+    rs::core::DVec3 maximum{-minimum.x, -minimum.y, -minimum.z};
+    for (const rs::world::SceneEntity& entity : selected) {
+        if (entity.category != rs::world::SceneEntityCategory::Scenery) continue;
+        const rs::legacy_pi::ParsedDefinitionResult parsed = rs::legacy_plugin::LoadPluginDefinition(entity.folderUtf8);
+        if (!parsed.ok || (parsed.def.header.type != PluginType::Station && parsed.def.header.type != PluginType::Struct)) continue;
+        const bool station = parsed.def.header.type == PluginType::Station;
+        const rs::world::PlacementPose pose = rs::world::ResolvePlacementPose(entity.placement, graph);
+        SceneryTemplateEntry entry;
+        entry.plugin = PluginNameUnderKind(entity.folderUtf8, rs::legacy_pi::PluginTypeName(parsed.def.header.type), rootsUtf8);
+        entry.pos = pose.pos;
+        entry.dir = pose.dir;
+        entry.up = pose.up;
+        entry.switchOptions = entity.switchOptions;
+        definitions[station ? 0 : 1].entries.push_back(std::move(entry));
+        minimum.x = std::min(minimum.x, static_cast<double>(pose.pos.x));
+        minimum.y = std::min(minimum.y, static_cast<double>(pose.pos.y));
+        minimum.z = std::min(minimum.z, static_cast<double>(pose.pos.z));
+        maximum.x = std::max(maximum.x, static_cast<double>(pose.pos.x));
+        maximum.z = std::max(maximum.z, static_cast<double>(pose.pos.z));
+    }
+    for (SceneryTemplateDef& def : definitions) {
+        def.found = !def.entries.empty();
+        for (SceneryTemplateEntry& entry : def.entries) {
+            entry.pos.x = static_cast<float>(entry.pos.x - (minimum.x + maximum.x) * 0.5);
+            entry.pos.y = static_cast<float>(entry.pos.y - minimum.y);
+            entry.pos.z = static_cast<float>(entry.pos.z - (minimum.z + maximum.z) * 0.5);
+        }
+    }
+    return definitions;
 }
 
 } // namespace rs::app

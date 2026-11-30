@@ -45,7 +45,7 @@ FlyCamera FlyCameraFromJson(const nlohmann::json& json) {
             camera.target[2] = json["target"][2].get<float>();
         }
     } catch (const nlohmann::json::exception&) {
-        spdlog::warn("[fly_camera_serialize] 'target' is invalid; using the default value.");
+        spdlog::warn("[fly_camera_serialize] 'target'が不正なため、既定値を使います");
     }
     return camera;
 }

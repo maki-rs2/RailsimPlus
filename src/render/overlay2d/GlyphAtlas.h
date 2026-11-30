@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -10,33 +11,35 @@
 
 #include "GlyphInfo.h"
 #include "OverlayGeometryBuilder.h"
+#include "../rhi/NativeTypes.h"
 
 namespace rs::render {
 
 class GlyphAtlas : public OverlayGeometryBuilder::GlyphProvider {
 public:
     ~GlyphAtlas();
-    bool Init(ID3D12Device* device, ID3D12DescriptorHeap* srvHeap, UINT srvStride,
-              UINT srvIndex, uint32_t pixelSize, uint32_t initialSize, const char* fontPath,
+    bool Init(rs::rhi::GpuDevice* device, rs::rhi::GpuDescriptorHeap* srvHeap, UINT srvStride,
+              UINT srvIndex, uint32_t pixelSize, uint32_t initialSize, std::span<const std::uint8_t> fontBytes,
               long fontFaceIndex);
     bool GetGlyph(uint32_t codePoint, GlyphInfo& glyph) override;
-    bool UploadDirty(ID3D12GraphicsCommandList* cmdList, UINT frameIndex);
+    bool UploadDirty(rs::rhi::GpuCommandList* cmdList, UINT frameIndex);
     bool Ready() const { return ready_; }
-    D3D12_GPU_DESCRIPTOR_HANDLE GpuHandle() const { return gpuHandle_; }
+    rs::rhi::GpuGpuDescriptorHandle GpuHandle() const { return gpuHandle_; }
 
 private:
     bool AddGlyph(uint32_t codePoint, GlyphInfo& glyph);
     bool AllocateRect(uint32_t width, uint32_t height, uint32_t& x, uint32_t& y);
     void WarnOnce(const char* message) const;
 
-    Microsoft::WRL::ComPtr<ID3D12Resource> texture_;
+    Microsoft::WRL::ComPtr<rs::rhi::GpuResource> texture_;
     static constexpr UINT kUploadRingSize = 2;
-    std::array<Microsoft::WRL::ComPtr<ID3D12Resource>, kUploadRingSize> uploadBuffers_;
+    std::array<Microsoft::WRL::ComPtr<rs::rhi::GpuResource>, kUploadRingSize> uploadBuffers_;
     std::unordered_map<uint32_t, GlyphInfo> glyphs_;
     std::vector<uint8_t> pixels_;
+    std::vector<std::uint8_t> fontBytes_;
     void* library_ = nullptr;
     void* face_ = nullptr;
-    D3D12_GPU_DESCRIPTOR_HANDLE gpuHandle_ = {};
+    rs::rhi::GpuGpuDescriptorHandle gpuHandle_ = {};
     uint32_t size_ = 0;
     uint32_t pixelSize_ = 0;
     uint32_t shelfX_ = 0;

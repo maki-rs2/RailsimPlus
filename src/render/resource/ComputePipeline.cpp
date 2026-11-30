@@ -55,7 +55,7 @@ bool ComputePipeline::Init(const rs::rhi::Device& device, const std::string& sou
     params[paramCount++] = MakeBindlessDescriptorTable(ranges);
 
     // メッシュのルート署名の s1・s2 と同じ設定にして、同じ HLSL の関数をそのまま使えるようにする。
-    D3D12_STATIC_SAMPLER_DESC samplers[2] = {};
+    D3D12_STATIC_SAMPLER_DESC samplers[3] = {};
     samplers[0].Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
     samplers[0].AddressU = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
     samplers[0].AddressV = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
@@ -72,15 +72,18 @@ bool ComputePipeline::Init(const rs::rhi::Device& device, const std::string& sou
     samplers[1].MaxLOD = D3D12_FLOAT32_MAX;
     samplers[1].ShaderRegister = 2;
     samplers[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+    samplers[2] = samplers[0];
+    samplers[2].AddressU = samplers[2].AddressV = samplers[2].AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+    samplers[2].ShaderRegister = 0;
 
     D3D12_ROOT_SIGNATURE_DESC rootDesc = {};
     rootDesc.NumParameters = paramCount;
     rootDesc.pParameters = paramCount > 0 ? params : nullptr;
-    rootDesc.NumStaticSamplers = 2;
+    rootDesc.NumStaticSamplers = _countof(samplers);
     rootDesc.pStaticSamplers = samplers;
     ComPtr<ID3DBlob> signature, error;
     if (FAILED(D3D12SerializeRootSignature(&rootDesc, D3D_ROOT_SIGNATURE_VERSION_1, &signature, &error))) {
-        if (error) spdlog::error("[{}] rootsig: {}", logTag, static_cast<const char*>(error->GetBufferPointer()));
+        if (error) spdlog::error("[{}] ルートシグネチャのシリアライズに失敗しました: {}", logTag, static_cast<const char*>(error->GetBufferPointer()));
         return false;
     }
     if (FAILED(native->CreateRootSignature(0, signature->GetBufferPointer(), signature->GetBufferSize(),
@@ -94,7 +97,7 @@ bool ComputePipeline::Init(const rs::rhi::Device& device, const std::string& sou
     desc.pRootSignature = impl->rootSig.Get();
     desc.CS = {cs->GetBufferPointer(), cs->GetBufferSize()};
     if (FAILED(native->CreateComputePipelineState(&desc, IID_PPV_ARGS(&impl->pso)))) {
-        spdlog::error("[{}] compute PSO", logTag);
+        spdlog::error("[{}] compute PSOの作成に失敗しました", logTag);
         return false;
     }
     impl_ = std::move(impl);

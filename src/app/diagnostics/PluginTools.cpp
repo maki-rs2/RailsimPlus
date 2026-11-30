@@ -111,7 +111,10 @@ int RunTestPlugin(const std::string& folderUtf8, const std::string& defFile) {
                     "joint3dWarnings=%zu hasAssembly=%d\n",
                     customizerCount, joint3dCount, joint3dResolved,
                     lp.def.joint3dWarnings.size(), lp.hasAssembly ? 1 : 0);
-        for (const auto& w : lp.def.joint3dWarnings) std::printf("  %s\n", w.c_str());
+        for (const rs::core::LayoutWarning& warning : lp.def.joint3dWarnings) {
+            const std::string text = warning.summary + (warning.detail.empty() ? "" : ": " + warning.detail);
+            std::printf("  %s\n", text.c_str());
+        }
     }
     // Train型: 物理解決用のアンカー解決(BuildTrainVehicleTemplate)を独立に走らせ、
     // どのパーツにも辿り着けず未解決(anchorKind==None)のまま残るパーツを列挙する。

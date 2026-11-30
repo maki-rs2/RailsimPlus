@@ -4,11 +4,22 @@
 #include <system_error>
 
 #include "../../platform/text/Encoding.h"
+#include "../../plugins/layout/SceneryTemplateParse.h"
 
 namespace rs::app::plugin_browser {
 
 TemplateCardInfo ComputeTemplateCardInfo(const TemplateImageSource& source, const TemplateParseFunc& parse) {
     TemplateCardInfo info;
+    if (source.kind == TemplateImageKind::Scenery) {
+        const rs::legacy_layout::SceneryTemplateParseResult parsed =
+            rs::legacy_layout::ParseSceneryTemplateFile(source.pathUtf8, source.Roots());
+        const rs::legacy_layout::SceneryTemplateSummary summary = rs::legacy_layout::SummarizeSceneryTemplate(parsed);
+        info.hasSummary = true;
+        info.carCount = summary.entryCount;
+        info.missingCount = summary.missingCount;
+        info.imageKey = MakeSceneryTemplateImageKey(source, parsed);
+        return info;
+    }
     if (source.kind == TemplateImageKind::Rail) {
         info.imageKey = MakeTemplateImageKey(source);
         return info;
@@ -18,6 +29,8 @@ TemplateCardInfo ComputeTemplateCardInfo(const TemplateImageSource& source, cons
     info.hasSummary = true;
     info.carCount = summary.carCount;
     info.missingCount = summary.missingCount;
+    if (!parsed.cars.empty() && !parsed.cars.front().trainPlugin.empty())
+        info.leadRelativeKey = "Train/" + parsed.cars.front().trainPlugin;
     info.imageKey = MakeTrainTemplateImageKey(source, parsed);
     return info;
 }
@@ -28,6 +41,7 @@ TemplateCardInfoCacheKey MakeTemplateCardInfoCacheKey(const TemplateImageSource&
     key.pathUtf8 = source.pathUtf8;
     key.rootUtf8 = source.rootUtf8;
     key.generation = generation;
+    key.pluginRoots = source.pluginRoots;
     std::error_code error;
     const std::filesystem::file_time_type writeTime =
         std::filesystem::last_write_time(rs::platform_text::Utf8ToWide(source.pathUtf8), error);

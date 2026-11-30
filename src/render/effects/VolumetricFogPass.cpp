@@ -23,7 +23,9 @@ struct VolumetricFogConstants {
     float fog[4];
     float ambientScale;
     std::uint32_t grid[3];
-    std::uint32_t adaptation[4];
+    std::uint32_t adaptation[2];
+    std::uint32_t localLightSrv;
+    std::uint32_t localLightMax;
     std::uint32_t diffuseCubeIdx;
     std::uint32_t transmittanceIdx;
     std::uint32_t scatterSrvIdx;
@@ -31,12 +33,15 @@ struct VolumetricFogConstants {
     std::uint32_t integratedUavIdx;
     std::uint32_t historySrvIdx;
     float historyWeight;
-    float padding;
-    float jitter[4];
+    float localLightCellSize;
     float prevViewProj[16];
+    float jitter[3];
+    float localLightOriginX;
+    float localLightOriginZ;
 };
 constexpr std::uint32_t kConstantDwordCount = sizeof(VolumetricFogConstants) / sizeof(std::uint32_t);
-static_assert(kConstantDwordCount == 60, "VolumetricFogConstants は HLSL の cbuffer と同じ並び");
+// ルート署名は 64 DWORD まで。定数のほかにルートの CBV(2)と bindless のテーブル(1)を使うので、定数は61まで。
+static_assert(kConstantDwordCount == 61, "VolumetricFogConstants は HLSL の cbuffer と同じ並び");
 
 constexpr std::uint32_t kInjectGroupSize = 4;    // CSInject の numthreads
 constexpr std::uint32_t kIntegrateGroupSize = 8; // CSIntegrate の numthreads(奥行きは1スレッドが全スライスを進む)
@@ -126,6 +131,13 @@ void VolumetricFogPass::Record(const rs::rhi::CommandList& commandList, const Vo
     constants.grid[2] = gridZ;
     constants.adaptation[0] = params.exposureSrvIndex;
     constants.adaptation[1] = params.adaptationEnabled ? 1u : 0u;
+    // 光源が無いときは SRV も上限も0にして、注入が何も引かないようにする。
+    const bool localLightsOn = params.localLightSrvIndex != 0 && params.localLightMaxLights > 0;
+    constants.localLightSrv = localLightsOn ? params.localLightSrvIndex : 0u;
+    constants.localLightMax = localLightsOn ? params.localLightMaxLights : 0u;
+    constants.localLightOriginX = params.localLightOriginX;
+    constants.localLightOriginZ = params.localLightOriginZ;
+    constants.localLightCellSize = params.localLightCellSize;
     constants.diffuseCubeIdx = params.diffuseCubeSrvIndex;
     constants.transmittanceIdx = params.transmittanceSrvIndex;
     constants.scatterSrvIdx = scatter.SrvIndex();

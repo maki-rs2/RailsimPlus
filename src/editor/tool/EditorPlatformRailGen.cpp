@@ -35,7 +35,7 @@ std::vector<PlatformRailPlan> Editor::PlanPlatformRails(const rs::world::SceneEn
     for (size_t definitionIndex = 0; definitionIndex < definition.platforms.size(); ++definitionIndex) {
         const rs::legacy_pi::PlatformDef& platform = definition.platforms[definitionIndex];
         if (platform.parentUndefined) {
-            spdlog::warn("[platform] Platform #{}: ParentObject \"{}\" is undefined (UndefinedObject), skipped",
+            spdlog::warn("[platform_rail] Platform #{}: ParentObject \"{}\"が未定義(UndefinedObject)のため、飛ばしました",
                          definitionIndex, platform.parentObject);
             continue;
         }
@@ -56,11 +56,11 @@ std::vector<PlatformRailPlan> Editor::PlanPlatformRails(const rs::world::SceneEn
                                 : TransformPoint(world, coord);
         };
         if (platform.trackNum > 1) {
-            spdlog::warn("[platform] skipped TrackNum={} platform rail generation", platform.trackNum);
+            spdlog::warn("[platform_rail] TrackNum={}の番線レール生成を飛ばしました", platform.trackNum);
             continue;
         }
         if (platform.coords.size() < 2 || platform.coords.size() > 3) {
-            spdlog::warn("[platform] skipped platform rail generation with {} coordinates", platform.coords.size());
+            spdlog::warn("[platform_rail] 座標が{}個の番線レール生成を飛ばしました", platform.coords.size());
             continue;
         }
         const rs::core::Vec3 start = toWorld(platform.coords[0]);
@@ -74,7 +74,7 @@ std::vector<PlatformRailPlan> Editor::PlanPlatformRails(const rs::world::SceneEn
             const rs::core::Vec3 delta(end.x - start.x, 0.0f, end.z - start.z);
             horizontalLength = delta.Length();
             if (horizontalLength <= rs::core::kGeometryLengthEpsM) {
-                spdlog::warn("[platform] skipped degenerate two-coordinate platform rail");
+                spdlog::warn("[platform_rail] 座標が2個で縮退した番線レールを飛ばしました");
                 continue;
             }
             startTangent = delta.Normalized();
@@ -83,8 +83,8 @@ std::vector<PlatformRailPlan> Editor::PlanPlatformRails(const rs::world::SceneEn
             const rs::core::Vec3 middle = toWorld(platform.coords[1]);
             const rs::world::ThreePointArcSolveResult solved = rs::world::SolveThreePointArc(start, middle, end);
             if (!solved.acceptable) {
-                spdlog::warn("[platform] skipped three-coordinate platform rail: {}",
-                             solved.rejectReason == nullptr ? "unacceptable curve" : solved.rejectReason);
+                spdlog::warn("[platform_rail] 座標が3個の番線レールを飛ばしました: {}",
+                             solved.rejectReason == nullptr ? "確定できない曲線です" : solved.rejectReason);
                 continue;
             }
             horizontalLength = rs::world::AlignmentTotalLength(solved.curve);
@@ -105,7 +105,7 @@ std::vector<PlatformRailPlan> Editor::PlanPlatformRails(const rs::world::SceneEn
         // 形を作れない番線は含めない(edgeも番線も追加しない)。
         railPlan.shape = BuildLaidEdgeShape(railPlan.plan);
         if (!railPlan.shape.ok) {
-            spdlog::warn("[platform] skipped platform rail whose shape cannot be built: {}", railPlan.shape.error);
+            spdlog::warn("[platform_rail] 形を作れない番線レールを飛ばしました: {}", railPlan.shape.error);
             continue;
         }
         result.push_back(std::move(railPlan));
@@ -122,7 +122,7 @@ void Editor::GeneratePlatformRails(const rs::world::SceneEntity& entity,
         rs::world::TrackEdge edge = railPlan.plan.edge;
         edge.guid = rs::world::GenerateGuid();
         // プラグインは駅の指定ではなく、敷設エディタで選んでいるもの(敷設テンプレート)を付ける。
-        rs::world::SetEdgeFolders(edge, layingSettings.defaultTrackPlugins);
+        rs::world::SetEdgeFolders(edge, layingSettings.ActiveTrackPlugins());
         if (railPlan.parentPartIndex >= 0) {
             edge.parentEntity = entity.guid;
             edge.parentPart = railPlan.parentPartIndex;

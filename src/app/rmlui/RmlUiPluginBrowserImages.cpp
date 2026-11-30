@@ -7,7 +7,7 @@
 
 #include <spdlog/spdlog.h>
 
-#include "../../platform/file/AssetPath.h"
+#include "../../platform/file/AssetKey.h"
 #include "../plugin_browser/BrowserFrameBudget.h"
 #include "../plugin_browser/PluginBrowserService.h"
 #include "../plugin_browser/PluginImageSource.h"
@@ -24,6 +24,18 @@ namespace {
 
 // 画像を1枚も作れなかったカードに共通で出す画像(ソースツリー相対)。
 constexpr const char* kFallbackImagePath = "assets/ui/browser/thumbnail_fallback.png";
+
+bool HasItemImage(const PluginBrowserService& service, EntryId id) {
+    if (const plugin_browser::BrowserTemplateCard* card = service.State().TemplateCard(id))
+        return card->info.has_value() && service.TemplateImages().Find(card->info->imageKey) != nullptr;
+    return service.Images().HasImage(id);
+}
+
+std::string ItemImageSource(const PluginBrowserService& service, EntryId id) {
+    if (const plugin_browser::BrowserTemplateCard* card = service.State().TemplateCard(id))
+        return card->info.has_value() ? plugin_browser::MakeTemplateImageName(card->info->imageKey) : std::string();
+    return plugin_browser::MakeImageSourceName({service.Catalog().Generation(), id, plugin_browser::ImageSurface::BrowserGrid});
+}
 
 // 範囲[first, last)のエントリをidsへ足す(フォルダの項目は飛ばす)。
 void CollectIds(const std::vector<EntryId>& items, const CardRange& range, std::vector<EntryId>& ids) {
@@ -45,12 +57,9 @@ void RmlUiPluginBrowserImages::ReleaseAll() {
 
 void RmlUiPluginBrowserImages::Update(PluginBrowserService& service, const std::vector<EntryId>& items,
                                       const BrowserWindow& window) {
-    const std::uint64_t generation = service.Catalog().Generation();
-
     // 世代が変わったら、前の世代の名前で出したものを全部解放する(ストアはService側で空になっている)。
     for (std::unordered_map<EntryId, std::string>::iterator it = emitted_.begin(); it != emitted_.end();) {
-        const std::optional<plugin_browser::PluginImageSource> parsed = plugin_browser::ParseImageSourceName(it->second);
-        if (!parsed.has_value() || parsed->generation != generation) {
+        if (ItemImageSource(service, it->first) != it->second) {
             Release(it->second);
             it = emitted_.erase(it);
         } else {
@@ -69,7 +78,16 @@ void RmlUiPluginBrowserImages::Update(PluginBrowserService& service, const std::
     // 見えている行の画像を要求する。
     std::vector<EntryId> visible;
     CollectIds(items, window.visible, visible);
-    service.Images().Request(visible, service.Catalog(), service.ImageWorker());
+    std::vector<EntryId> pluginIds = visible;
+    std::vector<plugin_browser::WantedTemplateImage> templates;
+    std::erase_if(pluginIds, [&](EntryId id) {
+        const plugin_browser::BrowserTemplateCard* card = service.State().TemplateCard(id);
+        if (card == nullptr) return false;
+        if (card->info.has_value()) templates.push_back({card->info->imageKey, card->source});
+        return true;
+    });
+    service.Images().Request(pluginIds, service.Catalog(), service.ImageWorker());
+    service.TemplateImages().Request(templates, service.ImageWorker());
 
     // 作る範囲とGPUに置く範囲の外に出たもの、CPU側のRGBAを手放したものを解放する。
     std::vector<EntryId> keepList;
@@ -77,7 +95,7 @@ void RmlUiPluginBrowserImages::Update(PluginBrowserService& service, const std::
     CollectIds(items, window.resident, keepList);
     const std::unordered_set<EntryId> keep(keepList.begin(), keepList.end());
     for (std::unordered_map<EntryId, std::string>::iterator it = emitted_.begin(); it != emitted_.end();) {
-        if (keep.count(it->first) == 0 || !service.Images().HasImage(it->first)) {
+        if (keep.count(it->first) == 0 || !HasItemImage(service, it->first)) {
             Release(it->second);
             it = emitted_.erase(it);
         } else {
@@ -111,7 +129,7 @@ void RmlUiPluginBrowserImages::GrantNewImages(const PluginBrowserService& servic
     for (const EntryId id : ids) {
         if (quota == 0) return;
         if (emitted_.count(id) != 0 || granted_.count(id) != 0) continue;
-        if (!service.Images().HasImage(id)) continue;
+        if (!HasItemImage(service, id)) continue;
         granted_.insert(id);
         --quota;
     }
@@ -124,22 +142,21 @@ void RmlUiPluginBrowserImages::ObserveTextureLoads(double totalMs, std::size_t c
 
 std::string RmlUiPluginBrowserImages::SourceFor(const PluginBrowserService& service, EntryId id) {
     const plugin_browser::PluginImageStore& images = service.Images();
-    if (images.HasImage(id)) {
+    if (HasItemImage(service, id)) {
         // 初めて見せる画像は、この枠を配られたものだけ(残りは次のフレームへ回し、空のままにする)。
         if (emitted_.count(id) == 0 && granted_.count(id) == 0) return {};
         std::string& source = emitted_[id];
         if (source.empty()) {
-            source = plugin_browser::MakeImageSourceName({service.Catalog().Generation(), id, plugin_browser::ImageSurface::BrowserGrid});
+            source = ItemImageSource(service, id);
         }
         return source;
     }
-    if (images.State(id) != ImageState::Failed) return {};
+    if (plugin_browser::IsTemplateItem(id) || images.State(id) != ImageState::Failed) return {};
 
     // 共有の1枚。解放は要らない(カードごとの名前ではない)。
     if (!fallbackResolved_) {
         fallbackResolved_ = true;
-        fallbackPath_ = rs::platform_file::ResolveAssetPath(kFallbackImagePath);
-        if (fallbackPath_.empty()) spdlog::warn("[rmlui] フォールバック画像が見つかりません: {}", kFallbackImagePath);
+        fallbackPath_ = rs::platform_file::MakeAssetUrl(kFallbackImagePath);
     }
     return fallbackPath_;
 }

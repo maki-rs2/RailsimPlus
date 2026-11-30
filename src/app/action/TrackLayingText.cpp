@@ -16,17 +16,7 @@ std::string Format(const char* format, Args... args) {
     return std::string(buffer);
 }
 
-std::array<const char*, kTransitionChoiceCount> MakeTransitionLabels() {
-    std::array<const char*, kTransitionChoiceCount> labels{};
-    for (std::size_t index = 0; index < kTransitionChoices.size(); ++index) {
-        labels[index] = kTransitionChoices[index].label;
-    }
-    return labels;
-}
-
 } // namespace
-
-const std::array<const char*, kTransitionChoiceCount> kTransitionLabels = MakeTransitionLabels();
 
 const TransitionChoice& TransitionChoiceAt(int comboIndex) {
     if (comboIndex < 0 || comboIndex >= kTransitionChoiceCount) return kTransitionChoices[0];
@@ -139,7 +129,7 @@ std::vector<TextLine> ArcPreviewLines(const ArcPreviewViewModel& preview) {
         break;
     }
     case ArcPreviewKind::Rejected:
-        lines.push_back({Format("確定不可: %s", preview.rejectReason ? preview.rejectReason : "unknown"),
+        lines.push_back({Format("確定不可: %s", preview.rejectReason ? preview.rejectReason : "不明"),
                          TextSeverity::Error});
         break;
     case ArcPreviewKind::None:

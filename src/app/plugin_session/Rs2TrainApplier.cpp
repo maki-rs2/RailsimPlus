@@ -63,7 +63,7 @@ void AttachPendingPointRoutinesToFormation(
     const std::vector<rs::legacy_layout::Rs2PendingTrainRoutines>& pendingRoutines,
     std::vector<std::vector<bool>>& consumed, const std::vector<rs::world::TrackGraph*>& sceneGraphs,
     const rs::legacy_layout::Rs2Address& groupAddress, const rs::world::Guid& formationId,
-    std::vector<std::string>& warnings) {
+    std::vector<rs::core::LayoutWarning>& warnings) {
     for (size_t sceneIndex = 0; sceneIndex < pendingRoutines.size(); ++sceneIndex) {
         if (sceneIndex >= sceneGraphs.size() || sceneGraphs[sceneIndex] == nullptr) continue;
         const std::vector<rs::legacy_layout::PendingPointTrainRoutine>& entries =
@@ -74,8 +74,7 @@ void AttachPendingPointRoutinesToFormation(
             const std::unordered_map<rs::world::Guid, rs::world::TrackNode, rs::world::GuidHash>::iterator nodeIt =
                 sceneGraphs[sceneIndex]->nodes.find(entry.node);
             if (nodeIt == sceneGraphs[sceneIndex]->nodes.end()) {
-                warnings.push_back("編成別ポイントルーチンの対象nodeが存在しないため破棄: " +
-                                   entry.trainGroup);
+                warnings.push_back({"編成別の切替指示の対象ポイントがありません", entry.trainGroup, false});
             } else {
                 nodeIt->second.pointFormationRoutines.push_back({formationId, entry.routine});
             }
@@ -89,7 +88,7 @@ void AttachPendingPlatformRoutinesToFormation(
     const std::vector<rs::legacy_layout::Rs2PendingTrainRoutines>& pendingRoutines,
     std::vector<std::vector<bool>>& consumed, const std::vector<rs::world::TrackGraph*>& sceneGraphs,
     const rs::legacy_layout::Rs2Address& groupAddress, const rs::world::Guid& formationId,
-    std::vector<std::string>& warnings) {
+    std::vector<rs::core::LayoutWarning>& warnings) {
     for (size_t sceneIndex = 0; sceneIndex < pendingRoutines.size(); ++sceneIndex) {
         if (sceneIndex >= sceneGraphs.size() || sceneGraphs[sceneIndex] == nullptr) continue;
         const std::vector<rs::legacy_layout::PendingPlatformTrainRoutine>& entries =
@@ -100,8 +99,7 @@ void AttachPendingPlatformRoutinesToFormation(
             rs::world::PlatformStopInfo* platform =
                 rs::world::FindPlatformById(*sceneGraphs[sceneIndex], entry.platform);
             if (platform == nullptr) {
-                warnings.push_back("編成別停車ルーチンの対象番線が存在しないため破棄: " +
-                                   entry.trainGroup);
+                warnings.push_back({"編成別の停車指示の対象番線がありません", entry.trainGroup, false});
             } else {
                 platform->formationRoutines.push_back({formationId, entry.routine});
             }
@@ -116,7 +114,7 @@ void AppendStoppedTrainRestore(const rs::legacy_layout::Rs2TrainGroup& group, Tr
                                const rs::world::TrackPosition& head,
                                const std::vector<FormationCar>& cars,
                                const Rs2TrainRestoreContext& context,
-                               std::vector<std::string>& warnings) {
+                               std::vector<rs::core::LayoutWarning>& warnings) {
     if (context.runtime == nullptr || context.warpLinks == nullptr) return;
     if (!IsStoppedRunState(group.runState)) return;
     double trainLengthM = 0.0;
@@ -195,18 +193,18 @@ Rs2TrainApplyResult ApplyRs2TrainGroups(const rs::legacy_layout::Rs2Layout& layo
 
         if (!group.enabled) continue;
         if (group.trains.empty()) {
-            result.warnings.push_back("TrainGroupにTrainがありません(Enabled=yes): " + group.address);
+            result.warnings.push_back({"車両のない列車があります", "TrainGroup " + group.address, true});
             continue;
         }
 
         const int sceneIndex = ResolveTargetSceneIndex(group, sceneGraphs, sceneAddresses);
         if (sceneIndex < 0) {
-            result.warnings.push_back("TrainGroupの配置先Sceneを特定できません: " + group.name);
+            result.warnings.push_back({"列車の配置先のシーンがわかりません", "列車「" + group.name + "」(" + group.address + ")", true});
             continue;
         }
         rs::world::TrackGraph* graph = sceneGraphs[static_cast<size_t>(sceneIndex)];
         if (!graph) {
-            result.warnings.push_back("TrainGroupの配置先Sceneが無効です: " + group.name);
+            result.warnings.push_back({"列車の配置先のシーンが使えません", "列車「" + group.name + "」(" + group.address + ")", true});
             continue;
         }
 
@@ -214,7 +212,7 @@ Rs2TrainApplyResult ApplyRs2TrainGroups(const rs::legacy_layout::Rs2Layout& layo
         const rs::world::NearestTrackHit headHit =
             rs::world::FindNearestTrackPosition(*graph, headTrain.pos, headTrain.dir, kSnapMaxDistanceM);
         if (!headHit.found) {
-            result.warnings.push_back("TrainGroupを軌道へスナップできません: " + group.name);
+            result.warnings.push_back({"線路に載せられない列車があります", "列車「" + group.name + "」(" + group.address + ")", true});
             continue;
         }
 
@@ -222,7 +220,7 @@ Rs2TrainApplyResult ApplyRs2TrainGroups(const rs::legacy_layout::Rs2Layout& layo
         const std::vector<FormationCar>::const_iterator headCarIt = std::find_if(
             defCars.begin(), defCars.end(), [](const FormationCar& car) { return !car.unresolved; });
         if (headCarIt == defCars.end()) {
-            result.warnings.push_back("TrainGroupの車両を1両も読み込めませんでした: " + group.name);
+            result.warnings.push_back({"車両を読み込めない列車があります", "列車「" + group.name + "」(" + group.address + ")", true});
             continue;
         }
 
@@ -262,16 +260,14 @@ Rs2TrainApplyResult ApplyRs2TrainGroups(const rs::legacy_layout::Rs2Layout& layo
         const std::vector<rs::legacy_layout::PendingPointTrainRoutine>& entries = pendingTrainRoutines[sceneIndex].points;
         for (size_t entryIndex = 0; entryIndex < entries.size(); ++entryIndex) {
             if (!consumedPoints[sceneIndex][entryIndex]) {
-                result.warnings.push_back("編成別ポイントルーチンの参照先TrainGroupに対応する編成定義が無いため破棄: " +
-                                          entries[entryIndex].trainGroup);
+                result.warnings.push_back({"編成別のポイント切替指示の編成が見つかりません", entries[entryIndex].trainGroup, false});
             }
         }
         const std::vector<rs::legacy_layout::PendingPlatformTrainRoutine>& platformEntries =
             pendingTrainRoutines[sceneIndex].platforms;
         for (size_t entryIndex = 0; entryIndex < platformEntries.size(); ++entryIndex) {
             if (!consumedPlatforms[sceneIndex][entryIndex]) {
-                result.warnings.push_back("編成別停車ルーチンの参照先TrainGroupに対応する編成定義が無いため破棄: " +
-                                          platformEntries[entryIndex].trainGroup);
+                result.warnings.push_back({"編成別の停車指示の編成が見つかりません", platformEntries[entryIndex].trainGroup, false});
             }
         }
     }

@@ -73,7 +73,6 @@ private:
 
     void BeginPluginDrag(int entryId);
     void BeginCarDrag(const std::string& cardId, int carIndex);
-    void BeginTemplateDrag(const std::string& name);
     void EndDrag();
     void OnDragOver(Rml::Event& event, const std::string& cardId, int slot);
     void OnDragOut(Rml::Event& event, const std::string& cardId, int slot);

@@ -18,6 +18,17 @@ bool AudioSourceManager::LoadSound(const std::string& id, const std::wstring& wa
     WavDecoder decoder;
     DecodedSound decoded;
     if (!decoder.Decode(wavPath, decoded)) return false;
+    return RegisterSound(id, std::move(decoded));
+}
+
+bool AudioSourceManager::LoadSound(const std::string& id, std::span<const std::uint8_t> bytes, const std::string& label) {
+    WavDecoder decoder;
+    DecodedSound decoded;
+    if (!decoder.Decode(bytes, label, decoded)) return false;
+    return RegisterSound(id, std::move(decoded));
+}
+
+bool AudioSourceManager::RegisterSound(const std::string& id, DecodedSound decoded) {
     LoadedSound sound;
     sound.decoded = std::move(decoded);
     if (!CreateBuffer(sound)) return false;
@@ -34,7 +45,10 @@ void AudioSourceManager::PlaySound(const std::string& id, float volume, float pi
         return;
     }
     if (it->second.buffer == 0) return;
-    if (activeSources_.size() >= kMaxActiveSources) StopAndDeleteOldestSource();
+    if (activeSources_.size() >= kMaxActiveSources) {
+        const ALuint source = StopOldestSource();
+        DeleteSource(source);
+    }
     ALuint source = 0;
     alGenSources(1, &source);
     if (alGetError() != AL_NO_ERROR) {
@@ -106,10 +120,14 @@ bool AudioSourceManager::CreateBuffer(LoadedSound& sound) {
     return true;
 }
 
-void AudioSourceManager::StopAndDeleteOldestSource() {
+ALuint AudioSourceManager::StopOldestSource() {
     const ALuint source = activeSources_.front();
     activeSources_.pop_front();
     alSourceStop(source);
+    return source;
+}
+
+void AudioSourceManager::DeleteSource(ALuint source) {
     alDeleteSources(1, &source);
 }
 

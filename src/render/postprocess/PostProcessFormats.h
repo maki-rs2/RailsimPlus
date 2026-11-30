@@ -6,16 +6,17 @@
 #pragma once
 
 #include <dxgiformat.h>
+#include "../rhi/NativeTypes.h"
 
 namespace rs::render {
 
 // シーンの描画先(空・不透明・LateOpaque・ハイライト・WBOITコンポジット)の形式。
 // WBOITの蓄積バッファ(kWboitAccumFormat)とは別の資源・別の定数。
-constexpr DXGI_FORMAT kSceneHdrFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
+constexpr rs::rhi::GpuFormat kSceneHdrFormat = rs::rhi::kGpuFormatRgba16Float;
 
 // トーンマップパスの出力形式。本編のバックバッファのシーン用RTV(sRGB)と、
 // サムネイルの撮影用RTがどちらもこの形式なので、PSOを共用できる。
 // シェーダはリニア値を出力し、sRGBへの変換はRTVが行う。
-constexpr DXGI_FORMAT kTonemapOutputFormat = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+constexpr rs::rhi::GpuFormat kTonemapOutputFormat = rs::rhi::kGpuFormatRgba8UnormSrgb;
 
 } // namespace rs::render

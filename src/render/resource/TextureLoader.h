@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace rs::render {
@@ -24,8 +25,9 @@ struct ImageData {
 // 内部でパス(+更新時刻)キーの LRU キャッシュを持ち、同一画像の再デコードを避ける。
 ImageData LoadImageRGBA(const std::string& utf8Path);
 
-// メモリ上の画像(PNG/JPEG等のWIC形式)を R8G8B8A8 に展開する。キャッシュは使わない。
-ImageData DecodeImageBytesRGBA(const void* data, size_t size);
+// メモリ上の画像を R8G8B8A8 に展開する。sourceName の拡張子で DDS/TGA/WIC を選ぶ。
+// 名前を省略した場合は WIC 形式。キャッシュは使わない。
+ImageData DecodeImageBytesRGBA(const void* data, size_t size, std::string_view sourceName = {});
 
 // 画像に alpha==0 の texel(抜き穴/透明背景)が1つでもあるかを返す。
 // LoadImageRGBA のキャッシュ経由でデコードするため、後段のアップロードで同じ

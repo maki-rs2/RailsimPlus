@@ -18,6 +18,7 @@
 
 #include "MeshPipelineTypes.h"
 #include "PartWorldHistory.h"
+#include "../rhi/NativeTypes.h"
 
 namespace rs::render {
 
@@ -27,7 +28,7 @@ public:
 
     // srvHeap は shader-visible。firstPartWorldDescriptorIndex/
     // firstInstanceMatOverrideDescriptorIndex 以降の descriptor をこのクラスが使う。
-    bool Init(ID3D12Device* device, ID3D12DescriptorHeap* srvHeap, UINT srvSize,
+    bool Init(rs::rhi::GpuDevice* device, rs::rhi::GpuDescriptorHeap* srvHeap, UINT srvSize,
               UINT firstPartWorldDescriptorIndex, UINT firstInstanceMatOverrideDescriptorIndex,
               UINT maxParts);
 
@@ -38,7 +39,7 @@ public:
     // (PartWorldHistory 参照)。前回と同じキーが続く間は、前回の行列を prev として使う。
     void UpdatePartWorlds(const std::vector<PartXform>& xforms, UINT frameIndex,
                           uint64_t continuityKey = 0);
-    bool EnsureInstanceMatOverrideCapacity(ID3D12Device* device, UINT requiredOverrides,
+    bool EnsureInstanceMatOverrideCapacity(rs::rhi::GpuDevice* device, UINT requiredOverrides,
                                            UINT frameIndex);
     void UpdateInstanceMatOverrides(const std::vector<InstanceMatOverride>& overrides,
                                     UINT frameIndex);
@@ -51,9 +52,9 @@ public:
     // フレーム開始後)が前提。UpdatePartWorlds の直前に呼ぶこと。
     // インスタンス描画で配置数が初期容量を超えても取りこぼさないためのもので、
     // 逆に初期容量を小さく取れるので大量バッチ時のUPLOADヒープ消費も下がる。
-    bool EnsurePartWorldCapacity(ID3D12Device* device, UINT requiredParts, UINT frameIndex);
+    bool EnsurePartWorldCapacity(rs::rhi::GpuDevice* device, UINT requiredParts, UINT frameIndex);
 
-    void BindInstanceMatOverrideTable(ID3D12GraphicsCommandList* cmdList, UINT f) const;
+    void BindInstanceMatOverrideTable(rs::rhi::GpuCommandList* cmdList, UINT f) const;
 
     void SetRetirementQueue(rs::rhi::RetirementQueue* queue) { retirementQueue_ = queue; }
 
@@ -87,29 +88,29 @@ private:
     // EnsurePartWorldCapacity() の共通経路。
     // withPrev が真なら、前フレーム分の行列(今の行列と同じ要素数)を後ろに並べるぶん、バッファを2倍にする。
     bool CreatePartWorldBuffer(UINT f, UINT parts, bool withPrev = false);
-    bool CreateInstanceMatOverrideBuffers(ID3D12Device* device, UINT f, UINT count);
+    bool CreateInstanceMatOverrideBuffers(rs::rhi::GpuDevice* device, UINT f, UINT count);
     bool CreateDynamicMaterialSlotBuffer(UINT f);
 
-    ID3D12Device*          device_ = nullptr;
+    rs::rhi::GpuDevice*          device_ = nullptr;
     // テクスチャ SRV 配置情報。srvHeap_/srvSize_ は他用途のSRV書き込みでも使うため、
     // MeshPipeline側と同じ値をInit()で受け取り、こちらにも保持する(値のコピー、
     // 共有はしない。MeshTexturePoolと同じ流儀)。
-    ID3D12DescriptorHeap*  srvHeap_ = nullptr;
+    rs::rhi::GpuDescriptorHeap*  srvHeap_ = nullptr;
     UINT                   srvSize_ = 0;
 
     // パーツ単位ワールド行列（gPartWorld, t0 space3）。フレームごとに1枚の
     // UPLOAD バッファを持ち、UpdatePartWorlds() で内容だけ書き換える。容量は
     // EnsurePartWorldCapacity() でフレーム単位に拡張されうる。
-    Microsoft::WRL::ComPtr<ID3D12Resource> partWorldBuf_[kFrames];
+    Microsoft::WRL::ComPtr<rs::rhi::GpuResource> partWorldBuf_[kFrames];
     uint8_t*                               partWorldMapped_[kFrames] = {};
     UINT                                   partWorldCapacity_[kFrames] = {};
     bool                                   partWorldHasPrev_[kFrames] = {};  // バッファが前フレーム分の領域を持つか
     UINT                                   partWorldPrevOffset_[kFrames] = {}; // 直近に書いた内容の前フレーム分の先頭(0=なし)
     UINT                                   firstPartWorldIndex_ = 0;
-    Microsoft::WRL::ComPtr<ID3D12Resource> instanceMatOverrideBuf_[kFrames];
+    Microsoft::WRL::ComPtr<rs::rhi::GpuResource> instanceMatOverrideBuf_[kFrames];
     InstanceMatOverride*                    instanceMatOverrideMapped_[kFrames] = {};
     UINT                                    instanceMatOverrideCapacity_[kFrames] = {};
-    Microsoft::WRL::ComPtr<ID3D12Resource> dynamicMaterialSlotBuf_[kFrames];
+    Microsoft::WRL::ComPtr<rs::rhi::GpuResource> dynamicMaterialSlotBuf_[kFrames];
     uint32_t*                               dynamicMaterialSlotMapped_[kFrames] = {};
     UINT                                    firstInstanceMatOverrideIndex_ = 0;
     std::vector<uint32_t>                   dynamicMaterialSlots_;

@@ -32,6 +32,7 @@
 #include "../../render/resource/SrvRangeAllocator.h"
 #include "../../render/sky/AtmosphereLuts.h"
 #include "../../core/DebugDraw.h"
+#include "../../render/rhi/NativeTypes.h"
 
 namespace rs::app::rmlui {
 class RmlUiIntegration;
@@ -50,7 +51,7 @@ public:
     bool Init(HWND hwnd, UINT width, UINT height, bool viewerBackground = false);
     void Shutdown();
     // skipMeshPass=trueの間はメッシュ描画一式(FrameRenderer::PrepareFrame参照)を省き、
-    // UI(ImGui)のみ描く(レイアウト読込・Scene切替のフレーム分割ジョブ進行中)。
+    // UIのみ描く(レイアウト読込・Scene切替のフレーム分割ジョブ進行中)。
     // 既定はfalse。
     void Render(const CameraView& cam, bool skipMeshPass = false);
     void OnResize(UINT width, UINT height);
@@ -64,11 +65,13 @@ public:
     rs::render::LensFlarePass& LensFlare() { return renderer_.LensFlare(); }
     rs::render::SunFlareSettings& SunFlare() { return renderer_.SunFlare(); }
     void SetHeadlightLights(std::vector<rs::render::HeadlightLight> lights) { renderer_.SetHeadlightLights(std::move(lights)); }
+    void SetEmissiveLights(std::vector<rs::render::LocalLight> lights) { renderer_.SetEmissiveLights(std::move(lights)); }
+    void SetLocalLightsEnabled(bool enabled);
     rs::render::ParticlePass& Particles() { return renderer_.Particles(); }
     void SetParticles(const rs::render::ParticleFrameInput& input, bool enabled) { renderer_.SetParticles(input, enabled); }
 
-    ID3D12Device* Device() const { return gpu_.Device(); }
-    ID3D12DescriptorHeap* SrvHeap() const { return gpu_.SrvHeap(); }
+    rs::rhi::GpuDevice* Device() const { return gpu_.Device(); }
+    rs::rhi::GpuDescriptorHeap* SrvHeap() const { return gpu_.SrvHeap(); }
     UINT SrvStride() const { return gpu_.SrvStride(); }
     rs::core::DebugDrawList& DebugDrawList() { return debugDrawList_; }
 
@@ -93,10 +96,10 @@ public:
 
     // 複数エンティティ分をまとめてGPUへ流す経路(SceneRenderer::Sync向け)。
     // EnsureSceneSlotCapacityでスロット確保だけ済ませておき、その後
-    // RunUploadCommandsの1回のResourceUploadBatch内でUploadSceneMeshWithBatchを
+    // RunUploadCommandsの1回のアップロード用バッチ内でUploadSceneMeshWithBatchを
     // 必要数分呼ぶ(エンティティごとの完全GPUフラッシュを1回にまとめるため)。
     bool EnsureSceneSlotCapacity(UINT slot) { return renderer_.EnsureSceneSlotCapacity(gpu_, slot); }
-    bool UploadSceneMeshWithBatch(ID3D12Device* device, DirectX::ResourceUploadBatch& upload,
+    bool UploadSceneMeshWithBatch(rs::rhi::GpuDevice* device, rs::rhi::GpuUploadBatch& upload,
                                   UINT slot, const std::string& geometryKey,
                                   const rs::render::Mesh& mesh) {
         return renderer_.UploadSceneMeshWithBatch(device, upload, slot, geometryKey, mesh);
@@ -169,6 +172,7 @@ public:
     // 資源の作り直しは dirty フラグ(RenderRebuild.h)に溜めて、次の Render の先頭で GPU の完了を1回待ってまとめて行う。
     // ユーザー設定のシャドウ品質(起動時の読込直後と設定変更時に呼ぶ)。
     void SetShadowQuality(rs::render::ShadowQuality quality);
+    void SetCloudQuality(rs::render::CloudQuality quality);
     // ユーザー設定のシャドウ距離の選択肢(起動時の読込直後と設定変更時に呼ぶ)。
     void SetShadowDistance(rs::render::ShadowDistance distance) { renderer_.SetShadowDistance(distance); }
     // ユーザー設定のレンズフレア・白飛びのスイッチ(起動時の読込直後と設定変更時に呼ぶ)。
@@ -227,7 +231,7 @@ public:
 
     // テクスチャ事前ロード用の一時アップロードバッチを回す。呼び出し側は fn 内で
     // meshPipeline_.PreloadTexture() 等を呼ぶ（テクスチャのみなので cmdList_ は
-    // 使わず、DirectXTK12 の ResourceUploadBatch が自前のコマンドリストで
+    // 使わず、DirectXTK12 の アップロード用バッチ が自前のコマンドリストで
     // 完結する。1回の Begin()...End() に全テクスチャをまとめて積むことで、
     // テクスチャ数分のキュー submission/fence 待ちを避ける）。
     template <typename Fn>
@@ -255,7 +259,6 @@ public:
     double LastGpuOpaqueMs() const { return gpu_.LastGpuMs(kGpuRegionOpaque); }
     double LastGpuTransparentMs() const { return gpu_.LastGpuMs(kGpuRegionTransparent); }
     double LastGpuCompositeMs() const { return gpu_.LastGpuMs(kGpuRegionComposite); }
-    double LastGpuImguiMs() const { return gpu_.LastGpuMs(kGpuRegionImgui); }
     double LastGpuTonemapMs() const { return gpu_.LastGpuMs(kGpuRegionTonemap); }
     double LastGpuBloomMs() const { return gpu_.LastGpuMs(kGpuRegionBloom); }
     double LastGpuFxaaMs() const { return gpu_.LastGpuMs(kGpuRegionFxaa); }
@@ -265,6 +268,8 @@ public:
     double LastGpuMotionBlurMs() const { return gpu_.LastGpuMs(kGpuRegionMotionBlur); }
     double LastGpuDepthOfFieldMs() const { return gpu_.LastGpuMs(kGpuRegionDepthOfField); }
     double LastGpuVolumetricFogMs() const { return gpu_.LastGpuMs(kGpuRegionVolumetricFog); }
+    double LastGpuCloudMs() const { return gpu_.LastGpuMs(kGpuRegionCloud); }
+    double LastGpuCloudShadowMs() const { return gpu_.LastGpuMs(kGpuRegionCloudShadow); }
     double LastGpuAtmosphereMs() const { return gpu_.LastGpuMs(kGpuRegionAtmosphere); }
     double LastGpuIblMs() const { return gpu_.LastGpuMs(kGpuRegionIbl); }
     double LastGpuShadowMs() const { return gpu_.LastGpuMs(kGpuRegionShadow); }
@@ -280,8 +285,8 @@ public:
         return gpu_.TakeCapturedBackBuffer(outPixels, outWidth, outHeight, outRowPitch);
     }
 
-    // RmlUi統合(--rmlui-proto専用)。非nullの間、
-    // Render()がFrameRenderer::RecordOverlay2Dの直後・ImGuiのRenderより前にRecordFrameを
+    // RmlUi統合。非nullの間、
+    // Render()がFrameRenderer::RecordOverlay2Dの直後にRecordFrameを
     // 呼ぶ。所有権は持たない(呼び出し側=AppRuntimeが生存管理する)。
     void SetRmlUiIntegration(rs::app::rmlui::RmlUiIntegration* integration) { rmlUiIntegration_ = integration; }
     GpuContext& Gpu() { return gpu_; }
@@ -293,9 +298,13 @@ public:
     // (被写界深度を掛けず、資源も作らない)。毎フレーム呼んでよい。掛ける・掛けないが切り替わったときだけ、
     // 次の Render の先頭で資源を作り直す。
     void SetDepthOfFieldCamera(const std::optional<rs::render::DepthOfFieldCamera>& camera);
-    // フォトモードの露出。ファインダーが出ているときだけ、トーンマップの露出に掛ける倍率を渡す(出ていなければ nullopt)。
+    // フォトモードの露出。ファインダーが出ているときだけ、トーンマップの固定露出を置き換える倍率を渡す(出ていなければ nullopt)。
     // ブルームの重みにも同じ露出が使われる。毎フレーム呼んでよい。
-    void SetPhotoExposureMultiplier(std::optional<float> multiplier) { photoExposureMultiplier_ = multiplier; }
+    void SetPhotoExposureMultiplier(std::optional<float> multiplier) {
+        photoExposureMultiplier_ = multiplier;
+        renderer_.SetPhotoExposure(multiplier.has_value());
+    }
+    double PhotoSunScale() { return renderer_.PhotoSunScale(); }
     // ファインダー中の撮影カメラのシャッター速度[秒]。モーションブラーの長さを連動させる(FrameRenderer::SetPhotoShutterSeconds)。
     void SetPhotoShutterSeconds(std::optional<float> seconds) { renderer_.SetPhotoShutterSeconds(seconds); }
     // フォトモードの ISO オートの測光(撮影カメラの露出を掛ける前のシーンの明るさ)を走らせるか。毎フレーム呼んでよい。
@@ -313,6 +322,8 @@ private:
     void FlushRebuilds();
     // FramePassTable.h の表の1項目を記録する。
     void RecordFramePass(FramePassId id, FramePassContext& ctx);
+    // 表の PostProcess 項目(ブルーム・トーンマップ・撮影カメラの露出)。
+    void RecordPostProcessPass(FramePassContext& ctx);
 
     GpuContext gpu_;
     int fpsLimit_ = 0; // SetFpsLimit参照

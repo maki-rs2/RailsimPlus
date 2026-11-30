@@ -44,7 +44,7 @@ bool WriteFileAtomically(const std::filesystem::path& path, std::string_view con
     {
         std::ofstream stream(temporaryPath, std::ios::binary | std::ios::trunc);
         if (!stream.is_open()) {
-            outError = "Could not open the temporary file for writing.";
+            outError = "一時ファイルを書き込み用に開けませんでした";
             return false;
         }
         stream.write(content.data(), static_cast<std::streamsize>(content.size()));
@@ -52,7 +52,7 @@ bool WriteFileAtomically(const std::filesystem::path& path, std::string_view con
         // 壊れた一時ファイルで既存ファイルを置き換えてしまう。
         stream.close();
         if (!stream) {
-            outError = "Could not write the temporary file.";
+            outError = "一時ファイルへの書き込みに失敗しました";
             std::filesystem::remove(temporaryPath, removeError);
             return false;
         }
@@ -61,8 +61,8 @@ bool WriteFileAtomically(const std::filesystem::path& path, std::string_view con
 #ifdef _WIN32
     if (::MoveFileExW(temporaryPath.c_str(), path.c_str(),
                       MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == 0) {
-        outError = "Could not replace the destination file (Win32 error " +
-                   std::to_string(::GetLastError()) + ").";
+        outError = "保存先のファイルを置き換えられませんでした(Win32エラー " +
+                   std::to_string(::GetLastError()) + ")";
         std::filesystem::remove(temporaryPath, removeError);
         return false;
     }
@@ -71,7 +71,7 @@ bool WriteFileAtomically(const std::filesystem::path& path, std::string_view con
     std::error_code renameError;
     std::filesystem::rename(temporaryPath, path, renameError);
     if (renameError) {
-        outError = "Could not replace the destination file (" + renameError.message() + ").";
+        outError = "保存先のファイルを置き換えられませんでした(" + renameError.message() + ")";
         std::filesystem::remove(temporaryPath, removeError);
         return false;
     }

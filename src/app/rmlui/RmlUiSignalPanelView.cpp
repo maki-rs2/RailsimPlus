@@ -37,9 +37,6 @@ constexpr const char* kBlockButtonAttribute = "data-block-id";
 // 未表示のカードの大きさの見込み(閉じたカード1行ぶん)と、信号・画面端とのすき間。
 constexpr double kDefaultCardWidthDp = 160.0; // = --signal-card-width
 constexpr double kDefaultCardHeightDp = 30.0;
-constexpr double kDefaultBlockButtonWidthDp = 120.0; // = 行の高さ20dp + 上下の余白4dp×2 + 枠1dp×2
-constexpr double kAnchorGapDp = 8.0;          // = --gap-x。信号のクリックを奪わないすき間
-constexpr double kEdgeMarginDp = 8.0;         // = --gap-x
 
 } // namespace
 
@@ -104,7 +101,7 @@ void RmlUiSignalPanelView::UpdatePositions(const rs::core::Mat4& viewProj, doubl
     const double dpRatio = document_ != nullptr && document_->GetContext() != nullptr
                                ? document_->GetContext()->GetDensityIndependentPixelRatio() : 1.0;
     const AnchoredArea area = MeasureAnchoredArea(document_, screenWidth, screenHeight);
-    bool changed = UpdateBlockButton(viewProj, screenWidth, screenHeight, area, dpRatio);
+    bool changed = UpdateBlockButton(viewProj, screenWidth, screenHeight);
     const AnchoredElementSizes measured = MeasureAnchoredElementSizes(document_, kCardSelector, kSignalIdAttribute);
     for (SignalPanelSignal& signal : presentation_.signals_) {
         const auto edge = graph_->edges.find(signal.edge_);
@@ -115,8 +112,8 @@ void RmlUiSignalPanelView::UpdatePositions(const rs::core::Mat4& viewProj, doubl
             const rs::world::TrackFrame frame = rs::world::EvaluateAt(edge->second, signal.s_, +1);
             PlaceMeasuredAnchoredElement(measured, signal.id_,
                 {ProjectAnchoredPoint(frame.pos, viewProj), screenWidth, screenHeight, area.left, area.top, area.right,
-                 area.bottom, kDefaultCardWidthDp * dpRatio, kDefaultCardHeightDp * dpRatio, kEdgeMarginDp * dpRatio,
-                 kAnchorGapDp * dpRatio},
+                 area.bottom, kDefaultCardWidthDp * dpRatio, kDefaultCardHeightDp * dpRatio, kAnchoredEdgeMarginDp * dpRatio,
+                 kAnchoredGapDp * dpRatio},
                 left, top);
         }
         if (signal.shown_ == onTrack && signal.left_ == left && signal.top_ == top) continue;
@@ -128,21 +125,15 @@ void RmlUiSignalPanelView::UpdatePositions(const rs::core::Mat4& viewProj, doubl
     if (changed) modelHandle_.DirtyVariable("signalPanel");
 }
 
-bool RmlUiSignalPanelView::UpdateBlockButton(const rs::core::Mat4& viewProj, double screenWidth, double screenHeight,
-                                             const AnchoredArea& area, double dpRatio) {
+bool RmlUiSignalPanelView::UpdateBlockButton(const rs::core::Mat4& viewProj, double screenWidth, double screenHeight) {
     const auto edge = graph_->edges.find(presentation_.blockEdge_);
     const bool onTrack = presentation_.canCreateBlock_ && edge != graph_->edges.end();
     Rml::String left = presentation_.blockButtonLeft_;
     Rml::String top = presentation_.blockButtonTop_;
     if (onTrack) {
         const rs::world::TrackFrame frame = rs::world::EvaluateAt(edge->second, presentation_.blockS_, +1);
-        const AnchoredElementSizes measured =
-            MeasureAnchoredElementSizes(document_, kBlockButtonSelector, kBlockButtonAttribute);
-        PlaceMeasuredAnchoredElement(measured, kBlockButtonId,
-            {ProjectAnchoredPoint(frame.pos, viewProj), screenWidth, screenHeight, area.left, area.top, area.right,
-             area.bottom, kDefaultBlockButtonWidthDp * dpRatio, kDefaultCardHeightDp * dpRatio, kEdgeMarginDp * dpRatio,
-             kAnchorGapDp * dpRatio},
-            left, top);
+        PlaceSelectionActionButton(document_, kBlockButtonSelector, kBlockButtonAttribute, kBlockButtonId,
+            ProjectAnchoredPoint(frame.pos, viewProj), screenWidth, screenHeight, left, top);
     }
     if (presentation_.blockButtonShown_ == onTrack && presentation_.blockButtonLeft_ == left &&
         presentation_.blockButtonTop_ == top) return false;
@@ -176,7 +167,7 @@ void RmlUiSignalPanelView::OnAction(Rml::Event& event, const Rml::VariantList& a
             SetDirection(action, queue_, signalGuid, value, warpLinks, sceneIndex);
         });
     } else if (kind == "forceRed") {
-        const bool forced = event.GetCurrentElement() != nullptr && event.GetCurrentElement()->HasAttribute("checked");
+        const bool forced = IsChecked(event.GetCurrentElement());
         withAction_([&](SignalBlockAction& action, const rs::world::WarpLinkTable*, std::size_t) { SetForceRed(action, signalGuid, forced); });
     } else if (kind == "addStage") {
         // `+`のボタンの直前のコンボで選んでいる速度を足す(コンボを変えただけでは足さない)。

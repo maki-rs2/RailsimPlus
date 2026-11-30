@@ -30,14 +30,12 @@ std::vector<rs::sim::ParticleEmitRequest> CollectParticleRequests(const std::vec
                                 slot.carSnapshot.carFadeAlpha < 1.0f || slot.carSnapshot.warpFadeInActive)) continue;
         const PluginSession& session = slot.session;
         if (session.particleAttachments.size() > kMaxAttachments) {
-            spdlog::warn("[particle] slot={} has more than {} attachments; excess emitters skipped",
+            spdlog::warn("[particle] slot={}のアタッチメントが{}件を超えたため、超えた分のエミッタを飛ばしました",
                          slotIndex, kMaxAttachments);
         }
         const std::size_t count = std::min({session.particleAttachments.size(), session.particleStates.size(),
                                              kMaxAttachments});
-        const rs::legacy_pi::SwitchResolver switchResolver = [&session](const std::string& name) -> int32_t {
-            return session.ResolveSwitch(name);
-        };
+        const rs::legacy_pi::SwitchResolver switchResolver = session.Resolver();
         for (std::size_t attachmentIndex = 0; attachmentIndex < count; ++attachmentIndex) {
             const ParticleAttachment& attachment = session.particleAttachments[attachmentIndex];
             const ParticleRuntimeState& state = session.particleStates[attachmentIndex];

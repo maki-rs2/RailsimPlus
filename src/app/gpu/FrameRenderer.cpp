@@ -10,9 +10,9 @@
 
 #include <spdlog/spdlog.h>
 
-#include "imgui.h"
 
 #include "../../platform/font/UiFont.h"
+#include "../../platform/file/AssetData.h"
 #include "../../render/postprocess/PostProcessFormats.h"
 #include "../../render/sky/EnvironmentState.h"
 #include "../../render/resource/RenderTuning.h"
@@ -108,7 +108,7 @@ bool FrameRenderer::Init(ID3D12Device* device, ID3D12DescriptorHeap* srvHeap, UI
          [&] {
              return instanceBatches_.Init(device, meshPipelineShared_, srvHeap, srvStride,
                                           kSrvLayout.instanceBatchPool, kInstanceBatchSrvPoolCapacity,
-                                          kInstanceBatchMaxTextures, kInstanceBatchInitialInstances);
+                                          kStaticInstanceBatchMaxTextures, kInstanceBatchInitialInstances);
          }},
         {"trainInstanceBatches", Importance::Required,
          [&] {
@@ -139,6 +139,8 @@ bool FrameRenderer::Init(ID3D12Device* device, ID3D12DescriptorHeap* srvHeap, UI
         // 空: 大気LUTと、それを視線方向で引く空パス。
         {"atmosphere", Importance::Required,
          [&] { return atmosphere_.Init(rhiDevice, rhiSrvHeap, kSrvLayout.atmosphere, kSrvLayout.moonSkyView); }},
+        {"cloudInputs", Importance::Optional,
+         [&] { return RebuildCloudResources(rhiDevice, rhiSrvHeap); }},
         {"aerialPerspective", Importance::Required,
          [&] { return aerialPerspective_.Init(rhiDevice, rhiSrvHeap, kSrvLayout.aerialPerspective); }},
         {"skyPass", Importance::Required, [&] { return skyPass_.Init(rhiDevice); }},
@@ -150,12 +152,12 @@ bool FrameRenderer::Init(ID3D12Device* device, ID3D12DescriptorHeap* srvHeap, UI
          [&] {
              overlayRange = sceneAllocator_.Allocate(1);
              if (!overlayRange.ok) return false;
-             const std::string fontPath = rs::platform_font::ResolveUiFontPath();
-             const long faceIndex =
-                 fontPath.empty() ? 0
-                                  : rs::platform_font::FindNamedInstanceFaceIndex(fontPath, rs::platform_font::kUiFontWeight);
+             const std::optional<std::vector<std::uint8_t>> loaded =
+                 rs::platform_file::ReadAssetBytes(rs::platform_font::kUiFontRelativePath);
+             const std::span<const std::uint8_t> fontBytes = loaded ? std::span<const std::uint8_t>(*loaded) : std::span<const std::uint8_t>();
+             const long faceIndex = rs::platform_font::FindNamedInstanceFaceIndex(fontBytes, rs::platform_font::kUiFontWeight);
              if (overlay2DPass_.Init(device, srvHeap, srvStride, overlayRange.baseIndex, kBackBufferFormat,
-                                     fontPath.c_str(), faceIndex))
+                                     fontBytes, faceIndex))
                  return true;
              sceneAllocator_.Free(overlayRange);
              return false;
@@ -190,7 +192,8 @@ bool FrameRenderer::UploadMeshToGpu(GpuContext& gpu, const rs::render::Mesh& mes
     ProfClock::time_point tRec0 = ProfClock::now();
     bool ok = meshPipeline_.UploadMesh(gpu.Device(), upload, mesh_, keepAlive_, kMainMeshGeometryKey);
     ProfClock::time_point tRec1 = ProfClock::now();
-    gpu.CloseAndExecuteCmdList();
+    gpu.CloseCmdList();
+    gpu.ExecuteCmdList();
     std::future<void> uploadFinished = upload.End(gpu.Queue());
     uploadFinished.wait();
     gpu.WaitForGpu();
@@ -235,7 +238,7 @@ void FrameRenderer::SetParticles(const rs::render::ParticleFrameInput& input, bo
         input.maxParticles);
     if (dropped > 0 && !particleOverflowWarned_) {
         particleOverflowWarned_ = true;
-        spdlog::warn("[particle] render limit exceeded; {} farther particles are not drawn", dropped);
+        spdlog::warn("[particle] 描画の上限を超えたため、遠い粒子{}個を切り捨てます", dropped);
     }
 }
 
@@ -266,7 +269,15 @@ void FrameRenderer::BuildEnvironment() {
                                                           pluginSkyPreferred_,
                                                           rs::render::SunToSunInput{sunToSun.x, sunToSun.y, sunToSun.z},
                                                           rs::render::MoonInput{moonDirection_.x, moonDirection_.y,
-                                                                                moonDirection_.z, moonBrightness_});
+                                                                                moonDirection_.z, moonBrightness_},
+                                                          photoExposure_);
+}
+
+double FrameRenderer::PhotoSunScale() {
+    BuildEnvironment();
+    const std::array<double, 2> sunScales = {
+        static_cast<double>(rs::render::RenderTuning::Embedded().SunLightRadianceScale()), 1.0};
+    return sunScales[static_cast<std::size_t>(environmentState_.pluginSky)];
 }
 
 float FrameRenderer::ObserverHeightKm(const CameraView& cam) const {
@@ -309,7 +320,7 @@ bool FrameRenderer::UpdateIbl(const rs::rhi::CommandList& commandList) {
                                           environmentState_.moonDirection[2]);
     moon.ratio = environmentState_.moonRatio;
     recorded |= ibl_.Update(commandList, atmosphere_, SunDirectionToSun(), rs::render::RenderTuning::Embedded(),
-                            landscape, photoSky, moon);
+                            landscape, photoSky, moon, PrepareCloudEnvOverlay(), environmentState_.photoExposure);
     return recorded;
 }
 

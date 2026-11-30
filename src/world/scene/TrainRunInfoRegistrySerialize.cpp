@@ -62,25 +62,25 @@ nlohmann::json TrainRunInfoRegistryToJson(
 TrainRunInfoRegistrySnapshot TrainRunInfoRegistryFromJson(const nlohmann::json& json) {
     TrainRunInfoRegistrySnapshot result;
     if (!json.is_array()) {
-        spdlog::warn("[train_run_info_registry_serialize] assignments is not an array; skipping it.");
+        spdlog::warn("[train_run_info_registry_serialize] assignmentsが配列ではないため、飛ばします");
         return result;
     }
     for (const nlohmann::json& item : json) {
         if (!item.is_object()) {
-            spdlog::warn("[train_run_info_registry_serialize] assignment is not an object; skipping it.");
+            spdlog::warn("[train_run_info_registry_serialize] 割り当てがオブジェクトではないため、飛ばします");
             continue;
         }
         try {
             TrainRunInfoAssignment assignment;
             if (!item.contains("train") || !item.contains("info")) {
-                spdlog::warn("[train_run_info_registry_serialize] assignment is incomplete; skipping it.");
+                spdlog::warn("[train_run_info_registry_serialize] 割り当てが不完全なため、飛ばします");
                 continue;
             }
             assignment.trainId = GuidFromJson(item["train"]);
             assignment.info = RunInfoFromJson(item["info"]);
             result.assignments.push_back(std::move(assignment));
         } catch (const nlohmann::json::exception&) {
-            spdlog::warn("[train_run_info_registry_serialize] assignment is invalid; skipping it.");
+            spdlog::warn("[train_run_info_registry_serialize] 割り当てが不正なため、飛ばします");
         }
     }
     return result;

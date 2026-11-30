@@ -56,9 +56,7 @@ void FitSelectBoxWidth(Rml::Element& select, Rml::Element& selectBox) {
 
 } // namespace
 
-void SyncDropDownReveal(Rml::ElementDocument& document) {
-    Rml::ElementList selects;
-    document.GetElementsByTagName(selects, "select");
+void SyncDropDownReveal(Rml::ElementDocument& document, const Rml::ElementList& selects) {
 
     bool openedThisFrame = false;
     for (Rml::Element* select : selects) {

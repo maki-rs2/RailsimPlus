@@ -50,12 +50,12 @@ bool MeshPipelineSharedState::CreateShadowPsos(ID3D12Device* device,
     shadow.RasterizerState.DepthClipEnable = FALSE;
 
     if (FAILED(device->CreateGraphicsPipelineState(&shadow, IID_PPV_ARGS(&psoShadowSolid_)))) {
-        spdlog::error("[mesh] shadow solid PSO");
+        spdlog::error("[mesh] shadow solid PSOの作成に失敗しました");
         return false;
     }
     shadow.PS = psAlphaTest;
     if (FAILED(device->CreateGraphicsPipelineState(&shadow, IID_PPV_ARGS(&psoShadowAlphaTest_)))) {
-        spdlog::error("[mesh] shadow alpha-test PSO");
+        spdlog::error("[mesh] shadow alpha-test PSOの作成に失敗しました");
         return false;
     }
     return true;
@@ -75,7 +75,7 @@ void MeshPipelineSharedState::BindRootSignature(const rs::rhi::CommandList& comm
     }
     static bool warned = false;
     if (!warned) {
-        spdlog::error("[mesh] viewConstantsAddress が未設定のまま描画しようとしています");
+        spdlog::error("[mesh] viewConstantsAddressが未設定のまま描画しようとしました");
         warned = true;
     }
 }
@@ -83,7 +83,7 @@ void MeshPipelineSharedState::BindRootSignature(const rs::rhi::CommandList& comm
 bool MeshPipelineSharedState::CreateNullShadowConstants(ID3D12Device* device) {
     // 中身はゼロのまま(shadowParams.x=0 で影の分岐を通らない)。UPLOADヒープのバッファは作成時に0で埋まる。
     if (!CreatePooledUploadBuffer(device, sizeof(ShadowConstants), nullShadowConstants_)) {
-        spdlog::error("[mesh] null shadow constants");
+        spdlog::error("[mesh] 影の定数バッファがnullです");
         return false;
     }
     return true;

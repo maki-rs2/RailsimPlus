@@ -19,7 +19,7 @@ bool GpuFrameTimer::Init(ID3D12Device* device, ID3D12CommandQueue* queue, UINT r
 
     if (FAILED(queue->GetTimestampFrequency(&timestampFrequency_)) ||
         timestampFrequency_ == 0) {
-        spdlog::warn("[gpu-timer] GetTimestampFrequency failed, GPUパス別計測を無効化します");
+        spdlog::warn("[gpu_timer] GetTimestampFrequencyに失敗したため、GPUパス別計測を無効にします");
         return false;
     }
 
@@ -30,7 +30,7 @@ bool GpuFrameTimer::Init(ID3D12Device* device, ID3D12CommandQueue* queue, UINT r
     heapDesc.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
     heapDesc.Count = totalQueries;
     if (FAILED(device->CreateQueryHeap(&heapDesc, IID_PPV_ARGS(&queryHeap_)))) {
-        spdlog::warn("[gpu-timer] CreateQueryHeap failed, GPUパス別計測を無効化します");
+        spdlog::warn("[gpu_timer] CreateQueryHeapに失敗したため、GPUパス別計測を無効にします");
         return false;
     }
 
@@ -47,8 +47,7 @@ bool GpuFrameTimer::Init(ID3D12Device* device, ID3D12CommandQueue* queue, UINT r
     if (FAILED(device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd,
                                                D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
                                                IID_PPV_ARGS(&readbackBuffer_)))) {
-        spdlog::warn("[gpu-timer] CreateCommittedResource(readback) failed, "
-                     "GPUパス別計測を無効化します");
+        spdlog::warn("[gpu_timer] CreateCommittedResource(readback)に失敗したため、GPUパス別計測を無効にします");
         return false;
     }
 
@@ -58,7 +57,7 @@ bool GpuFrameTimer::Init(ID3D12Device* device, ID3D12CommandQueue* queue, UINT r
     D3D12_RANGE readRange = {0, 0}; // 書き込みは行わないので範囲指定不要
     void* mapped = nullptr;
     if (FAILED(readbackBuffer_->Map(0, &readRange, &mapped)) || mapped == nullptr) {
-        spdlog::warn("[gpu-timer] readback buffer Map failed, GPUパス別計測を無効化します");
+        spdlog::warn("[gpu_timer] 読み戻しバッファのMapに失敗したため、GPUパス別計測を無効にします");
         readbackBuffer_.Reset();
         return false;
     }

@@ -14,12 +14,14 @@
 
 #include <cstddef>
 #include <string>
+#include <span>
 #include <unordered_set>
 #include <vector>
 
 #include "../../plugins/layout/PluginTreeSchema.h"
 #include "BrowserKindCatalog.h"
 #include "PluginCatalog.h"
+#include "TemplateCardInfo.h"
 
 namespace rs::app::plugin_browser {
 
@@ -33,7 +35,8 @@ struct PluginTreeFolder {
 class PluginTreeIndex {
 public:
     // 索引を作り直す。treeがnullptrなら木なし(HasTree()が偽)。
-    void Build(const rs::legacy_layout::PluginTreeDir* tree, BrowserKind kind, const PluginCatalog& catalog);
+    void Build(const rs::legacy_layout::PluginTreeDir* tree, BrowserKind kind, const PluginCatalog& catalog,
+               std::span<const BrowserTemplateCard> templates = {}, bool includePlugins = true);
 
     bool HasTree() const { return hasTree_; }
 
@@ -58,7 +61,8 @@ private:
 
     // dirの中身をnodeへ詰める(子のフォルダは再帰)。載せたエントリはlistedへ足す。
     static void FillNode(Node& node, const rs::legacy_layout::PluginTreeDir& dir, BrowserKind kind,
-                         const PluginCatalog& catalog, std::unordered_set<EntryId>& listed);
+                         const PluginCatalog& catalog, std::unordered_set<EntryId>& listed,
+                         std::span<const BrowserTemplateCard> templates, bool includePlugins);
 
     bool hasTree_ = false;
     Node root_;

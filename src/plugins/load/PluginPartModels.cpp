@@ -34,7 +34,7 @@ ModelVariant LoadModelVariant(const std::string& relFile,
     if (relFile.empty()) return v;
     std::wstring modelPath = ResolvePath(baseDir, relFile);
     if (!FileExists(modelPath)) {
-        log.push_back("[plugin][warn] missing ChangeModel candidate: " + relFile);
+        log.push_back("[plugin][warn] ChangeModelの候補が見つかりません: " + relFile);
         ++missing;
         return v;
     }
@@ -42,7 +42,7 @@ ModelVariant LoadModelVariant(const std::string& relFile,
     rs::legacy_x::LoadResult r = rs::legacy_x::LoadXFileAssimp(modelPath);
     xMs += profMs(tX0, ProfClock::now());
     if (!r.ok) {
-        log.push_back("[plugin][warn] failed to load ChangeModel candidate: " + relFile);
+        log.push_back("[plugin][warn] ChangeModelの候補の読込に失敗しました: " + relFile);
         return v;
     }
     v.meshUnscaled = std::move(r.mesh);
@@ -134,7 +134,7 @@ void LoadPartModels(LoadedPlugin& lp, const std::wstring& baseDir, LoadProfile& 
         std::wstring modelPath = ResolvePath(baseDir, part.modelFile);
         lm.modelPath = rs::platform_text::WideToUtf8(modelPath);
         if (!FileExists(modelPath)) {
-            lp.log.push_back("[plugin][warn] missing model: " + part.modelFile);
+            lp.log.push_back("[plugin][warn] モデルが見つかりません: " + part.modelFile);
             ++lp.missingFiles;
             lm.resolvedChangeTextures = ResolvedFromPartCache(part, partCache);
             lp.models.push_back(std::move(lm));
@@ -150,7 +150,7 @@ void LoadPartModels(LoadedPlugin& lp, const std::wstring& baseDir, LoadProfile& 
                 l.find("[warn") != std::string::npos)
                 lp.log.push_back(l);
         if (!r.ok) {
-            lp.log.push_back("[plugin][warn] failed to load model: " + part.modelFile);
+            lp.log.push_back("[plugin][warn] モデルの読込に失敗しました: " + part.modelFile);
             lm.resolvedChangeTextures = ResolvedFromPartCache(part, partCache);
             lp.models.push_back(std::move(lm));
             continue;
@@ -172,9 +172,9 @@ void LoadPartModels(LoadedPlugin& lp, const std::wstring& baseDir, LoadProfile& 
         prof.pbrMs += ProfMs(tPbr0, Clock::now());
         lm.pbrApplied = anyPbr;
         if (applied > 0) {
-            lp.log.push_back("[plugin] " + lm.name + ": applied " +
-                             std::to_string(applied) + " ChangeTexture (PBR=" +
-                             (anyPbr ? "yes" : "no") + ")");
+            lp.log.push_back("[plugin] " + lm.name + ": ChangeTextureを" +
+                             std::to_string(applied) + "件適用しました(PBR=" +
+                             (anyPbr ? "あり" : "なし") + ")");
         }
         lm.mesh.ComputeAabb();
         lp.models.push_back(std::move(lm));

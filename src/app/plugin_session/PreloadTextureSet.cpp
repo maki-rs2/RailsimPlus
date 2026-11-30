@@ -210,7 +210,7 @@ void PreloadTextureEntries(rs::render::MeshPipeline& pipeline, ID3D12Device* dev
         const std::string& pbr = (i < animationCount) ? kNone : set.materialTextures[i - animationCount][2];
         rs::render::PreloadedTexInfo info;
         if (!pipeline.PreloadTexture(device, upload, base, normal, pbr, info) && warnOnFailure)
-            spdlog::warn("[tex] preload failed (slot budget or load error): {}", base);
+            spdlog::warn("[preload_texture] 事前ロードに失敗しました(スロットの上限か読込エラー): {}", base);
     }
 }
 

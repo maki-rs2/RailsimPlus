@@ -10,16 +10,18 @@
 
 #include <d3d12.h>
 
-#include <ResourceUploadBatch.h>
 
 #include <cstdint>
+#include <span>
 #include <string>
 #include <unordered_set>
 #include <vector>
 
+#include "OrientedInstance.h"
 #include "TrainInstanceBatchManager.h"
 #include "../mesh/Mesh.h"
 #include "../pipeline/MeshPipelineSharedState.h"
+#include "../rhi/NativeTypes.h"
 
 namespace rs::render {
 
@@ -33,8 +35,8 @@ public:
     // 渡すこと、プールを共有すると静的/車両バッチが枯渇を奪い合う)。sharedは呼び出し側が
     // 1回だけInit済みの共有root signature/PSO一式(全バッチが共有参照する、
     // MeshPipelineSharedState.h参照)。
-    bool Init(ID3D12Device* device, const MeshPipelineSharedState& shared,
-              ID3D12DescriptorHeap* srvHeap, UINT srvSize, UINT firstSrvIndex,
+    bool Init(rs::rhi::GpuDevice* device, const MeshPipelineSharedState& shared,
+              rs::rhi::GpuDescriptorHeap* srvHeap, UINT srvSize, UINT firstSrvIndex,
               UINT srvPoolCapacity, UINT batchMaxTextures, UINT batchInitialInstances);
 
     // basePath のバッチが無ければ新設して mesh をアップロードする(GeometryManager
@@ -43,7 +45,7 @@ public:
     // バッチがあれば mesh 引数は無視しそのまま true を返す。basePath単位で一度失敗
     // すると、`failedBatchKeys_`により以後同じbasePathでの再試行は即falseを返す
     // (再試行のたびに警告ログが再発するのを防ぐ、SceneTrainBatchingと同じ抑制方針)。
-    bool EnsureBatch(ID3D12Device* device, DirectX::ResourceUploadBatch& upload,
+    bool EnsureBatch(rs::rhi::GpuDevice* device, rs::rhi::GpuUploadBatch& upload,
                      const std::string& basePath, const Mesh& mesh);
 
     // EnsureBatch(basePath, mesh) が実処理(新設)になる場合に限り、mesh のマテリアルが
@@ -61,6 +63,10 @@ public:
     // `impl_`へ委譲。静的シーナリー[平行移動/回転/一様スケール前提]の近似として
     // 法線行列にもワールド行列をそのまま使う)。EnsureBatch 未実行なら false。
     bool AddInstance(const std::string& basePath, const float world[16]);
+
+    // basePath のバッチの配置を instances に置き換える。向きを毎フレーム変える配置の積み直し用で、
+    // 個体の識別には向きを反映する前の行列を使う。バッチが無ければ何もしない。
+    void ReplaceInstances(const std::string& basePath, std::span<const OrientedInstance> instances);
 
     // 全バッチの配置だけを空にする。GPU側のジオメトリ/テクスチャ(basePathのバッチ自体、
     // SRVレンジ)はそのまま維持し、破棄・再アップロードは発生しない。呼び出し側が毎回
@@ -88,22 +94,22 @@ public:
     void Sync(UINT frameIndex);
 
     // 全バッチの不透明+カットアウトsubmeshを描画する。
-    void RecordOpaque(ID3D12GraphicsCommandList* cmdList, const MeshConstants& base,
+    void RecordOpaque(rs::rhi::GpuCommandList* cmdList, const MeshConstants& base,
                       UINT frameIndex);
 
     // 全バッチのBlended(材質色Diffuse.a<1の窓ガラスなど)submeshを描画する。全パイプラインの
     // 不透明描画の後、RecordLateOpaqueより前に呼ぶ。
-    void RecordBlended(ID3D12GraphicsCommandList* cmdList, const MeshConstants& base,
+    void RecordBlended(rs::rhi::GpuCommandList* cmdList, const MeshConstants& base,
                        UINT frameIndex);
 
     // 全バッチのLateOpaque(PI`Transparent`指定)submeshを描画する。全パイプラインの
     // 不透明描画の後に呼ぶ。
-    void RecordLateOpaque(ID3D12GraphicsCommandList* cmdList, const MeshConstants& base,
+    void RecordLateOpaque(rs::rhi::GpuCommandList* cmdList, const MeshConstants& base,
                           UINT frameIndex);
 
     // 全バッチの半透明submeshをWBOITパスへ描画する(WBOITブラケット内かつWBOIT
     // 有効時のみ呼ぶこと)。
-    void RecordTransparent(ID3D12GraphicsCommandList* cmdList, const MeshConstants& base,
+    void RecordTransparent(rs::rhi::GpuCommandList* cmdList, const MeshConstants& base,
                            UINT frameIndex);
 
     // 全バッチを太陽光の影パスへ描く(不透明+カットアウトのみ)。lightFrustum を渡すと、

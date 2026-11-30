@@ -28,7 +28,7 @@ using rs::world::TrackNode;
 
 bool IsCenterlineMember(const TrackGraph& graph, const Guid& edgeGuid) {
     for (const auto& kv : graph.edges) {
-        if (!kv.second.centerlineOnly) continue;
+        if (!rs::world::IsCenterlineOnlyEdge(kv.second)) continue;
         for (const Guid& m : kv.second.trackEdges)
             if (m == edgeGuid) return true;
     }

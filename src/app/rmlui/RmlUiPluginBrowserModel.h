@@ -44,6 +44,10 @@ struct BrowserCardModel {
     bool inSet = false;     // レールの敷設プラグインセットに入っているか
     bool duplicate = false; // 別のルートに同じ相対パスのプラグインがある
     bool selected = false;  // 配置プレビュー中のプラグイン(最上段の「選択中」と同じもの)
+    bool isTemplate = false;
+    bool draggable = true; // プラグインは既存のドラッグを保ち、テンプレートは種別の表に従う
+    Rml::String count;
+    bool missing = false;
     bool operator==(const BrowserCardModel&) const = default;
 };
 
@@ -95,6 +99,7 @@ struct PluginBrowserModel {
     bool continuousShown = false; // 連続配置の表示用の写し(持ち主はSceneryPlacementUiState)
     bool scenerySnapToRail = false;
     bool sceneryTransformShown = false;
+    bool sceneryTemplatePlacing = false;
     Rml::String sceneryX;
     Rml::String sceneryY;
     Rml::String sceneryZ;

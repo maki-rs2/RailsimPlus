@@ -1,105 +1,89 @@
 //
-// FrameProfiler.h - フレーム毎の計測(RS_PROFILE_FRAME)
+// FrameProfiler.h - フレームごとの計測の記録(--profile / --profile-frames)
 //
-// 実機Releaseビルドで .rs2 レイアウト表示中のフレーム時間の揺れを調べるための
-// 診断クラス。vsync予算超過フレームとゲーム内固定tick実行回数の相関を後から
-// CSVで分析できるようにする。環境変数RS_PROFILE_FRAMEが未設定なら完全に無効
-// (記録もファイル出力もしない)。有効時もファイル書き込みは計測対象のヒッチに
-// なるため毎フレーム行わず、メモリ上のリングバッファに溜めてFlush()で1回だけ
-// 書き出す。
+// 1フレームごとの値(FrameProfileRecord)を区間に分けて溜め、終わりにCSVと要約を書く。
+// 区間は、操作する計測なら起動から終了まで、起動するだけの計測ならレイアウト1本ごと。
+// ファイルへの書き込みは計測の妨げになるので、記録中は行わずFlushで1回だけ書く。
+// 要約(平均・最大・p95)は区間ごとに足し込むので、CSVの記録の上限を超えても欠けない。
 //
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <vector>
 
-#include "CpuRenderBreakdown.h"
+#include "FrameProfileRecord.h"
 
 namespace rs::app {
 
-// 1フレーム分の計測レコード。
-struct FrameProfileRecord {
-    uint64_t frameIndex;
-    double deltaTimeMs;
-    int gameTicks;
-    double sceneTickMs;
-    double trainTickMs;
-    double sceneryTickMs;
-    double trainSearchMs;
-    double trainKinematicsMs;
-    double carPartWorldMs;
-    double trainRuntimeMs;
-    double trainSubmitMs;
-    double carBatchMs;
-    double carFallbackMs; // SubmitRenderSnapshotの個別(非バッチ)GPU提出経路の所要時間
-    size_t recomputedSlots;
-    double cpuFrameMs;  // フレームループ1イテレーション全体の所要時間(Present/GPU待ちを含む)
-    double presentMs;   // GpuContext::Present()自体の所要時間
-    double frameWaitMs; // MoveToNextFrame()でのフェンス待機時間(待たずに済んだフレームは0)
-    // パス別GPU実時間(ms、DX12タイムスタンプクエリ計測。GpuFrameTimer.h参照)。
-    // Init失敗時は全て0になる。
-    double gpuFrameMs;     // フレーム全体
-    double gpuOpaqueMs;    // 不透明パス
-    double gpuTransMs;     // WBOIT透明パス(記録)
-    double gpuCompositeMs; // WBOIT合成
-    double gpuImguiMs;     // ImGui
-    double gpuTonemapMs;   // トーンマップ(HDR→バックバッファ)
-    double gpuAtmosphereMs; // 大気LUTの更新(太陽が動いたフレームだけ重い)
-    double gpuIblMs;       // IBLの生成(太陽が1度以上動いたフレームだけ重い)
-    double gpuShadowMs;    // シャドウパス(夜・影なしの間は0)
-    double gpuBloomMs;     // ブルーム(掛けない間は0)
-    double gpuFxaaMs;      // FXAA(掛けない間は0)
-    double gpuPrepassMs;   // 主視点の深度プリパス(アンビエントオクルージョンが有効な間だけ。掛けない間は0)
-    double gpuAoMs;        // アンビエントオクルージョン(GTAOとぼかし。掛けない間は0)
-    double gpuMotionBlurMs; // モーションブラー(掛けない間は0)
-    double gpuDepthOfFieldMs; // フォトモードの被写界深度(掛けない間は0)
-    double gpuVolumetricFogMs; // ボリュメトリックフォグの格子(使わない間は0)
-    CpuRenderBreakdown cpuRender; // 描画まわりのCPU区間の内訳
+struct FrameProfilerOptions {
+    bool enabled = false;
+    // CSVと要約を書くフォルダ(無ければ作る)。ファイル名は日時から決める。
+    std::filesystem::path outputDirectory;
 };
 
 class FrameProfiler {
 public:
-    FrameProfiler();
+    explicit FrameProfiler(FrameProfilerOptions options = {});
 
-    bool Enabled() const { return enabled_; }
+    bool Enabled() const { return options_.enabled; }
+    // 区間の中か(区間の外のフレームは記録しない)。
+    bool Recording() const { return options_.enabled && segmentOpen_; }
 
-    // frameIndexは内部カウンタで自動採番する。無効時は何もしない。
-    // recomputedSlots: このフレーム中にSceneRenderer::Tick()が実際にパーツ行列を
-    // 再計算したスロット数の合計(SceneRenderer::LastTickRecomputedSlots()、
-    // 不変スキップの効き具合を確認するための計測用)。
-    // cpuFrameMs/presentMs/frameWaitMs: 断続的なvblank落ち(4フレームに1回26.9ms等)の
-    // 切り分け用。cpuFrameMsはフレームループ全体、presentMs/frameWaitMsはそのうち
-    // GpuContext側でPresent呼び出し自体とGPU待ちに費やした内訳。
-    void Record(double deltaTimeMs, int gameTicks, double sceneTickMs, double trainTickMs,
-               double sceneryTickMs, double trainSearchMs, double trainKinematicsMs,
-               double carPartWorldMs, double trainRuntimeMs, double trainSubmitMs,
-               double carBatchMs, double carFallbackMs, size_t recomputedSlots,
-               double cpuFrameMs, double presentMs, double frameWaitMs, double gpuFrameMs,
-               double gpuOpaqueMs, double gpuTransMs, double gpuCompositeMs, double gpuImguiMs,
-               double gpuTonemapMs, double gpuAtmosphereMs, double gpuIblMs,
-               double gpuShadowMs, double gpuBloomMs, double gpuFxaaMs, double gpuPrepassMs,
-               double gpuAoMs, double gpuMotionBlurMs, double gpuDepthOfFieldMs, double gpuVolumetricFogMs,
-               const CpuRenderBreakdown& cpuRender);
+    // 区間を始める。開いている区間があれば閉じる。labelは要約に出す名前。
+    void BeginSegment(std::string label);
+    // 区間を閉じ、要約をログへ出す。
+    void EndSegment();
 
-    // 溜めたレコードをCSVへ書き出す。ヘッダ行
-    // "frameIndex,deltaTimeMs,gameTicks,sceneTickMs,trainTickMs,sceneryTickMs,recomputedSlots,cpuFrameMs,presentMs,
-    //  frameWaitMs,gpuFrameMs,gpuOpaqueMs,gpuTransMs,gpuCompositeMs,gpuImguiMs,gpuTonemapMs,gpuAtmosphereMs,gpuIblMs,gpuShadowMs,gpuBloomMs,gpuFxaaMs,gpuPrepassMs,gpuAoMs,gpuMotionBlurMs,gpuDepthOfFieldMs,gpuVolumetricFogMs,
-    //  appRenderMs,beginFrameMs,environmentUpdateMs,rendererMs,cullMs,batchSyncMs,shadowCpuMs,meshRecordMs,overlay2dMs,rmlUiRecordMs,imguiRecordMs,endFrameMs,
-    //  overlayPolylines,overlayPolylinePoints,overlayCircles,overlayRects,overlayTexts"
-    // の後、1行1フレーム。
-    // 二重出力防止のため2回目以降の呼び出しは何もしない。
+    // 区間の中なら1フレームぶんを足す。
+    void Record(const FrameProfileRecord& record);
+
+    // 開いている区間を閉じ、CSVと要約をファイルへ書く。2回目以降は何もしない。
     void Flush();
 
 private:
-    static constexpr size_t kMaxRecords = 32768; // 上限到達時は古いものを捨てるリング
+    struct Accumulated {
+        std::array<double, magic_enum::enum_count<FrameMetric>()> sum{};
+        std::array<double, magic_enum::enum_count<FrameMetric>()> max{};
+        PhaseTimes<TrainTickPhase> trainSum;
+        PhaseTimes<TrainTickPhase> trainMax;
+        PhaseTimes<SceneryTickPhase> scenerySum;
+        PhaseTimes<SceneryTickPhase> sceneryMax;
+    };
+    struct Segment {
+        std::string label;
+        size_t frames = 0;
+        double ticks = 0.0;
+        double firstFrameMs = 0.0;
+        size_t hitches = 0;
+        std::vector<double> cpuFrameMs; // p95を求める
+        Accumulated accumulated;
+        double workingSetMb = 0.0;
+        double peakWorkingSetMb = 0.0;
+        std::vector<std::string> lines; // 要約の行(閉じたときに作る)
+    };
+    struct StoredRecord {
+        size_t segment = 0;
+        uint64_t frameIndex = 0;
+        FrameProfileRecord record;
+    };
 
-    bool enabled_;
-    std::string outputPath_;
-    std::vector<FrameProfileRecord> records_;
-    size_t nextSlot_; // リング上の次書き込み位置(records_.size() == kMaxRecords以降)
-    uint64_t nextFrameIndex_;
-    bool flushed_;
+    void Summarize(Segment& segment) const;
+    void WriteCsv(const std::filesystem::path& path) const;
+    void WriteSummary(const std::filesystem::path& path) const;
+
+    static constexpr size_t kMaxRecords = 32768; // CSVの記録の上限(超えると古いものから上書き)
+
+    FrameProfilerOptions options_;
+    std::vector<Segment> segments_;
+    bool segmentOpen_ = false;
+    std::vector<StoredRecord> records_;
+    size_t nextSlot_ = 0;
+    uint64_t nextFrameIndex_ = 0;
+    bool flushed_ = false;
 };
 
 } // namespace rs::app

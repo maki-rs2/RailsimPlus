@@ -1,6 +1,11 @@
 cmake_minimum_required(VERSION 3.28)
 
-project(RailsimPlus VERSION 0.1.1 LANGUAGES CXX RC)
+project(RailsimPlus VERSION 0.1.2 LANGUAGES CXX)
+
+# アイコンなどのリソース(.rc)を使うのはWindowsだけ。Linuxには RC コンパイラが無く、project() に書くと構成で止まる。
+if(WIN32)
+    enable_language(RC)
+endif()
 
 option(RAILSIM_DEV_ENV "Enable development-only environment variable overrides" ON)
 
@@ -23,6 +28,7 @@ if(NOT WIN32)
     set(CMAKE_CXX_STANDARD 23)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
     include(cmake/Portable.cmake)
+    target_sources(RailsimPlusTests PRIVATE src/plugins/schema/Rs1PluginConvert.cpp)
     return()
 endif()
 
@@ -38,7 +44,7 @@ include(FetchContent)
 FetchContent_Declare(
   openal-soft
   GIT_REPOSITORY https://github.com/kcat/openal-soft.git
-  GIT_TAG        1.25.2
+  GIT_TAG        0609c8df5848040a13d67d790ac65ed95fad265f
 )
 
 # OpenAL Soft側の不要なオプションを無効化(サンプル/ユーティリティ等)
@@ -111,13 +117,6 @@ FetchContent_Declare(
     GIT_SHALLOW    TRUE
 )
 FetchContent_MakeAvailable(rmlui)
-
-FetchContent_Declare(
-    imgui
-    GIT_REPOSITORY https://github.com/ocornut/imgui.git
-    GIT_TAG        v1.90.9-docking
-    GIT_SHALLOW    TRUE
-)
 
 # --- 単体テスト(数値計算ロジック検証) ---
 FetchContent_Declare(
@@ -223,7 +222,7 @@ FetchContent_Declare(
     GIT_SHALLOW    TRUE
 )
 
-# --- enum⇔文字列変換(JSONシリアライズ/ImGuiドロップダウン) ---
+# --- enum⇔文字列変換(JSONシリアライズ/選択肢) ---
 FetchContent_Declare(
     magic_enum
     GIT_REPOSITORY https://github.com/Neargye/magic_enum.git
@@ -253,7 +252,7 @@ set(_rs_test_deps)
 if(RS_BUILD_TESTS)
     list(APPEND _rs_test_deps catch2)
 endif()
-FetchContent_MakeAvailable(imgui ${_rs_test_deps} nlohmann_json directxtk12 directxtex directxmesh spdlog cli11 magic_enum assimp)
+FetchContent_MakeAvailable(${_rs_test_deps} nlohmann_json directxtk12 directxtex directxmesh spdlog cli11 magic_enum assimp)
 
 # DirectXTK12のシェーダ生成custom commandは `cmake -E env CompileShaders.cmd` を直接execするため
 # cmd.exe経由でないと"no such file or directory"で失敗する。configure時にここで一度
@@ -290,24 +289,6 @@ set_target_properties(winpix PROPERTIES
     INTERFACE_INCLUDE_DIRECTORIES "${winpixeventruntime_SOURCE_DIR}/Include"
 )
 target_compile_definitions(winpix INTERFACE USE_PIX)
-
-add_library(imgui_dx12 STATIC
-    ${imgui_SOURCE_DIR}/imgui.cpp
-    ${imgui_SOURCE_DIR}/imgui_draw.cpp
-    ${imgui_SOURCE_DIR}/imgui_tables.cpp
-    ${imgui_SOURCE_DIR}/imgui_widgets.cpp
-    ${imgui_SOURCE_DIR}/imgui_demo.cpp
-    ${imgui_SOURCE_DIR}/backends/imgui_impl_win32.cpp
-    ${imgui_SOURCE_DIR}/backends/imgui_impl_dx12.cpp
-    ${imgui_SOURCE_DIR}/misc/freetype/imgui_freetype.cpp
-)
-target_include_directories(imgui_dx12 PUBLIC
-    ${imgui_SOURCE_DIR}
-    ${imgui_SOURCE_DIR}/backends
-    ${imgui_SOURCE_DIR}/misc/freetype
-)
-target_compile_definitions(imgui_dx12 PUBLIC UNICODE _UNICODE IMGUI_ENABLE_FREETYPE)
-target_link_libraries(imgui_dx12 PUBLIC Freetype::Freetype)
 
 # --- 開発側調整パラメータのビルド時埋め込み ---
 # assets/config/*.json は「開発側が決める値」であり、ユーザーが編集する対象では
@@ -430,12 +411,15 @@ rs_embed_config_json(
     EmbeddedUpdateCheck.h)
 
 # M1 で追加した共通コード（パーサ/エンコーディング/描画）を静的ライブラリに
+include(cmake/EmbedAssets.cmake)
+
 add_library(RailsimPlusCore STATIC
     src/app/update/UpdateChecker.cpp
     src/app/update/UpdateMarker.cpp
     src/app/update/UpdatePlan.cpp
     src/app/update/UpdateApplier.cpp
     src/app/update/UpdateStartup.cpp
+    src/app/scene/SceneStructureKey.cpp
     src/app/update/UpdateRestart.cpp
     src/app/update/UpdateDownloader.cpp
     src/platform/file/DiskSpace.cpp
@@ -445,11 +429,14 @@ add_library(RailsimPlusCore STATIC
     src/platform/net/HttpsRequest.cpp
     src/core/DebugDraw.cpp
     src/render/overlay2d/OverlayGeometryBuilder.cpp
+    src/render/overlay2d/OverlayGeometryPrimitives.cpp
     src/render/overlay2d/OverlayUtf8.cpp
     src/platform/text/Encoding.cpp
     src/platform/text/EncodingWin32.cpp
     src/platform/EnvironmentVariable.cpp
     src/platform/file/AssetPath.cpp
+    src/platform/file/AssetKey.cpp
+    src/platform/file/AssetData.cpp
     src/platform/file/ExecutableDirectory.cpp
     src/platform/file/AtomicFileWrite.cpp
     src/platform/file/DirectoryWritable.cpp
@@ -470,6 +457,7 @@ add_library(RailsimPlusCore STATIC
     src/plugins/schema/CustomizerTrackingParsers.cpp
     src/plugins/schema/SchemaProfile.cpp
     src/plugins/schema/PluginSchema.cpp
+    src/plugins/schema/Rs1PluginConvert.cpp
     src/plugins/schema/EnvSchema.cpp
     src/plugins/schema/LensFlareSchema.cpp
     src/plugins/schema/SchemaValueRead.cpp
@@ -498,6 +486,8 @@ add_library(RailsimPlusCore STATIC
     src/plugins/layout/TrainGroupTemplateSchema.cpp
     src/plugins/layout/TrainGroupTemplateWriter.cpp
     src/plugins/layout/SceneryTemplateSchema.cpp
+    src/plugins/layout/SceneryTemplateResolve.cpp
+    src/plugins/layout/SceneryTemplateParse.cpp
     src/plugins/layout/SceneryTemplateWriter.cpp
     src/plugins/layout/TemplateWriteText.cpp
     src/plugins/layout/PluginTreeSchema.cpp
@@ -511,6 +501,7 @@ add_library(RailsimPlusCore STATIC
     src/plugins/schema/SchemaPlacement.cpp
     src/plugins/schema/ZyLinkageSolve.cpp
     src/plugins/schema/CamDistBands.cpp
+    src/plugins/schema/SwitchDependencyGate.cpp
     src/plugins/schema/SwitchExpr.cpp
     src/plugins/schema/SwitchExprAst.cpp
     src/plugins/schema/SwitchExprLexer.cpp
@@ -521,6 +512,8 @@ add_library(RailsimPlusCore STATIC
     src/plugins/load/PluginLoadProfile.cpp
     src/plugins/load/PluginPartModels.cpp
     src/plugins/load/PluginModelVariant.cpp
+    src/plugins/load/PluginEmissiveClusters.cpp
+    src/plugins/load/EmissiveClusterJob.cpp
     src/plugins/load/PluginPaths.cpp
     src/plugins/load/ProfileMaterial.cpp
     src/plugins/load/PluginHeaderRead.cpp
@@ -539,6 +532,7 @@ add_library(RailsimPlusCore STATIC
     src/plugins/load/runtime/StretchZyRuntime.cpp
     src/plugins/load/LineHangerPlacement.cpp
     src/plugins/load/runtime/MoverRuntime.cpp
+    src/plugins/load/runtime/MoverRuntimeCompose.cpp
     src/plugins/load/runtime/EaseTable.cpp
     src/plugins/load/runtime/DynamicJointPlacement.cpp
     src/plugins/load/runtime/MaterialRuntime.cpp
@@ -605,6 +599,13 @@ add_library(RailsimPlusCore STATIC
     src/render/sky/ExposureTarget.cpp
     src/render/sky/EnvironmentState.cpp
     src/render/sky/HeightFogMath.cpp
+    src/render/sky/CloudNoiseMath.cpp
+    src/render/sky/CloudMarchMath.cpp
+    src/render/sky/CloudEnvOverlay.cpp
+    src/render/sky/CloudPass.cpp
+    src/render/sky/CloudTextures.cpp
+    src/render/sky/CloudNoiseDebug.cpp
+    src/render/sky/IblBakeConstants.cpp
     src/render/sky/IblGenerator.cpp
     src/render/sky/LandscapeContrast.cpp
     src/render/sky/LandscapeCube.cpp
@@ -640,6 +641,9 @@ add_library(RailsimPlusCore STATIC
     src/render/particle/ParticleRenderTuning.cpp
     src/render/effects/SunFlareFrame.cpp
     src/render/effects/HeadlightFlare.cpp
+    src/render/effects/LocalLight.cpp
+    src/render/effects/EmissiveClusters.cpp
+    src/render/effects/LocalLightBuffer.cpp
     src/render/shadow/CascadeFit.cpp
     src/render/shadow/ShadowUpdateSchedule.cpp
     src/render/shadow/ShadowDistance.cpp
@@ -687,6 +691,9 @@ add_library(RailsimPlusCore STATIC
     src/world/alignment/PointName.cpp
     src/world/alignment/PointHandLinks.cpp
     src/world/alignment/PointRoutineResolve.cpp
+    src/world/alignment/PointExitDecision.cpp
+    src/world/alignment/EdgeIndex.cpp
+    src/world/alignment/ForwardSpanReplay.cpp
     src/world/alignment/GuidJson.cpp
     src/world/alignment/TrackGraphSerialize.cpp
     src/world/alignment/TrackGraphWholeSerialize.cpp
@@ -742,6 +749,8 @@ add_library(RailsimPlusCore STATIC
     src/sim/OccupiedNodes.cpp
     src/sim/PlatformPassThrough.cpp
     src/sim/BlockOccupancy.cpp
+    src/sim/OccupancyFootprintIndex.cpp
+    src/sim/TrainFootprint.cpp
     src/sim/RouteReservation.cpp
     src/sim/SignalAspectRuntime.cpp
     src/sim/audio/AudioBufferCache.cpp
@@ -850,6 +859,8 @@ add_library(RailsimPlusCore STATIC
     src/app/plugin_session/PluginSkyLighting.cpp
     src/app/plugin_session/Rs2LayoutDecode.cpp
     src/app/camera/CameraControl.cpp
+    src/app/camera/CameraFollow.cpp
+    src/app/camera/CameraFollowRotation.cpp
     src/app/camera/CameraTuning.cpp
     src/app/camera/CabinViewCamera.cpp
     src/app/camera/PhotoCamera.cpp
@@ -916,6 +927,7 @@ add_library(RailsimPlusCore STATIC
     src/app/action/MissingPluginAction.cpp
     src/app/action/MissingPluginRefreshGate.cpp
     src/app/action/MissingPluginViewModel.cpp
+    src/app/action/LayoutWarningViewModel.cpp
     src/app/action/ToastQueue.cpp
     src/app/action/NotImplementedNotice.cpp
     src/app/action/TemplateAction.cpp
@@ -1008,6 +1020,7 @@ add_library(RailsimPlusCore STATIC
     src/app/scene/SceneStopConstraintPhase.cpp
     src/app/scene/SceneRouteReservationPhase.cpp
     src/app/scene/SceneCabinPivot.cpp
+    src/app/scene/TrainCarOrderIndex.cpp
     src/app/scene/SceneSceneryPicker.cpp
     src/app/scene/ParticleRequestCollector.cpp
     src/app/scene/SceneSlotPool.cpp
@@ -1016,11 +1029,16 @@ add_library(RailsimPlusCore STATIC
     src/app/scene/StaticMeshVariantSet.cpp
     src/app/scene/StaticHeadlightRoster.cpp
     src/app/scene/StaticMeshVariantBake.cpp
+    src/app/scene/TrackLightSources.cpp
+    src/app/scene/EmissiveSourceResolve.cpp
     src/app/scene/StaticInstanceKey.cpp
     src/app/scene/CamDistBandAssigner.cpp
     src/app/scene/StaticBandedSceneryInstances.cpp
+    src/app/scene/ViewFacing.cpp
 )
 target_include_directories(RailsimPlusCore PUBLIC ${RS_EMBEDDED_CONFIG_DIR})
+target_include_directories(RailsimPlusCore PRIVATE ${RS_EMBEDDED_ASSET_DIR})
+target_compile_definitions(RailsimPlusCore PRIVATE $<$<CONFIG:Debug>:RS_ASSETS_FROM_DISK>)
 target_sources(RailsimPlusCore PRIVATE ${RS_EMBEDDED_HEADERS})
 target_link_libraries(RailsimPlusCore PUBLIC d3d12 dxgi d3dcompiler windowscodecs dxcompiler ole32 uuid version winhttp bcrypt shell32
     nlohmann_json::nlohmann_json
@@ -1050,6 +1068,7 @@ add_executable(RailsimPlus
     src/app/plugin_browser/PluginImageWorker.cpp
     src/platform/font/UiFont.cpp
     src/app/entry/main.cpp
+    src/app/entry/LogSetup.cpp
     src/app/entry/AppRuntime.cpp
     src/app/entry/AppRuntimeShutdown.cpp
     src/app/entry/FramePacer.cpp
@@ -1062,10 +1081,12 @@ add_executable(RailsimPlus
     src/app/entry/AppRuntimeFrameFov.cpp
     src/app/entry/AppRuntimeFramePhoto.cpp
     src/app/entry/AppRuntimeFrameRender.cpp
+    src/app/entry/AppRuntimeFrameProfile.cpp
     src/app/entry/CameraOverride.cpp
     src/app/entry/ScreenshotCapture.cpp
     src/app/entry/CameraPhotoCapture.cpp
     src/app/entry/WorkspaceEditorBridge.cpp
+    src/app/entry/WorkspaceBridgeAttach.cpp
     src/app/entry/LayoutDocumentController.cpp
     src/app/entry/LayoutDocumentRecoveryChoice.cpp
     src/app/entry/AppRuntimeSettingsInit.cpp
@@ -1080,6 +1101,7 @@ add_executable(RailsimPlus
     src/app/gpu/GpuFrameTimer.cpp
     src/app/gpu/FrameRenderer.cpp
     src/app/gpu/FrameRendererFrame.cpp
+    src/app/gpu/FrameRendererCloud.cpp
     src/app/gpu/FrameRendererSceneSlots.cpp
     src/app/gpu/FrameRendererRecord.cpp
     src/app/gpu/FrameRendererShadow.cpp
@@ -1091,17 +1113,21 @@ add_executable(RailsimPlus
     src/app/gpu/FrameRendererLuminanceMeter.cpp
     src/app/gpu/FrameRendererVolumetricFog.cpp
     src/app/gpu/FrameRendererLensFlare.cpp
+    src/app/gpu/FrameRendererLocalLight.cpp
     src/app/gpu/FrameRendererAerial.cpp
     src/app/rmlui/RmlUiRenderInterface.cpp
     src/app/rmlui/RmlUiSystemInterface.cpp
     src/app/rmlui/RmlUiIntegration.cpp
+    src/app/rmlui/RmlUiFileInterface.cpp
     src/app/rmlui/RmlUiIntegrationTheme.cpp
     src/app/rmlui/RmlUiIntegrationInput.cpp
     src/app/rmlui/RmlUiKeyboardRouter.cpp
     src/app/rmlui/RmlUiDropDown.cpp
     src/app/rmlui/RmlUiProtoView.cpp
+    src/app/rmlui/RmlUiFrameSyncTargets.cpp
     src/app/rmlui/RmlUiSegmented.cpp
     src/app/rmlui/RmlUiWindowClamp.cpp
+    src/app/rmlui/RmlUiWindowResize.cpp
     src/app/rmlui/RmlUiTheme.cpp
     src/app/rmlui/RmlUiWorkspaceView.cpp
     src/app/rmlui/RmlUiWorkspaceViewActions.cpp
@@ -1121,11 +1147,10 @@ add_executable(RailsimPlus
     src/app/rmlui/RmlUiPluginBrowserPlacement.cpp
     src/app/rmlui/RmlUiBrowserSelected.cpp
     src/app/rmlui/RmlUiPluginBrowserImages.cpp
-    src/app/rmlui/RmlUiMissingPluginsView.cpp
+    src/app/rmlui/RmlUiLoadProblemsView.cpp
     src/app/rmlui/RmlUiGameSettingsView.cpp
     src/app/rmlui/RmlUiGameSettingsAbout.cpp
     src/app/entry/UpdateNotification.cpp
-    src/app/rmlui/RmlUiGameSettingsTime.cpp
     src/app/rmlui/RmlUiGameSettingsEvents.cpp
     src/app/rmlui/RmlUiTrainTabView.cpp
     src/app/rmlui/RmlUiSignalPanelView.cpp
@@ -1142,6 +1167,8 @@ add_executable(RailsimPlus
     src/app/rmlui/RmlUiViewerView.cpp
     src/app/rmlui/RmlUiSceneryYawStepView.cpp
     src/app/rmlui/RmlUiFormationListView.cpp
+    src/app/rmlui/RmlUiFormationListViewModel.cpp
+    src/app/rmlui/RmlUiFormationTagInput.cpp
     src/app/rmlui/RmlUiTemplateSaveView.cpp
     src/app/rmlui/RmlUiDiaPanelView.cpp
     src/app/rmlui/RmlUiDiaPanelModel.cpp
@@ -1175,7 +1202,7 @@ add_executable(RailsimPlus
     src/render/overlay2d/GlyphAtlas.cpp
     src/app/entry/AppCommandLine.cpp
     src/app/gpu/AppInit.cpp
-    src/app/input/ImGuiInputBridge.cpp
+    src/app/input/Win32InputRecorder.cpp
     src/app/ui/EditorViewport.cpp
     src/app/ui/ViewportInput.cpp
     src/app/ui/ViewportInputModes.cpp
@@ -1203,23 +1230,14 @@ add_executable(RailsimPlus
     src/app/ui/ViewportPlacementInstances.cpp
     src/app/ui/ViewportSceneryInstances.cpp
     src/app/ui/ViewportPierBatchPlan.cpp
-    src/app/ui/ImGuiFontManager.cpp
     src/app/entry/MainWindow.cpp
     src/app/diagnostics/PluginTools.cpp
     src/app/diagnostics/CompatScan.cpp
     src/app/diagnostics/LayoutDigest.cpp
     src/app/diagnostics/Rs2Spike.cpp
     src/app/plugin_session/PluginRuntimeApplier.cpp
-    src/app/ui/PluginInfoPanel.cpp
-    src/app/ui/SwitchListWidget.cpp
-    src/app/ui/ViewerSettingsPanel.cpp
-    src/app/ui/PluginSelectorPanel.cpp
-    src/app/ui/FormationPanel.cpp
-    src/app/ui/LoadProgressOverlay.cpp
     src/app/ui/TrainPlacementInput.cpp
     src/app/ui/TrainPlacementHighlight.cpp
-    src/app/ui/UiPanelHelpers.cpp
-    src/app/ui/SceneEntitySwitchPanel.cpp
     src/app/plugin_session/ViewerState.cpp
     src/app/action/LayoutPersistenceActionProgress.cpp
     src/app/action/LayoutPersistenceActionSceneDelete.cpp
@@ -1232,8 +1250,6 @@ add_executable(RailsimPlus
     src/app/action/DiaPanelBranchAction.cpp
     src/app/action/SceneEntitySwitchAction.cpp
     src/app/plugin_session/SessionFrameStep.cpp
-    src/app/ui/ImGuiPathPicker.cpp
-    src/app/ui/ModePanels.cpp
     src/app/diagnostics/SceneInstanceSmokeTest.cpp
     src/app/diagnostics/SceneResidencySmokeTest.cpp
     src/app/diagnostics/BackBufferCapturePng.cpp
@@ -1242,6 +1258,8 @@ add_executable(RailsimPlus
     src/app/diagnostics/TonemapCheck.cpp
     src/app/diagnostics/FrameProfiler.cpp
     src/app/diagnostics/SceneCycleSmokeDriver.cpp
+    src/app/diagnostics/FrameProfileRecord.cpp
+    src/app/diagnostics/ProfileRunDriver.cpp
     src/app/diagnostics/SwitchFlipSmokeDriver.cpp
     src/app/plugin_session/StartupAssetLoad.cpp
       src/app/scene/SceneRenderer.cpp
@@ -1258,23 +1276,11 @@ add_executable(RailsimPlus
       src/app/scene/SceneTrainWheelSound.cpp
       src/app/scene/SceneTrainBatching.cpp
       src/app/scene/SceneSceneryRuntime.cpp
-      src/app/scene/TrainPickBox.cpp
     src/app/scene/PlacedSoundRequestCollector.cpp
     src/app/scene/HeadlightCollector.cpp
-    src/app/ui/GameSettingsPanel.cpp
-    src/app/ui/RenderSettingsPanel.cpp
-    src/app/ui/ViewModeSwitchPanel.cpp
-    src/app/ui/SaveDataPanel.cpp
-    src/app/ui/EditorPanel.cpp
-    src/app/ui/EditorPanelEdgeSection.cpp
-    src/app/ui/EditorPanelSectionEdit.cpp
-    src/app/ui/EditorPanelNodeSection.cpp
-    src/app/ui/StationDiaPanel.cpp
-    src/app/ui/StationDiaPointSection.cpp
-    src/app/ui/SignalBlockPanel.cpp
-    src/app/ui/PlatformRoutinePanel.cpp
 )
-target_link_libraries(RailsimPlus PRIVATE RailsimPlusCore imgui_dx12 d3d12 dxgi d3dcompiler shell32 dwmapi
+rs_link_embedded_assets(RailsimPlus)
+target_link_libraries(RailsimPlus PRIVATE RailsimPlusCore d3d12 dxgi d3dcompiler shell32 dwmapi
     CLI11::CLI11
     Freetype::Freetype
     RmlUi::Core
@@ -1318,7 +1324,6 @@ target_compile_definitions(RailsimPlus PRIVATE UNICODE _UNICODE NOMINMAX WIN32_L
 target_compile_definitions(RailsimPlus PRIVATE $<$<CONFIG:Debug>:RS_TUNING_HOT_RELOAD>)
 if(MSVC)
     target_compile_options(RailsimPlus PRIVATE /W4 /utf-8)
-    target_compile_options(imgui_dx12 PRIVATE /utf-8)
     # Releaseのみ起動時のコンソール窓を出さない(GUIサブシステム化)。エントリは
     # int main()のままにするためmainCRTStartupを明示する。Debugはログ確認・
     # ヘッドレス検証(--smoke等)のためコンソールサブシステムのまま。
@@ -1430,6 +1435,7 @@ add_executable(RailsimPlusTests
     tests/MotionBlurMathTests.cpp
     tests/DepthOfFieldMathTests.cpp
     tests/VolumetricFogMathTests.cpp
+    tests/CloudNoiseMathTests.cpp
     tests/CustomizerParsersTests.cpp
     tests/PlatformParentPoseTests.cpp
     tests/Rs2PlatformParentTests.cpp
@@ -1450,6 +1456,7 @@ add_executable(RailsimPlusTests
     tests/SceneSlotPoolTests.cpp
     tests/SceneTrainGroupCollectorTests.cpp
     tests/CabinViewCameraTests.cpp
+    tests/CameraFollowRotationTests.cpp
     tests/PhotoCameraTests.cpp
     tests/StaticInstanceKeyTests.cpp
     tests/PluginSessionBakeIdempotenceTests.cpp
@@ -1471,13 +1478,20 @@ add_executable(RailsimPlusTests
     tests/PlatformEditTests.cpp
     tests/InputActionTests.cpp
     tests/WorkspaceShellTests.cpp
+    src/app/rmlui/RmlUiNumberParse.cpp
     tests/CompatReportTests.cpp
     tests/LayoutDocumentFlowTests.cpp
     tests/GameSettingsScreenModelTests.cpp
     tests/RenderSettingsRowsTests.cpp
+    tests/UserSettingsTests.cpp
     tests/RenderSettingsActionStubs.cpp
 )
 target_link_libraries(RailsimPlusTests PRIVATE RailsimPlusCore Catch2::Catch2WithMain)
+target_sources(RailsimPlusTests PRIVATE src/app/rmlui/RmlUiFileInterface.cpp
+    src/app/rmlui/RmlUiSystemInterface.cpp src/platform/font/UiFont.cpp)
+target_include_directories(RailsimPlusTests PRIVATE ${RS_EMBEDDED_ASSET_DIR})
+target_link_libraries(RailsimPlusTests PRIVATE RmlUi::Core Freetype::Freetype imm32)
+rs_link_embedded_assets(RailsimPlusTests)
 target_compile_definitions(RailsimPlusTests PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 # 実データ依存テストのデータセット既定位置(tests/TestData.h)。RS2のソース/実行環境と
 # 同じ階層(リポジトリの親)に置く運用。環境変数 RAILSIM_TEST_DATA で上書きできる。
@@ -1508,7 +1522,7 @@ endif()
 # - スキャンを止めると cl が1本で直列に回るので、/MP で並列にする。
 # - デバッグ情報は .obj に埋め込む(/Z7)。/Zi だと並列の cl が1つの PDB へ mspdbsrv 経由で
 #   書き込み、そこで順番待ちになる。リンク時に PDB へまとめるので、デバッグには影響しない。
-set(RS_SPEED_TARGETS RailsimPlusCore RailsimPlus imgui_dx12)
+set(RS_SPEED_TARGETS RailsimPlusCore RailsimPlus)
 if(RS_BUILD_TESTS)
     list(APPEND RS_SPEED_TARGETS RailsimPlusTests RailsimPlusDepsSmokeTest)
 endif()

@@ -24,6 +24,8 @@ enum class RenderRebuild : std::uint32_t {
     ShadowMap = 1u << 6,        // シャドウマップの大きさ・枚数が変わった
     DepthOfField = 1u << 7,     // フォトモードの被写界深度の有無(ファインダーが出ているか)が変わった
     LuminanceMeter = 1u << 8,   // フォトモードの ISO オートの測光の有無が変わった
+    CloudQuality = 1u << 9,
+    LocalLights = 1u << 10,     // ローカルライトの入り切りが変わった(遮蔽が使う深度プリパスの出力の要否が変わる)
 };
 
 constexpr RenderRebuild operator|(RenderRebuild a, RenderRebuild b) {
@@ -39,6 +41,7 @@ enum class RebuildAction : std::uint8_t {
     HdrClearColor, // HDRシーンの消去値
     SizedPasses,   // 深度プリパス・速度・AO・TAA・モーションブラー・被写界深度・測光・フォグの資源
     ShadowMap,     // シャドウマップ
+    Cloud,
 };
 
 struct RebuildEntry {
@@ -47,7 +50,7 @@ struct RebuildEntry {
 };
 
 // 実行順。大きさの変更が先(後ろの作り直しは新しい大きさで作る)。
-inline constexpr std::array<RebuildEntry, 9> kRebuildTable = {{
+inline constexpr std::array<RebuildEntry, 11> kRebuildTable = {{
     {RenderRebuild::Resize, RebuildAction::Swapchain},
     {RenderRebuild::ViewerBackground, RebuildAction::HdrClearColor},
     {RenderRebuild::AoQuality, RebuildAction::SizedPasses},
@@ -56,10 +59,12 @@ inline constexpr std::array<RebuildEntry, 9> kRebuildTable = {{
     {RenderRebuild::VolumetricFog, RebuildAction::SizedPasses},
     {RenderRebuild::DepthOfField, RebuildAction::SizedPasses},
     {RenderRebuild::LuminanceMeter, RebuildAction::SizedPasses},
+    {RenderRebuild::LocalLights, RebuildAction::SizedPasses},
     {RenderRebuild::ShadowMap, RebuildAction::ShadowMap},
+    {RenderRebuild::CloudQuality, RebuildAction::Cloud},
 }};
 
-inline constexpr std::size_t kRebuildActionCount = 4;
+inline constexpr std::size_t kRebuildActionCount = 5;
 
 // 立っているフラグに対する作り直しを、表の順に重複なく並べたもの。
 struct RebuildPlan {

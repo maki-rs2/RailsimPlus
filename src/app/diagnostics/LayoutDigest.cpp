@@ -164,9 +164,9 @@ LayoutDigestResult WriteLayoutDigest(const std::string& pathUtf8, const LayoutSe
 
     const std::filesystem::path path(rs::platform_text::Utf8ToWide(pathUtf8));
     std::ofstream file(path, std::ios::binary | std::ios::trunc);
-    if (!file) return {false, "Could not open output file."};
+    if (!file) return {false, "出力ファイルを開けませんでした"};
     file << output.str();
-    if (!file) return {false, "Could not write output file."};
+    if (!file) return {false, "出力ファイルへの書き込みに失敗しました"};
     return {true, {}};
 }
 

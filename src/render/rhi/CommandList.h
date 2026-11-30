@@ -19,7 +19,8 @@ public:
     bool Valid() const { return commandList_ != nullptr; }
 
     // ビューポートとシザーを、同じ矩形(ピクセル)に設定する。
-    void SetViewportAndScissor(float x, float y, float width, float height) const;
+    void SetViewport(float x, float y, float width, float height) const;
+    void SetScissor(float x, float y, float width, float height) const;
 
 private:
     ID3D12GraphicsCommandList* commandList_ = nullptr;

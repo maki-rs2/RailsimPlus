@@ -9,30 +9,27 @@ namespace fs = std::filesystem;
 
 bool LaunchOrLog(const fs::path& executable, const fs::path& workingDirectory, const UpdateApplyOptions& options) {
     const bool launched = LaunchExecutable(executable, workingDirectory, options);
-    if (!launched) spdlog::error("[update] Could not launch the restored executable");
+    if (!launched) spdlog::error("[update] 元に戻した実行ファイルを起動できませんでした");
     return launched;
 }
 
 bool RemoveMarker(const fs::path& markerPath) {
     std::error_code error;
     fs::remove(markerPath, error);
-    if (error) spdlog::warn("[update] Could not remove update marker: {}", error.message());
+    if (error) spdlog::warn("[update] 更新マーカーの削除に失敗しました: {}", error.message());
     return !error;
 }
 
-StartupMarkerOutcome RollbackAndRelaunch(const fs::path& executablePath, const UpdateMarker& marker,
+bool RollbackStartupUpdate(const fs::path& executablePath, const UpdateMarker& marker,
                                          const UpdateApplyOptions& options) {
     const fs::path installDirectory = executablePath.parent_path();
-    StartupMarkerOutcome outcome;
-    outcome.exitProcess = true;
-    spdlog::warn("[update] Previous update did not finish starting; rolling back to {}", marker.fromVersion);
+    spdlog::warn("[update] 前回の更新が起動を完了しなかったため、{}へ戻します", marker.fromVersion);
     // 戻しきれていないのに起動し直すと、新しい版がまた戻す処理を始めて、起動を繰り返してしまう。
     if (!RollbackUpdate(installDirectory, marker, options)) {
-        spdlog::error("[update] Rollback was incomplete; not relaunching");
-        return outcome;
+        spdlog::error("[update] 巻き戻しが完了しなかったため、再起動を取りやめます");
+        return false;
     }
-    LaunchOrLog(executablePath, installDirectory, options);
-    return outcome;
+    return true;
 }
 } // namespace
 
@@ -51,11 +48,15 @@ StartupMarkerOutcome RunStartupMarkerCheck(const fs::path& executablePath, std::
         fs::path corruptPath = markerPath;
         corruptPath += L".corrupt";
         fs::rename(markerPath, corruptPath, error);
-        spdlog::warn("[update] Update marker is corrupt; moved aside ({})", error ? error.message() : "ok");
+        spdlog::warn("[update] 更新マーカーが壊れているため、別の場所へ移しました({})", error ? error.message() : "ok");
         break;
     }
     case StartupAction::RollbackAndRelaunch:
-        return RollbackAndRelaunch(executablePath, read.marker, options);
+        outcome.exitProcess = true;
+        if (RollbackStartupUpdate(executablePath, read.marker, options)) {
+            LaunchOrLog(executablePath, installDirectory, options);
+        }
+        return outcome;
     case StartupAction::NotifyRolledBack:
         // 戻したあとの掃除はここで1回だけやってみる。消せなくても害はない。
         CleanupUpdateFiles(installDirectory, read.marker.plan);
@@ -72,7 +73,7 @@ StartupMarkerOutcome RunStartupMarkerCheck(const fs::path& executablePath, std::
         read.marker.attempts = 1;
         std::string error;
         if (!WriteUpdateMarker(markerPath, read.marker, error)) {
-            spdlog::warn("[update] Could not record the start attempt: {}", error);
+            spdlog::warn("[update] 起動の試行を記録できませんでした: {}", error);
         }
         break;
     }
@@ -87,7 +88,7 @@ std::optional<UpdateSuccess> ConfirmUpdateSucceeded(const fs::path& installDirec
     // 先にマーカーを消す。ここで落ちても `.bak` が残るだけで、次の起動が成功を戻してしまうことは無い。
     if (!RemoveMarker(markerPath)) return std::nullopt;
     if (!CleanupUpdateFiles(installDirectory, read.marker.plan)) {
-        spdlog::warn("[update] Some backup files could not be removed");
+        spdlog::warn("[update] 一部のバックアップファイルを削除できませんでした");
     }
     return UpdateSuccess{read.marker.fromVersion, read.marker.toVersion};
 }

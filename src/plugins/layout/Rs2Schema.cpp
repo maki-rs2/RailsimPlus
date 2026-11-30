@@ -303,7 +303,7 @@ Rs2PlacedInstance MakeSurfaceInstance(const std::string& pluginName) {
     return inst;
 }
 
-Rs2Layout ParseRs2Layout(const rs::legacy_pi::PiDocument& doc, std::vector<std::string>& warnings) {
+Rs2Layout ParseRs2Layout(const rs::legacy_pi::PiDocument& doc, std::vector<rs::core::LayoutWarning>& warnings) {
     Rs2Layout layout;
 
     const PiBlock* header = nullptr;
@@ -323,7 +323,7 @@ Rs2Layout ParseRs2Layout(const rs::legacy_pi::PiDocument& doc, std::vector<std::
             layout.time = ParseTime(n);
         } else if (!IsKnownIgnoredTopLevelBlock(n.name)) {
             ++layout.unknownBlockCount;
-            warnings.push_back("未知の top-level ブロック: " + n.name);
+            warnings.push_back({"未対応の項目があります", n.name, false});
         }
     }
 
@@ -337,7 +337,7 @@ Rs2Layout ParseRs2Layout(const rs::legacy_pi::PiDocument& doc, std::vector<std::
         layout.railSimVersion = GetString(*header, "RailSimVersion");
         layout.datafileType = GetString(*header, "DatafileType");
     } else {
-        warnings.push_back("DatafileHeader が見つかりません");
+        warnings.push_back({"ファイルの先頭部分が欠けています", "DatafileHeader", false});
     }
 
     if (sceneList) {
@@ -350,12 +350,12 @@ Rs2Layout ParseRs2Layout(const rs::legacy_pi::PiDocument& doc, std::vector<std::
                     b.name != "PoleList" && b.name != "PierList" &&
                     b.name != "LineList" && b.name != "Camera") {
                     ++layout.unknownBlockCount;
-                    warnings.push_back("未知の Scene 内ブロック: " + b.name);
+                    warnings.push_back({"シーンに未対応の項目があります", b.name, false});
                 }
             }
         }
     } else {
-        warnings.push_back("SceneList が見つかりません");
+        warnings.push_back({"シーンの一覧がありません", "SceneList", false});
     }
 
     // 全Sceneパース後に、WarpのAddress集合を使ってRailConnectorスロットへwarp印を付ける

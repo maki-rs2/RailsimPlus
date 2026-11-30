@@ -10,9 +10,9 @@ ParticleEmitterParams ParticleEmitterParams::FromDefinition(const legacy_pi::Par
     ParticleEmitterParams params;
     params.minRate = std::max(0.0, definition.minQty);
     params.maxRate = std::max(params.minRate, definition.maxQty);
-    params.velocityFactor = core::MetersPerSecondToKilometersPerHour(definition.velocityRel);
-    params.accelerationFactor = core::MetersPerSecondToKilometersPerHour(definition.accelerationRel);
-    params.decelerationFactor = core::MetersPerSecondToKilometersPerHour(definition.decelerationRel);
+    params.velocityFactor = core::MsToKmh(definition.velocityRel);
+    params.accelerationFactor = core::MsToKmh(definition.accelerationRel);
+    params.decelerationFactor = core::MsToKmh(definition.decelerationRel);
     params.lifetimeSeconds = definition.lifetime;
     params.initialRadiusMeters = definition.initialRadius;
     params.finalRadiusMeters = definition.finalRadius;

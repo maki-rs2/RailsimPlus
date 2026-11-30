@@ -1,5 +1,7 @@
 #include "InputSource.h"
 
+#include <limits>
+
 namespace rs::app::input {
 namespace {
 
@@ -26,11 +28,18 @@ void InputSource::BeginFrame(double dtSeconds) {
     buttonTapped_.fill(false);
     buttonDoubleClicked_.fill(false);
     wheelDelta_ = 0.0f;
+    pointerDelta_ = {};
     elapsedSeconds_ += dtSeconds;
 }
 
 void InputSource::PushPointerMove(float x, float y) {
     pointer_ = PointerPos{x, y};
+}
+
+void InputSource::PushPointerDelta(double dx, double dy, double travelPx) {
+    pointerDelta_.x += dx;
+    pointerDelta_.y += dy;
+    pointerTravel_ += travelPx;
 }
 
 void InputSource::PushPointerButton(PointerButton button, bool down) {
@@ -42,12 +51,14 @@ void InputSource::PushPointerButton(PointerButton button, bool down) {
         const float dx = pointer_.x - dragStart_[index].x;
         const float dy = pointer_.y - dragStart_[index].y;
         buttonTapped_[index] = elapsedSeconds_ - pressTime_[index] <= kTapMaxSeconds &&
+                               pointerTravel_ - pressTravel_[index] < kTapMaxMovePx &&
                                dx * dx + dy * dy < kTapMaxMovePx * kTapMaxMovePx;
         return;
     }
     buttonClicked_[index] = true;
     dragStart_[index] = pointer_;
     pressTime_[index] = elapsedSeconds_;
+    pressTravel_[index] = pointerTravel_;
     if (elapsedSeconds_ - lastClickTime_[index] <= kDoubleClickIntervalSeconds) {
         buttonDoubleClicked_[index] = true;
     }
@@ -103,6 +114,18 @@ bool InputSource::Triggered(InputAction action) const {
         if (Matches(binding) && keyPressed_[Index(binding.key)]) return true;
     }
     return false;
+}
+
+void InputSource::ConsumeTriggered(InputAction action) {
+    for (const InputBinding& binding : bindings_) {
+        if (binding.action == action && binding.key != InputKey::None)
+            keyPressed_[Index(binding.key)] = false;
+    }
+}
+
+void InputSource::CancelPointerTaps() {
+    buttonTapped_.fill(false);
+    pressTime_.fill(-std::numeric_limits<double>::infinity());
 }
 
 bool InputSource::TriggeredInAnyContext(InputAction action) const {

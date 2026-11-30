@@ -144,7 +144,7 @@ bool SkyBodyPass::Impl::CreatePipeline() {
     pd.RasterizerState.CullMode = D3D12_CULL_MODE_BACK;
     blend.DestBlend = D3D12_BLEND_ONE;
     if (FAILED(device->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&pso)))) {
-        spdlog::error("[sky_body] PSO");
+        spdlog::error("[sky_body] PSOの作成に失敗しました");
         return false;
     }
     // 遠景: アルファブレンド(色 = SrcAlpha×Src + (1-SrcAlpha)×Dest)。カメラはドームの中心にあり、視線は面を1回しか
@@ -152,7 +152,7 @@ bool SkyBodyPass::Impl::CreatePipeline() {
     pd.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
     blend.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
     if (FAILED(device->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&landscapePso)))) {
-        spdlog::error("[sky_body] landscape PSO");
+        spdlog::error("[sky_body] landscape PSOの作成に失敗しました");
         return false;
     }
     return true;
@@ -265,7 +265,7 @@ void SkyBodyPass::Upload(const SkyBodyImages& images) {
         if (!models[slot]->ok) continue;  // 読めなかった(指定なし含む)天体は描かない
         if (!impl_->UploadBody(slot, *models[slot])) {
             impl_->bodies[slot] = BodyGpu{};
-            spdlog::warn("[sky_body] {} をGPUへ上げられませんでした", labels[slot]);
+            spdlog::warn("[sky_body] {} のGPUへのアップロードに失敗しました", labels[slot]);
         }
     }
 }

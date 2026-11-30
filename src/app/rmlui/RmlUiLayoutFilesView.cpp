@@ -183,6 +183,8 @@ void RmlUiLayoutFilesView::Refresh(Rml::ElementDocument& document) {
     bool imageAdded = false;
     for (LayoutThumbnailResult& result : thumbnailLoader_.Drain(kThumbnailsPerFrame)) {
         if (result.generation != imageGeneration_ || !result.image.ok) continue;
+        // 最近使ったものとフォルダ一覧に同じファイルがあると2回届く。通し番号が重ならないよう、2回目は捨てる。
+        if (imageSourceByPath_.contains(result.pathUtf8)) continue;
         std::string source = kImageSourcePrefix + std::to_string(imageGeneration_) + ":" +
                              std::to_string(imageSourceByPath_.size());
         imageBySource_[source] = std::move(result.image);

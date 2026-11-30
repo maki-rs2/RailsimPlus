@@ -47,7 +47,7 @@ public:
     }
     // externalMeshesに登録のある配置物は、そのメッシュを組立メッシュとして読み込む(ExternalSceneMeshes.h)。
     void Sync(App& app, const rs::world::SceneRegistry& registry, StaticMeshCache& staticMeshCache,
-              const ExternalSceneMeshes& externalMeshes, std::vector<std::string>& log);
+              const ExternalSceneMeshes& externalMeshes);
 
     // フレーム分割ジョブが進行中か(読込中オーバーレイ表示・一時停止判定に使う)。
     bool JobActive() const { return loadJob_.active; }

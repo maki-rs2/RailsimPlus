@@ -71,7 +71,7 @@ public:
 
     // 境界(index>=1、Spans()の添字)のs値だけを列挙する(添字0の区間開始s=0は境界
     // ではないため含めない)。世界座標への変換・投影・ピッキングはapp/ui側
-    // (ViewportSectionOverlay)が担う。ここはグラフ/ImGui非依存の純粋関数として
+    // (ViewportSectionOverlay)が担う。ここはグラフ/UI非依存の純粋関数として
     // ヘッドレステストできる。
     struct BoundaryS {
         std::size_t index = 0;

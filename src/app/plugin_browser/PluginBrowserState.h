@@ -27,8 +27,8 @@
 namespace rs::app::plugin_browser {
 
 // ---- グリッドの項目 ----
-// グリッドの窓・行の高さ・画像の要求は項目の列(Items())の添字で動く。項目はエントリのEntryIdか、
-// フォルダ(最上位ビットを立てた値)。印の判定と復元はここだけで行う。
+// グリッドの窓・行の高さ・画像の要求は項目の列(Items())の添字で動く。
+// 項目は車両などのEntryId、テンプレート、フォルダ。印の判定と復元はここだけで行う。
 inline constexpr EntryId kFolderItemFlag = EntryId{1} << (std::numeric_limits<EntryId>::digits - 1);
 
 constexpr bool IsFolderItem(EntryId item) { return (item & kFolderItemFlag) != 0; }
@@ -37,14 +37,25 @@ constexpr EntryId FolderItem(std::size_t folderIndex) { return folderIndex | kFo
 // フォルダ項目からFolders()の添字を取り出す。
 constexpr std::size_t FolderIndexOf(EntryId item) { return item & ~kFolderItemFlag; }
 
+// イベント引数のintに収まる範囲でテンプレートを区別する。
+inline constexpr EntryId kTemplateItemFlag = EntryId{1} << (std::numeric_limits<int>::digits - 1);
+constexpr bool IsTemplateItem(EntryId item) { return !IsFolderItem(item) && (item & kTemplateItemFlag) != 0; }
+constexpr EntryId TemplateItem(std::size_t index) { return index | kTemplateItemFlag; }
+constexpr std::size_t TemplateIndexOf(EntryId item) { return item & ~kTemplateItemFlag; }
 
-// タブ1つ。お気に入りか、種別のどれか。
+// タブ1つ。お気に入り・種別・列車の統合一覧とテンプレート。
 struct BrowserTab {
     bool favorites = false;
     BrowserKind kind = BrowserKind::Rail; // favoritesが偽のときだけ意味を持つ
+    bool all = false;
+    bool templates = false;
 
     static BrowserTab Favorites() { return {true, BrowserKind::Rail}; }
     static BrowserTab OfKind(BrowserKind tabKind) { return {false, tabKind}; }
+    static BrowserTab AllTrains() { return {false, BrowserKind::Train, true, false}; }
+    static BrowserTab Templates(BrowserKind kind) { return {false, kind, false, true}; }
+    static BrowserTab TrainTemplates() { return Templates(BrowserKind::Train); }
+    bool IncludesTemplates() const { return all || templates; }
     bool operator==(const BrowserTab&) const = default;
 };
 
@@ -57,7 +68,7 @@ struct BrowserFilterContext {
 class PluginBrowserState {
 public:
     // モードが変わったときに呼ぶ。プロファイルごとに前回選んでいたタブを覚えていて戻す
-    // (起動中だけ、保存しない)。初めてのプロファイルは最初の種別タブ。
+    // (起動中だけ、保存しない)。初回は最初の種別タブ、列車は「すべて」。
     void SetProfile(BrowserProfile profile);
     BrowserProfile Profile() const { return profile_; }
 
@@ -72,10 +83,14 @@ public:
     void ClearFilters();
     BrowserFilterSet Filters() const { return filters_; }
 
-    // 今のプロファイルのタブの並び(お気に入りが先頭、そのあとに種別タブ)。プロファイルがNoneなら空。
+    // タブの並びはBrowserProfileTraitsの種別列とテンプレートの挿入位置に従う。Noneなら空。
     std::vector<BrowserTab> Tabs() const;
     BrowserTab CurrentTab() const { return tab_; }
     const std::string& Search() const { return search_; }
+    // サービスから届いたテンプレートの写し。版が変わったときだけ更新する。
+    void SetTemplates(const std::vector<BrowserTemplateCard>& cards, std::uint64_t revision);
+    const BrowserTemplateCard* TemplateCard(EntryId item) const;
+    const PluginCatalogEntry& Entry(const PluginCatalog& catalog, EntryId item) const;
 
     // カタログのRevision/Generation・タブ・検索語・お気に入りの列・プロファイルのどれかが
     // 変わったときだけ絞り込みをやり直し、やり直したらtrueを返す。
@@ -134,6 +149,8 @@ private:
     std::unordered_set<std::string> favoriteKeys_; // ASCII小文字化したrelativeKey
     std::vector<EntryId> results_;
     std::vector<EntryId> items_;
+    std::vector<BrowserTemplateCard> templates_;
+    std::uint64_t templatesRevision_ = 0;
 
     // 階層。索引は作ったときの入力(種別・カタログの版・木の版・木の有無)を覚え、変わったときだけ作り直す。
     struct IndexKey {
@@ -143,6 +160,9 @@ private:
         std::uint64_t generation = 0;
         std::uint64_t treesRevision = 0;
         bool hasTrees = false;
+        bool all = false;
+        bool templates = false;
+        std::uint64_t templatesRevision = 0;
         bool operator==(const IndexKey&) const = default;
     };
     PluginTreeIndex index_;

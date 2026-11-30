@@ -64,7 +64,7 @@ void ActiveEnv::Update(const LayoutSession& session, const RootCandidatesFn& roo
         overrideFolderUtf8_ = ResolveEnvPluginFolder(rootCandidates ? rootCandidates() : std::vector<std::string>(),
                                                      overrideName_);
         if (overrideFolderUtf8_.empty()) {
-            spdlog::warn("[env] RS_ENV_OVERRIDE '{}' was not found under the plugin roots; ignoring the override",
+            spdlog::warn("[env] RS_ENV_OVERRIDE '{}'がプラグインルート配下に見つからないため、上書きを無視します",
                          overrideName_);
             overrideName_.clear();
         }
@@ -83,22 +83,22 @@ void ActiveEnv::Update(const LayoutSession& session, const RootCandidatesFn& roo
     definition_.reset();
     if (name.empty()) return;  // Env未指定: 環境プリセットのまま
     if (folderUtf8.empty()) {
-        spdlog::warn("[env] EnvPlugin '{}' was not found under the plugin roots; using the preset", name);
+        spdlog::warn("[env] EnvPlugin '{}'がプラグインルート配下に見つからないため、プリセットを使います", name);
         return;
     }
 
     const rs::legacy_plugin::EnvPluginLoadResult loaded =
         rs::legacy_plugin::LoadEnvPlugin(rs::platform_text::Utf8ToWide(folderUtf8));
     if (loaded.noDefinition) {
-        spdlog::info("[env] name={} has no definition file; using the preset", name);
+        spdlog::info("[env] name={}の定義ファイルがないため、プリセットを使います", name);
         return;
     }
     for (const rs::legacy_pi::Diagnostic& diagnostic : loaded.diagnostics) {
-        spdlog::warn("[env] {} ({}): {}", name, diagnostic.severity == rs::legacy_pi::Severity::Error ? "error" : "warn",
+        spdlog::warn("[env] {}({}): {}", name, diagnostic.severity == rs::legacy_pi::Severity::Error ? "エラー" : "警告",
                      diagnostic.message);
     }
     if (!loaded.ok) {
-        spdlog::warn("[env] EnvPlugin '{}' could not be read; using the preset", name);
+        spdlog::warn("[env] EnvPlugin '{}'を読めなかったため、プリセットを使います", name);
         return;
     }
     definition_ = loaded.definition;

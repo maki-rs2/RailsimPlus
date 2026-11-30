@@ -8,11 +8,13 @@
 
 #include "RmlUiDataEventArgs.h"
 #include "RmlUiDragDrop.h"
+#include "../action/TemplateAction.h"
 #include "../action/ToastQueue.h"
 #include "../action/TrackPluginSetAction.h"
 #include "../action/TrackPluginSetText.h"
 #include "../plugin_browser/LayingSetPreviewStore.h"
 #include "../plugin_browser/PluginBrowserService.h"
+#include "../plugin_browser/TemplateProfileCatalog.h"
 #include "../plugin_session/PluginSelector.h"
 #include "../plugin_session/RailTieHeights.h"
 #include "../scene/ParsedPluginCache.h"
@@ -24,9 +26,11 @@ struct LayingSetModel {
     struct Item {
         Rml::String folder;
         Rml::String name;
+        bool enabled = true;
         bool operator==(const Item&) const = default;
     };
     Rml::Vector<Item> items;
+    bool toggleVisible = false;  // 敷設テンプレートが対象のときだけ表示切替を出す
     Rml::String image;  // 合成プレビューのテクスチャ名("lsimg:<番号>")
     bool imageVisible = false;
 };
@@ -55,15 +59,21 @@ void RmlUiLayingSetView::RegisterModel(Rml::DataModelConstructor& constructor) {
     if (Rml::StructHandle<LayingSetModel::Item> item = constructor.RegisterStruct<LayingSetModel::Item>()) {
         item.RegisterMember("folder", &LayingSetModel::Item::folder);
         item.RegisterMember("name", &LayingSetModel::Item::name);
+        item.RegisterMember("enabled", &LayingSetModel::Item::enabled);
     }
     constructor.RegisterArray<Rml::Vector<LayingSetModel::Item>>();
     constructor.Bind("layingSetItems", &model_->items);
     constructor.Bind("layingSetImage", &model_->image);
+    constructor.Bind("layingSetToggleVisible", &model_->toggleVisible);
+    constructor.BindEventCallback("laying_set_toggle", [this](Rml::DataModelHandle, Rml::Event&, const Rml::VariantList& args) {
+        OnToggle(args);
+    });
     constructor.Bind("layingSetImageVisible", &model_->imageVisible);
     constructor.BindEventCallback("laying_set_remove", [this](Rml::DataModelHandle, Rml::Event&, const Rml::VariantList& args) {
         OnRemove(args);
     });
-    // プラグインブラウザのカードを段へドラッグして落とすとセットへ足す。落とせるカードが乗っている間だけ強調する。
+    // プラグインブラウザのカードを敷設エディタの窓へドラッグして落とすと、プラグインはセットへ足し、敷設テンプレートは
+    // クリックと同じく読み込む。落とせるカードが乗っている間だけ窓を強調する。
     constructor.BindEventCallback("laying_set_drag_over", [](Rml::DataModelHandle, Rml::Event& event, const Rml::VariantList&) {
         if (DraggedPluginEntryId(event) >= 0) SetDropHighlight(event, true);
     });
@@ -81,13 +91,20 @@ void RmlUiLayingSetView::Refresh() {
     if (!editor_ || !selector_ || !modelHandle_) return;
     Rml::Vector<LayingSetModel::Item> next;
     std::vector<std::string> folders;
-    for (const TrackPluginSetItem& item : TrackPluginSetAction(*editor_, *selector_).ViewModel().items) {
-        next.push_back({item.folderUtf8, item.loaded ? item.displayName : item.folderUtf8});
-        folders.push_back(item.folderUtf8);
+    const TrackPluginSetViewModel viewModel = TrackPluginSetAction(*editor_, *selector_).ViewModel();
+    for (const TrackPluginSetItem& item : viewModel.items) {
+        next.push_back({item.folderUtf8, item.loaded ? item.displayName : item.folderUtf8, item.enabled});
+        // 合成プレビューは、次に敷くレールと同じく無効の項目を除いて作る。
+        if (item.enabled) folders.push_back(item.folderUtf8);
     }
     if (!(next == model_->items)) {
         model_->items = std::move(next);
         modelHandle_.DirtyVariable("layingSetItems");
+    }
+    const bool toggleVisible = viewModel.target == TrackPluginSetTarget::Template;
+    if (toggleVisible != model_->toggleVisible) {
+        model_->toggleVisible = toggleVisible;
+        modelHandle_.DirtyVariable("layingSetToggleVisible");
     }
     RefreshImage(folders);
 }
@@ -130,11 +147,27 @@ void RmlUiLayingSetView::RefreshImage(const std::vector<std::string>& folders) {
 
 void RmlUiLayingSetView::OnDrop(int entryId) {
     if (!editor_ || !selector_ || !browser_ || entryId < 0) return;
-    const std::vector<plugin_browser::PluginCatalogEntry>& entries = browser_->Catalog().Entries();
-    if (static_cast<std::size_t>(entryId) >= entries.size()) return;
-    const TrackPluginSetResult result = TrackPluginSetAction(*editor_, *selector_).Add(entries[static_cast<std::size_t>(entryId)].folderUtf8);
+    if (const plugin_browser::BrowserTemplateCard* card = browser_->State().TemplateCard(static_cast<std::size_t>(entryId))) {
+        const plugin_browser::TemplateProfileTraits* traits = plugin_browser::GetTemplateProfile(card->entry.kind);
+        if (traits != nullptr && traits->cardAction == plugin_browser::TemplateCardAction::LoadLayingSet) {
+            template_action::LoadLayingTemplateFile(queue_, *editor_, *selector_, card->source.pathUtf8, card->entry.name);
+            Refresh();
+        }
+        return;
+    }
+    const std::string* folder = browser_->FolderOfEntry(entryId);
+    if (folder == nullptr) return;
+    const TrackPluginSetResult result = TrackPluginSetAction(*editor_, *selector_).Add(*folder);
     const std::string text = TrackPluginSetErrorText(result);
     if (!text.empty()) queue_.Post(ToastSeverity::Warning, text);
+    Refresh();
+}
+
+void RmlUiLayingSetView::OnToggle(const Rml::VariantList& arguments) {
+    if (!editor_ || !selector_) return;
+    const std::string folder = EventArgumentAt<Rml::String>(arguments, 0, Rml::String());
+    const bool enabled = EventArgumentAt<bool>(arguments, 1, true);
+    TrackPluginSetAction(*editor_, *selector_).SetEnabled(folder, enabled);
     Refresh();
 }
 

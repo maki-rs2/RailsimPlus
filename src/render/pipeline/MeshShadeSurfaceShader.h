@@ -3,6 +3,8 @@
 //
 // MeshShader.h の cbuffer Constants・sRGB変換・MeshIblShader.h・MeshBrdfShader.h・ShadowShader.h の後ろに連結する
 // (cbuffer の gLightDir/gCameraPos/gIbl* と、IBL・BRDF・影の関数を使う)。
+// kMeshShadeSurfaceShader(材質・直射光・環境光の関数)と kMeshShadeSurfaceMainShader(ShadeSurface 本体)の間に、
+// それらの関数を使うローカルライトの計算(MeshLocalLightShader.h の kMeshLocalLightShadeShader)を挟む。
 // 不透明・インスタンス・WBOIT・フェードの各PSが共通に呼ぶ。
 //
 // 戻り値は「拡散側」と「鏡面側」に分ける。アルファブレンドで描くときは、材質・テクスチャのアルファを
@@ -111,8 +113,14 @@ static const float kPowerToAlphaSquaredOffset = 2.0;
 static const float kSpecularF90FromF0Scale = 50.0;
 static const float kLuminanceThird = 1.0 / 3.0;
 
+// ORMを持たない半透明の材質(窓ガラスなど)を誘電体へ寄せる範囲。アルファがこの値以下で完全な誘電体
+// (金属度0・鏡面F0は0.04まで)、1に近づくほど元の値に戻る。車体向けの金属寄りの既定値が窓にも掛かって
+// 白い膜になるのを避けるため。ORMを持つ材質は作者の指定どおりにするので対象外。
+static const float kTranslucentDielectricAlpha = 0.5;
+static const float kDielectricF0 = 0.04;
+
 SurfaceMaterial ResolveSurfaceMaterial(float3 albedo, float3 sampledOrm, bool useOrm, float3 specColor, float specPower,
-                                       bool useEnvMap, bool iblOn) {
+                                       bool useEnvMap, bool iblOn, float alpha) {
     SurfaceMaterial m;
     const bool unified = IsPbrUnified(iblOn);
     // 統一モードで、ORMを持たずSpecular/Powerを持つ材質は、作者の指定(Powerの鋭さ・Specular色)から粗さとF0を決める。
@@ -141,11 +149,14 @@ SurfaceMaterial ResolveSurfaceMaterial(float3 albedo, float3 sampledOrm, bool us
     // D3DRS_SPECULARENABLE)のスペキュラはFresnel/F0を経由せず albedo・diffuse に無関係な加算項で、
     // specColorを一律F0へ混ぜるとdiffuse(=kd*albedo)側まで潰れてしまう(窓ガラス等specColorが強い材質で
     // 「浮いて見える/薄い部分が消える」視点依存の不具合になる)。
-    m.f0 = lerp(float3(0.04, 0.04, 0.04), albedo, m.metallic);
+    const float dielectricBlend = useOrm ? 0.0 : saturate((1.0 - alpha) / (1.0 - kTranslucentDielectricAlpha));
+    m.metallic *= 1.0 - dielectricBlend;
+    m.f0 = lerp(float3(kDielectricF0, kDielectricF0, kDielectricF0), albedo, m.metallic);
     // 鏡面専用のF0。統一モードのSpecular/Power材質だけSpecular色(黒なら鏡面なし)。拡散側の f0 は上のまま変えない。
     // Specular色はBlinn-Phongの「ハイライトの強さ」で、反射率ではない。1.0(白)をそのままF0にすると全反射の鏡になり、
     // 鏡面IBLが空全体を映して白飛びするので、KSPECULAR_F0_SCALE を掛けた値を鏡面のF0にする。
     float3 specularF0 = specColor * KSPECULAR_F0_SCALE;
+    specularF0 = lerp(specularF0, min(specularF0, float3(kDielectricF0, kDielectricF0, kDielectricF0)), dielectricBlend);
     m.specF0 = specFromColor ? specularF0 : m.f0;
     m.specF90 = specFromColor ? saturate(kSpecularF90FromF0Scale * dot(specularF0, float3(kLuminanceThird, kLuminanceThird, kLuminanceThird))) : 1.0;
     m.specularAo = m.ao;
@@ -286,7 +297,7 @@ float3 AmbientLight(SurfaceView sv, SurfaceMaterial m, bool iblOn, bool pluginSk
         // 昼側の環境光を拡散IBLへ置き換える。空が物理的に暗くなるのでdayAlphaは掛けない。
         float3 iblAmbient = gIblParams.y * SampleIblDiffuse(sv.n) * iblKd * m.ao;
         // 標準の空(暗順応が有効)は、月のない真夜中が真っ黒にならないよう環境光を下限へ切り上げる(足さないので月夜・昼は変わらない)。
-        if (gAdaptation.y != 0u) iblAmbient = max(iblAmbient, kNightAmbientFloor * float3(0.8, 1.0, 1.4) * m.ao);
+        if (gAdaptation.y != 0u && gAdaptation.y != 2u) iblAmbient = max(iblAmbient, kNightAmbientFloor * float3(0.8, 1.0, 1.4) * m.ao);
         return iblAmbient + nightFloor;
     }
     // マテリアルambient項もdayAlphaで減衰させる(直射光と同様、時刻に関係なく一定だと夜でも明るいままになる)。
@@ -306,6 +317,9 @@ float3 IblSpecularLight(SurfaceView sv, SurfaceMaterial m, bool iblOn, bool plug
     return SampleIblSpecular(reflect(-sv.v, sv.n), sv.ndv, m.roughness, fresnelIbl, m.specF90) * m.specularAo;
 }
 
+)HLSL";
+
+inline constexpr const char* kMeshShadeSurfaceMainShader = R"HLSL(
 // ライティング本体（不透明パス・半透明パス共通）。
 // albedo/emissive とテクスチャ有無フラグ・法線/ORM のサンプル済み値を受け取る。テクスチャの Sample は
 // 呼び出し側で済ませておく(bindless テーブルの配列経由)。
@@ -320,7 +334,7 @@ SurfaceShading ShadeSurface(float3 wpos, float3 nrm, float2 uv,
                             float3 sampledNormal, bool useNormal,
                             float3 sampledOrm, bool useOrm,
                             float3 specColor, float specPower, bool useEnvMap, bool noReceiveShadow,
-                            float screenAo = 1.0) {
+                            float screenAo = 1.0, float alpha = 1.0) {
     // IBL(拡散・鏡面・太陽色・EnvMapの既定ORM)の有効フラグ。偽のときはIBLを使わない式。
     bool iblOn = gIblFlags.x != 0u;
     // プラグインの空(Envの焼き済みキューブ+Lighting.Set)。IBL有効のときだけ真になる(C++側でそうなるようにしている)。
@@ -329,7 +343,7 @@ SurfaceShading ShadeSurface(float3 wpos, float3 nrm, float2 uv,
 
     float3 n = normalize(nrm);
     if (useNormal) n = ApplyNormalMap(wpos, uv, n, sampledNormal);
-    SurfaceMaterial m = ResolveSurfaceMaterial(albedo, sampledOrm, useOrm, specColor, specPower, useEnvMap, iblOn);
+    SurfaceMaterial m = ResolveSurfaceMaterial(albedo, sampledOrm, useOrm, specColor, specPower, useEnvMap, iblOn, alpha);
     m.directRoughness = SpecularAaRoughness(m.roughness, n); // 法線マップ適用後の法線の、画面上の変化量で広げる
     SurfaceView sv = MakeSurfaceView(n, wpos, normalize(-gLightDir.xyz));
     // 画面のAO(アンビエントオクルージョン)。環境光(拡散)と鏡面IBLだけに効き、直射光は暗くしない。
@@ -356,8 +370,9 @@ SurfaceShading ShadeSurface(float3 wpos, float3 nrm, float2 uv,
     DirectLighting sunLighting = EvaluateDirectLighting(n, wpos, sv.l, m, albedo, specColor, specPower, directFade, sunColor);
     // 影は太陽の直射光(拡散と鏡面)にだけ掛ける。環境光・IBL・発光・月の直射光には掛けない。
     // 法線のずらしには、法線マップを掛ける前の頂点法線を使う。
-    // 影を受けない材質(noReceiveShadow。NoReceiveShadow など)は係数1。
-    float sunShadow = noReceiveShadow ? 1.0 : SunShadowScale(wpos, normalize(nrm), sv.l);
+    // 影を受けない材質(noReceiveShadow。NoReceiveShadow など)は係数1。雲の影はシャドウ距離の外にも掛ける。
+    float sunShadow = noReceiveShadow ? 1.0 : SunShadowScale(wpos, normalize(nrm), sv.l) *
+                                               CloudShadowAt(wpos, sv.l, gCloudShadowArea, gCloudShadowIndex, gSmp);
     float3 diffuse = sunLighting.diffuse * sunShadow;
     float3 specular = sunLighting.specular * sunShadow;
     // 月の直射光(標準の空のとき、gMoonLight.w > 0 の間だけ)。色は月の方向の透過率×地球の影 × 月の放射照度の比。
@@ -368,6 +383,20 @@ SurfaceShading ShadeSurface(float3 wpos, float3 nrm, float2 uv,
                                                              MeshSunColor(toMoon) * (gMoonLight.w * adaptationGain));
         diffuse += moonLighting.diffuse;
         specular += moonLighting.specular;
+    }
+    // ローカルライト(灯具がまわりの面を照らす光)。影のマップは掛けない。発光と同じく暗順応の倍率を掛けない
+    // (灯具の明るさは、発光と同じ表示の明るさの基準で決めてある)。
+    LocalLightGridParams localGrid = MeshLocalLightGrid();
+    uint2 localCell = LocalLightCellAt(localGrid, wpos);
+    // 画面空間の遮蔽(深度プリパスの深度を光源へ向かってたどる)。拡散と鏡面にだけ掛け、太陽・月・環境光には掛けない。
+    const float occlusionNoise = localCell.y > 0u ? LocalLightOcclusionNoise(wpos) : 0.5;
+    for (uint li = 0u; li < localCell.y; ++li) {
+        LocalLightData light;
+        [branch] if (!LoadLocalLightReaching(localGrid, localCell.x + li, wpos, light)) continue;
+        DirectLighting local = EvaluateLocalLight(light, n, wpos, sv.v, m, albedo, specColor, specPower);
+        OccludeLocalLight(local, light, li, wpos, normalize(nrm), occlusionNoise);
+        diffuse += local.diffuse;
+        specular += local.specular;
     }
     float3 ambientLight = AmbientLight(sv, m, iblOn, pluginSky, useEnvMap, dayAlpha) * ambientAoScale;
     float3 iblSpecular = IblSpecularLight(sv, m, iblOn, pluginSky, useEnvMap);

@@ -11,6 +11,8 @@
 //
 #pragma once
 
+#include "../../core/LayoutWarning.h"
+
 #include <string>
 #include <vector>
 
@@ -51,7 +53,7 @@ struct ImportedPlacement {
 // warnings に記録する(プレースホルダ表示するかは呼び出し側の判断)。
 std::vector<ImportedPlacement> ImportPlacements(const Rs2Scene& scene,
                                                 const std::string& installRootUtf8,
-                                                std::vector<std::string>& warnings);
+                                                std::vector<rs::core::LayoutWarning>& warnings);
 
 // 1 Scene の軌道網(RailConnector/RailWay)を TrackGraph へ変換する。
 // installRootUtf8: .rs2 のインストールルート(Rail/Tie/Girder/Pier/Line/Pole/Layout の
@@ -63,20 +65,21 @@ std::vector<ImportedPlacement> ImportPlacements(const Rs2Scene& scene,
 // (WarpList取り込み(Rs2WarpImport)がAddress→Guidをレイアウト横断で引くために使う)。
 // outPendingTrainRoutines が非nullなら、TrainGroup別ポイント・停車ルーチンの未解決参照を書き戻す。
 rs::world::TrackGraph ImportTrackGraph(const Rs2Scene& scene, const std::string& installRootUtf8,
-                                       std::vector<std::string>& warnings,
+                                       std::vector<rs::core::LayoutWarning>& warnings,
                                        AddressMap* outAddresses = nullptr,
                                        Rs2PendingTrainRoutines* outPendingTrainRoutines = nullptr);
 
 // RailWay のプラグイン参照名(フォルダ名のみ)を installRootUtf8 配下の絶対パスへ解決する。
 // kindDir は "Rail"/"Tie"/"Girder"/"Pier"/"Line"/"Pole" のいずれか。pluginName が空なら
 // 空文字列を返す(=未指定、trackPluginsへ追加しない)。
+std::string ResolveTrackPluginFolder(const std::vector<std::string>& roots, const char* kindDir,
+                                      const std::string& pluginName);
 std::string ResolveTrackPluginFolder(const std::string& installRootUtf8, const char* kindDir,
                                     const std::string& pluginName);
 
-// edge の形を両端ノードの姿勢から作れなかったときに warnings へ積む文言の先頭部分
-// (取り込み後に件数を数えるために固定)。その edge は Splitter 由来の形のまま残る。
+// 線路の形を通常の条件で作れず、代わりの方法で復元したときの固定文言。
 inline constexpr const char* kShapeBuildFallbackWarning =
-    "edge形状の生成に失敗したためRailSim IIのSplitter形状で代替";
+    "線路の形が通常の方法で作れません";
 
 // Splitter列(疎なサンプル点)を3次エルミートで再サンプリングし、
 // TrackNodeSample列(密なサンプル点)を生成する。直線区間(隣接Splitterの接線が
@@ -100,6 +103,6 @@ inline constexpr int kSimSpeedTable[5] = {0, 1, 2, 10, 100};
 // 権威はDate側にあるため)。
 void ApplyRs2TimeToGameClock(const Rs2Time& time, rs::world::GameClock& clock,
                               rs::world::SolarOverrides& overrides,
-                              std::vector<std::string>& warnings);
+                              std::vector<rs::core::LayoutWarning>& warnings);
 
 } // namespace rs::legacy_layout

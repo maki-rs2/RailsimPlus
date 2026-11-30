@@ -14,7 +14,6 @@ body {
     --loading-train-sleepers-shift: -20%;
     --help-window-width: 640dp;
     --help-window-max-width: 90vw;
-    --help-window-max-height: 70vh;
     /* 設定幅は共通の左タブ、数字を置く範囲の左端は22% + 間隔4%。 */
     --camera-stage-left: 26%;
     --camera-photo-flash-time: 0.1s;
@@ -132,8 +131,6 @@ body {
     --tag-chip-height: 20dp;
     --tag-chip-dot-size: 8dp;
     --laying-editor-bottom: 86dp;
-    /* 敷設エディタの敷設プラグインセット欄で、一覧の高さの上限(越えたら一覧の中だけ縦にスクロールする、§2.2)。 */
-    --laying-plugin-set-max-height: 33vh;
     /* 合成プレビューの大きさ(幅:高さ = 2:3。撮影の解像度と同じ比。RCSSにcalc()が無いので、高さは幅の1.5倍を書く)。 */
     --laying-set-preview-width: 110dp;
     --laying-set-preview-height: 165dp;
@@ -183,8 +180,6 @@ body {
     /* プラグイン設定パネルの幅と、最初の左端の位置。= --edge-notch-width(24dp) + --pad-window(12dp) */
     --plugin-settings-width: 420dp;
     --plugin-settings-left: 36dp;
-    /* プラグイン設定パネルのスイッチ一覧の高さの上限(越えたら一覧の中だけ縦にスクロールする)。 */
-    --plugin-settings-body-max-height: 360dp;
     /* ルート管理ウィンドウの幅(画面幅に対する比率)と、最初の左端・上端の位置。 */
     --plugin-roots-width: 44%;
     --plugin-roots-left: 28%; /* (100% - 幅44%) / 2 で左右の中央 */
@@ -205,12 +200,14 @@ body {
     --missing-badge-right: 108dp;
     /* 見つからないプラグインの一覧ウィンドウの幅(画面幅に対する比率)と、最初の左端の位置。 */
     --missing-plugins-width: 60%;
+    --load-problems-max-height: 70%;
+    --load-problems-confirm-width: 120dp;
     --missing-plugins-left: 20%;
-    /* 一覧の高さの上限(画面の高さに対する比率。越えたら一覧の中だけ縦にスクロールする)。 */
-    --missing-list-max-height: 60vh;
     /* 画面中央に固定する窓(ゲーム設定など)の幅。画面幅の割合だけにせず、dp の下限と上限を付ける。 */
     --modal-window-width: 50%;
     --modal-window-min-width: 560dp;
+    --window-min-width: 240dp;
+    --window-min-height: 100dp;
     --modal-window-max-width: 800dp;
     /* 下部バーの今のシーン名の入れ物の幅(固定)。 */
     --scene-name-box-width: 160dp;
@@ -232,7 +229,7 @@ body {
     /* 日時の窓の「自転」「公転」の見出しの幅と、並んだボタンの左右の余白。窓の幅に選択肢が収まるよう、
        ゲーム設定の行より詰める。 */
     --time-window-label-width: 40dp;
-    --time-window-segment-pad-x: 8dp;
+    --time-window-segment-pad-x: 4dp;
     --time-window-left: 68%;
     /* ウィンドウのタイトルバーの閉じるボタンの大きさ。上端・右端からの位置は
        --close-button-inset を使う。 */
@@ -423,9 +420,23 @@ button.banner-info {
 }
 
 /* 文字だけのボタン(button.flat)。hoverの文字色もflatのもの。 */
+/* 地色・枠・高さは隣のシーン名のカプセルにそろえ、丸く出す。アイコンは行の高さに頼らず flex で真ん中に置く。 */
 button.bottom-bar-entry {
     margin-left: var(--pad-window);
     margin-right: var(--gap-x);
+    width: var(--control-small);
+    height: var(--control-small);
+    padding: 0dp;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--radius-pill);
+    background-color: var(--bg-widget);
+    border: var(--border-width) var(--border);
+}
+
+button.bottom-bar-entry:hover, button.bottom-bar-entry:active {
+    background-color: var(--bg-widget-hover);
 }
 
 button.bottom-bar-entry .ui-icon {
@@ -639,7 +650,23 @@ button.fold-button:hover, button.fold-button:active {
     color: var(--text);
 }
 
+/* 大きさを変えられる小窓は縦の入れ物にし、本文が余った高さを取る(つまみで広げると本文も伸びる)。
+   高さの上限は付けない。 */
+.float-window-laying, .float-window-pluginsettings, .float-window-loadproblems, .float-window-help, .float-window-pluginroots {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.float-window-laying > .float-window-body, .float-window-loadproblems > .float-window-body,
+.float-window-help > .float-window-body, .float-window-pluginroots > .float-window-body {
+    flex: 1 1 auto;
+    min-height: 0dp;
+    overflow-y: auto;
+}
+
 .float-window-titlebar {
+    flex: none;
     display: block;
     position: relative; /* 右端の閉じるボタン(.float-window-close)の基準にする */
     box-sizing: border-box;
@@ -682,8 +709,9 @@ button.fold-button:hover, button.fold-button:active {
     border-top: var(--border-width) var(--border);
 }
 
-/* ブラウザのカードをドラッグして乗せたとき(落とすとセットへ追加)。見た目は編成カードの落とし先と同じ。 */
-.laying-plugin-set.is-drop-target {
+/* ブラウザのカードを敷設エディタの窓へドラッグして乗せたとき(落とすとセットへ追加・テンプレートを読込)。
+   見た目は編成カードの落とし先と同じ。 */
+.float-window-laying.is-drop-target {
     border-color: var(--text-accent);
     background-color: var(--accent-subtle);
 }
@@ -705,16 +733,21 @@ img.laying-set-preview {
 
 .laying-set-rows {
     flex: 1 1 0dp;
-    max-height: var(--laying-plugin-set-max-height);
-    overflow-y: auto;
+}
+
+/* 名前が残りの幅を受け持ち、長い名前は省略する。操作ボタンは右端にまとめて並ぶ。 */
+.laying-set-rows .form-row > .form-label {
+    flex: 1 1 0dp;
+    width: auto;
+    min-width: 0dp;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
 }
 
 /* プラグイン設定パネル: 最初は画面の左側(左ノッチ幅ぶんとすこしの余白を空け、上部
    バナーの下)。重なり順は重ね表示層の中でdata-style-z-indexが決める。 */
 .float-window-pluginsettings {
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
     top: var(--banner-height);
     left: var(--plugin-settings-left);
     width: var(--plugin-settings-width);
@@ -722,25 +755,85 @@ img.laying-set-preview {
     min-height: 120dp;
 }
 
-.plugin-settings-hidden {
-    display: none;
-}
-
-/* スイッチ一覧: 高さに上限を付け、長ければ縦にスクロールする。 */
+/* スイッチ一覧: 小窓の高さに合わせて伸び、長ければ縦にスクロールする。 */
 .plugin-switch-list {
     flex: 1 1 auto;
     min-height: 0dp;
-    max-height: var(--plugin-settings-body-max-height);
     overflow-y: auto;
 }
 
-.float-window-resize-handle {
+/* 大きさを変えるつまみ(src/app/rmlui/RmlUiWindowResize.cpp がウィンドウの縁に足す)。辺は細く、角は太くして角を優先して掴めるようにする。 */
+.window-resize-edge {
     position: absolute;
-    right: 0dp;
-    bottom: 0dp;
-    width: 18dp;
-    height: 18dp;
-    cursor: nwse-resize;
+    drag: drag;
+    z-index: 5;
+}
+
+.window-resize-n, .window-resize-s {
+    left: 12dp;
+    right: 12dp;
+    height: 6dp;
+    cursor: ns-resize;
+}
+
+.window-resize-n { top: 0dp; }
+.window-resize-s { bottom: 0dp; }
+
+.window-resize-e, .window-resize-w {
+    top: 12dp;
+    bottom: 12dp;
+    width: 6dp;
+    cursor: ew-resize;
+}
+
+.window-resize-e { right: 0dp; }
+.window-resize-w { left: 0dp; }
+
+.window-resize-ne, .window-resize-nw, .window-resize-se, .window-resize-sw {
+    width: 12dp;
+    height: 12dp;
+}
+
+.window-resize-ne { top: 0dp; right: 0dp; cursor: nesw-resize; }
+.window-resize-sw { bottom: 0dp; left: 0dp; cursor: nesw-resize; }
+.window-resize-nw { top: 0dp; left: 0dp; cursor: nwse-resize; }
+.window-resize-se { bottom: 0dp; right: 0dp; cursor: nwse-resize; }
+
+/* 大きさを変えられるウィンドウの最小の大きさ(小さくしすぎて操作できなくなるのを防ぐ)。最小化中はタイトルバーだけ。 */
+.float-window.is-movable {
+    min-width: var(--window-min-width);
+    min-height: var(--window-min-height);
+}
+
+.float-window.is-movable.is-minimized {
+    min-height: 0dp;
+}
+
+/* 最小化中はつまみを出さない(高さはタイトルバーだけで決まる)。 */
+.is-minimized > .window-resize-edge {
+    display: none;
+}
+
+/* 大きさを手で変えたウィンドウ: タイトルバーを固定し、本体だけが余った高さを埋めてスクロールする。 */
+.float-window.is-resized {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.float-window.is-resized > .float-window-titlebar {
+    flex: none;
+}
+
+.float-window.is-resized > .float-window-body {
+    flex: 1 1 auto;
+    min-height: 0dp;
+    overflow: auto;
+}
+
+/* 閉じたプラグイン設定パネル。大きさを変えたウィンドウの display: flex(上)に負けないよう、同じ詳しさでそのあとに置く。 */
+.float-window.plugin-settings-hidden {
+    display: none;
 }
 
 /* スイッチ一覧の空き(名前が空白だけのスイッチ)。高さは見出しの上の間隔(.form-section)とそろえる。 */
@@ -760,11 +853,6 @@ img.laying-set-preview {
     left: var(--pad-window);
     width: var(--help-window-width);
     max-width: var(--help-window-max-width);
-}
-
-.help-window-body {
-    max-height: var(--help-window-max-height);
-    overflow-y: auto;
 }
 
 .help-table {
@@ -896,17 +984,69 @@ button.root-button {
     border-radius: var(--radius);
 }
 
-/* 見つからないプラグインの一覧ウィンドウ: 最初はバナーの下。 */
-.float-window-missingplugins {
+/* 読み込みの問題ウィンドウ: 最初はバナーの下。警告のウィンドウなので、タイトル帯は警告色、本文は
+   警告色を暗くした面(--warning-surface)にし、選んでいるタブも警告色にする。 */
+.float-window-loadproblems {
     top: var(--banner-height);
     left: var(--missing-plugins-left);
     width: var(--missing-plugins-width);
+    background-color: var(--warning-surface);
+    color: var(--text);
 }
 
-/* 一覧: 高さに上限を付け、長ければ縦にスクロールする。 */
-.missing-list {
-    max-height: var(--missing-list-max-height);
+.float-window-loadproblems > .float-window-titlebar {
+    /* 帯に色を塗るので、ウィンドウの丸い角からはみ出さないよう上の角を同じ丸みにする。 */
+    border-radius: var(--radius-box) var(--radius-box) 0dp 0dp;
+    background-color: var(--warning);
+    color: var(--text-on-accent);
+}
+
+.float-window-loadproblems button.float-window-close, .float-window-loadproblems button.float-window-close:hover {
+    image-color: var(--text-on-accent);
+}
+
+/* 読み込みの問題ウィンドウは画面の高さの上限までにし、タブの中身だけをスクロールして、確認ボタンは常に下に見せる。 */
+.float-window-loadproblems {
+    max-height: var(--load-problems-max-height);
+}
+
+.float-window-loadproblems > .float-window-body {
+    display: flex;
+    flex-direction: column;
+    overflow-y: hidden;
+}
+
+.float-window-loadproblems > .float-window-body > .browser-tabs {
+    flex: none;
+}
+
+.load-problems-scroll {
+    flex: 1 1 auto;
+    min-height: 0dp;
     overflow-y: auto;
+}
+
+/* 確認ボタンの行は本文の幅いっぱいに取り、ボタンを右下へ寄せる。上の一覧のボタンと見分けられるよう、
+   一覧との間をあけ、ボタンを広くする。 */
+.load-problems-footer {
+    flex: none;
+    width: 100%;
+    margin-top: var(--pad-window);
+}
+
+.load-problems-footer > button {
+    min-width: var(--load-problems-confirm-width);
+}
+
+/* 操作設定の一番下の「すべて既定に戻す」は、一覧の最後の行と下端から離す。 */
+.input-settings-footer {
+    margin-top: var(--pad-window);
+    margin-bottom: var(--pad-window);
+}
+
+.float-window-loadproblems button.browser-tab.is-selected {
+    background-color: var(--warning);
+    color: var(--text-on-accent);
 }
 
 /* 一覧の行: フォルダ名は残りの幅いっぱいに取り、長ければ末尾を省略して1行に収める(フルパスはtitle属性)。
@@ -962,7 +1102,8 @@ body.is-loading .screen-back, body.is-loading .overlay-layer, body.is-loading .m
     left: 0dp;
     right: 0dp;
     bottom: 0dp;
-    background-color: var(--bg-scrim);
+    /* 読込中は後ろに描きかけの画面があるので、透けない色で覆う。 */
+    background-color: var(--bg-loading);
 }
 
 .loading-box {
@@ -1198,12 +1339,6 @@ img.layout-file-image {
     flex: 1 1 0dp;
 }
 
-/* ロードの下の行の新規レイアウト。ほかのボタンを右へ寄せたまま、これだけ左端に置く。 */
-.recovery-footer > button.layout-new-button {
-    margin-left: 0dp;
-    margin-right: auto;
-}
-
 /* 復元の画面のカードは、右端に復元とごみ箱を置く。 */
 .recovery-card-buttons {
     flex: none;
@@ -1334,6 +1469,19 @@ button.toast-close {
 .modal-scrim {
     pointer-events: auto;
     background-color: var(--bg-scrim);
+}
+
+body.is-ui-hidden > .modal-layer.has-save-dialog {
+    visibility: visible;
+}
+
+body.is-ui-hidden > .modal-layer > * {
+    visibility: hidden;
+}
+
+body.is-ui-hidden > .modal-layer.has-save-dialog > .modal-scrim,
+body.is-ui-hidden > .modal-layer.has-save-dialog > .layout-files-window.is-save-mode {
+    visibility: visible;
 }
 
 /* タイトルバーの右端の閉じるボタン(画像だけのボタン、button.flat)。 */
@@ -1745,8 +1893,8 @@ button.browser-back {
     margin-right: var(--pad-widget-y);
 }
 
-/* 閉塞を作るボタン(選んだレールの画面上の位置へ追従する)。重なり順は信号カードと同じ層。 */
-.signal-block-button {
+/* 選択した対象の近くに出す操作ボタン。重なり順はカードと同じ層。 */
+.viewport-selection-button {
     position: absolute;
     z-index: var(--z-rail-label);
     pointer-events: auto;
@@ -1856,7 +2004,7 @@ button.browser-back {
     drag: clone;
 }
 
-.browser-card.browser-folder {
+.browser-card.browser-folder, .browser-card.browser-card-static {
     drag: none;
 }
 
@@ -1984,8 +2132,7 @@ button.browser-card-duplicate {
     overflow-y: auto;
 }
 
-/* 列車モードの左タブの階層(列車一覧 > ブラウザ)。一覧のページは編成一覧だけをタブ全体に広げ、ブラウザのページは編成一覧を隠す。
-   編成テンプレートの分類では、ブラウザの検索・グリッドなどをテンプレートのカード(.browser-template-grid)に入れ替える。 */
+/* 列車モードの左タブの階層(列車一覧 > ブラウザ)。一覧のページは編成一覧だけをタブ全体に広げ、ブラウザのページは編成一覧を隠す。 */
 .tab-content-browser.train-list-page > * {
     display: none;
 }
@@ -2002,36 +2149,11 @@ button.browser-card-duplicate {
     display: none;
 }
 
-.tab-content-browser.templates-page > .browser-selected,
-.tab-content-browser.templates-page > .browser-crumbs,
-.tab-content-browser.templates-page > .browser-search-row,
-.tab-content-browser.templates-page > .browser-hover,
-.tab-content-browser.templates-page > .browser-detail,
-.tab-content-browser.templates-page > .browser-status,
-.tab-content-browser.templates-page > .browser-back-row,
-.tab-content-browser.templates-page > .browser-grid,
-.tab-content-browser.templates-page > .browser-placement-options {
-    display: none;
-}
-
 .train-tab-header {
     display: flex;
     flex-direction: row;
     column-gap: var(--gap-x);
     margin-bottom: var(--gap-y);
-}
-
-.tab-content-browser > .browser-template-grid {
-    flex: 1 1 0dp;
-    min-height: 0dp;
-    display: flex;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-content: flex-start;
-    overflow-y: auto;
-    margin-top: var(--gap-y);
-    /* カードの幅は .browser-grid の幅で決まる。同じ幅になるよう、同じだけ右へ広げる。 */
-    margin-right: var(--browser-grid-bleed);
 }
 
 /* 新規編成(一覧の末尾)。枠のある普通のボタンを横いっぱいに置く。 */
@@ -2107,7 +2229,8 @@ input.formation-card-name-input {
 }
 
 .formation-card.is-editing .formation-card-name-input,
-.laying-plugin-set.is-editing .formation-card-name-input {
+.laying-plugin-set.is-editing .formation-card-name-input,
+.scenery-template-save.is-editing .formation-card-name-input {
     display: block;
 }
 
@@ -2473,8 +2596,14 @@ button.dia-card-name {
    display より優先させるため、型つきで書く。 */
 input.dia-card-name-input {
     display: none;
-    width: var(--rail-label-width);
+    width: 100%;
     box-sizing: border-box;
+}
+
+/* カードの幅は中身(名前のボタン)で決まる。変更中はボタンを消して入力欄だけになり、幅の決め手がなくなって
+   0になるので、カード側に幅を持たせる。 */
+.dia-card.is-editing {
+    width: var(--rail-label-width);
 }
 
 .dia-card.is-editing .dia-card-name {
@@ -2631,7 +2760,7 @@ button.train-card-fold {
     margin: var(--gap-y) 0dp;
 }
 
-.train-card-speed-select .segment {
+.segmented.fill.train-card-speed-select .segment {
     flex: 1 1 0dp;
     padding-left: 0dp;
     padding-right: 0dp;
@@ -3030,7 +3159,25 @@ button.dia-layer-link, button.dia-element-link {
 }
 
 .dia-layer-body {
-    padding: 0dp var(--gap-y) var(--gap-y) 0dp;
+    padding: 0dp var(--gap-y) var(--gap-y) var(--gap-y);
+}
+
+/* 層の中の欄(条件の欄・要素の並び)は、層のカードの中の小さなカードにして、境目を分かりやすくする。 */
+.dia-layer-body .dia-conditions, .dia-layer-body .dia-loop {
+    margin-bottom: var(--gap-y);
+    padding: var(--gap-y);
+    border-radius: var(--radius-small);
+    background-color: var(--bg-widget);
+}
+
+.dia-layer-body .dia-condition + .dia-condition {
+    margin-top: var(--gap-y);
+    padding-top: var(--gap-y);
+    border-top: var(--border-width) var(--border);
+}
+
+.dia-layer-body .dia-element > .dia-row > button.row-action {
+    background-color: var(--bg-widget);
 }
 
 .dia-chip {
@@ -3048,15 +3195,12 @@ button.dia-layer-link, button.dia-element-link {
 }
 
 .dia-layer-link .tag-chip {
+    display: inline-block;
     max-width: 100%;
+    margin: 0dp;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
-}
-
-.dia-layer-link .tag-chip {
-    display: inline-block;
-    margin: 0dp;
 }
 
 .dia-sequence {
@@ -3107,6 +3251,11 @@ button.dia-layer-link, button.dia-element-link {
     border-color: var(--text-disabled);
 }
 
+/* 薄い層のタグは、薄い要素のチップ(.dia-chip)と同じ面にする。 */
+.dia-gray .tag-chip {
+    background-color: var(--bg-widget);
+}
+
 .dia-field-row {
     display: flex;
     align-items: flex-start;
@@ -3126,13 +3275,9 @@ button.dia-layer-link, button.dia-element-link {
     min-width: 0dp;
 }
 
-.dia-editor .segmented.compact {
-    font-size: var(--font-size);
-}
-
 .dia-editor .segment {
-    flex: 1;
-    min-width: 0dp;
+    padding-left: 0dp;
+    padding-right: 0dp;
 }
 
 .dia-editor .dia-row {
@@ -3311,14 +3456,7 @@ button.time-clock {
     width: var(--time-window-label-width);
 }
 
-/* 自転・公転の並んだボタンは、見出しの右の残りの幅いっぱいに広げる。 */
-.time-window .segmented {
-    flex: 1 1 0dp;
-    min-width: 0dp;
-}
-
 .time-window .segment {
-    flex: 1 1 auto;
     padding-left: var(--time-window-segment-pad-x);
     padding-right: var(--time-window-segment-pad-x);
 }
@@ -3443,6 +3581,7 @@ button.signal-card-name {
    マウスを乗せている間だけ出す。 */
 .tag-row {
     display: block;
+    position: relative;
 }
 
 .tag-chip {
@@ -3467,24 +3606,78 @@ button.signal-card-name {
     border: var(--border-width) var(--text-accent);
 }
 
-/* 編成カードのタグ追加ボタンと追加欄。追加欄は、付けられるタグのチップと新規タグ名の入力欄を並べる。 */
-button.tag-chip-add {
+/* 編成カードの入口。button.flat が戻す形(角丸・余白・高さ)を、チップと同じ形に指定し直す。
+   編集中はチップと末尾の入力欄を折り返す。 */
+button.tag-chip-add, button.tag-chip-add:hover, button.tag-chip-add:active {
+    padding: 0dp var(--pad-box-x);
+    border-radius: var(--radius-pill);
+    line-height: var(--tag-chip-height);
+    height: var(--tag-chip-height);
     color: var(--text-secondary);
     background-color: var(--bg-child);
     cursor: pointer;
 }
 
-.tag-picker {
-    display: block;
-    margin-bottom: var(--gap-y);
+button.tag-chip-add:hover {
+    color: var(--text-accent);
 }
 
-input.tag-new-input {
-    display: inline-block;
-    width: 120dp;
+.tag-row.is-editing {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    box-sizing: border-box;
+    padding: var(--pad-field-top) var(--pad-underline-x) 0dp var(--pad-underline-x);
+    border-bottom: var(--focus-width) var(--accent);
+}
+
+.tag-row.is-editing > .tag-chip {
+    flex: none;
+}
+
+.tag-row input.tag-token-input {
+    flex: 1 1 0dp;
+    min-width: 4em;
     height: var(--tag-chip-height);
-    padding-top: 0dp;
+    padding: 0dp;
+    border: 0dp;
+    background-color: transparent;
     font-size: var(--font-size-small);
+}
+
+.tag-chip.is-selected {
+    background-color: var(--accent-active);
+    color: var(--text-on-accent);
+}
+
+.tag-chip.is-selected .tag-chip-dot {
+    border-color: var(--text-on-accent);
+}
+
+.tag-chip.is-selected button.tag-chip-remove {
+    image-color: var(--text-on-accent);
+}
+
+/* 候補のポップアップは、置いた欄(編成カードのタグ欄・ダイヤの「層を追加」)の直下へ左端をそろえて重ねる。 */
+.dia-add-layer {
+    position: relative;
+}
+
+.tag-popup {
+    left: 0dp;
+    top: 100%;
+    min-width: 100%;
+    clip: none;
+}
+
+.tag-popup .context-menu-item {
+    width: 100%;
+    text-align: left;
+}
+
+/* ダイヤの候補はキーで選ばないので、マウスを乗せた行を右クリックメニューのハイライトと同じ色にする。 */
+.dia-add-layer button.context-menu-item:hover {
+    background-color: var(--accent-subtle);
 }
 
 button.tag-chip-remove {
@@ -3783,3 +3976,6 @@ button.round-icon.ic-help { decorator: image(help none contain center center) co
 button.round-icon.ic-undo { decorator: image(undo none contain center center) content-box; }
 button.round-icon.ic-redo { decorator: image(redo none contain center center) content-box; }
 button.round-icon.ic-chevron-left { decorator: image(chevron-left none contain center center) content-box; }
+
+.layout-warning-heading { font-weight: bold; margin-top: 12dp; }
+.layout-warning-detail { margin: 4dp 0 4dp 16dp; word-break: break-all; white-space: pre-wrap; }

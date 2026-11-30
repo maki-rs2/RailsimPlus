@@ -9,12 +9,15 @@
 #include <RmlUi/Core/ElementDocument.h>
 
 #include "RmlUiBrowserHoverText.h"
+#include "RmlUiPluginBrowserInternal.h"
 #include "RmlUiPluginBrowserModel.h"
 #include "RmlUiUpdateVariable.h"
 #include "../action/PluginBrowserCardSizeAction.h"
 #include "../action/PluginFavoriteAction.h"
 #include "../plugin_browser/PluginBrowserService.h"
+#include "../plugin_browser/TemplateProfileCatalog.h"
 #include "../settings/UserSettings.h"
+#include "../locale/Localization.h"
 
 namespace rs::app::rmlui {
 namespace {
@@ -27,23 +30,6 @@ using rs::app::plugin_browser::EntryId;
 using rs::app::plugin_browser::PluginBrowserState;
 using rs::app::plugin_browser::PluginCatalogEntry;
 
-constexpr const char* kSortByAuthorKey = "browserSortByAuthor";
-constexpr const char* kSortDescendingKey = "browserSortDescending";
-constexpr const char* kFilterOptionsKey = "browserFilterOptions";
-constexpr const char* kFilterActiveKey = "browserFilterActive";
-constexpr const char* kCardsKey = "browserCards";
-constexpr const char* kTopSpaceKey = "browserTopSpace";
-constexpr const char* kBottomSpaceKey = "browserBottomSpace";
-constexpr const char* kStatusKey = "browserStatus";
-constexpr const char* kScanningKey = "browserScanning";
-constexpr const char* kDetailKey = "browserDetail";
-constexpr const char* kCardWidthKey = "browserCardWidth";
-constexpr const char* kThumbHeightKey = "browserThumbHeight";
-constexpr const char* kNameFontSizeKey = "browserCardNameFontSize";
-constexpr const char* kAuthorFontSizeKey = "browserCardAuthorFontSize";
-constexpr const char* kHoverNameKey = "browserHoverName";
-constexpr const char* kHoverDetailKey = "browserHoverDetail";
-constexpr const char* kTabsKey = "browserTabs";
 constexpr const char* kStatusNoRoots = "プラグインフォルダが未登録です(ゲーム設定から追加)";
 constexpr const char* kStatusNoTabs = "このモードで出せるプラグインはありません";
 constexpr const char* kStatusNoFavorites = "お気に入りがありません(カードの星で登録)";
@@ -52,6 +38,7 @@ constexpr const char* kStatusNoFilterMatch = "絞り込みに一致するプラ�
 constexpr const char* kStatusNoMatch = "検索に一致するプラグインがありません(言葉を変えて探す)";
 constexpr const char* kStatusEmptyFolder = "このフォルダにはプラグインがありません";
 constexpr const char* kStatusEmptyKind = "この種別のプラグインが見つかりません";
+constexpr const char* kStatusNoTemplates = "テンプレートがありません";
 
 std::string PxText(float pixels) { return std::format("{:.2f}px", pixels); }
 std::string DpText(float dp) { return std::format("{:.1f}dp", dp); }
@@ -63,16 +50,21 @@ const char* EmptyReason(const PluginBrowserState& state) {
     if (plugin_browser::UsableFilters(state.Filters(), hasSetProfile) != 0) return kStatusNoFilterMatch;
     if (state.CurrentTab().favorites) return searching ? kStatusNoFavoritesMatch : kStatusNoFavorites;
     if (searching) return kStatusNoMatch;
+    if (state.CurrentTab().templates) return kStatusNoTemplates;
     return state.ShowsHierarchy() && !state.Path().empty() ? kStatusEmptyFolder : kStatusEmptyKind;
 }
 
 } // namespace
 
-void RmlUiPluginBrowserView::RefreshSortAndFilter(bool hasSetProfile) {
+void RmlUiPluginBrowserView::RefreshSort() {
     const PluginBrowserState& state = service_->State();
     const plugin_browser::BrowserSortTraits& sort = plugin_browser::GetBrowserSort(state.SortOrder());
     UpdateVariable(modelHandle_, kSortByAuthorKey, model_->sortByAuthor, sort.byAuthor);
     UpdateVariable(modelHandle_, kSortDescendingKey, model_->sortDescending, sort.descending);
+}
+
+void RmlUiPluginBrowserView::RefreshFilter(bool hasSetProfile) {
+    const PluginBrowserState& state = service_->State();
     Rml::Vector<BrowserFilterOptionModel> options;
     for (const plugin_browser::BrowserFilterTraits& filter : plugin_browser::kBrowserFilters) {
         options.push_back({filter.key, filter.label, (state.Filters() & plugin_browser::FilterBit(filter.filter)) != 0,
@@ -96,7 +88,6 @@ void RmlUiPluginBrowserView::RefreshTabs() {
 void RmlUiPluginBrowserView::RefreshCards(Rml::ElementDocument& document) {
     const PluginBrowserState& state = service_->State();
     const BrowserProfileTraits& traits = plugin_browser::GetBrowserProfile(state.Profile());
-    const std::vector<PluginCatalogEntry>& entries = service_->Catalog().Entries();
     const std::vector<EntryId>& items = state.Items();
     const plugin_browser::BrowserCardSizeTraits& sizeTraits =
         plugin_browser::GetBrowserCardSize(PluginBrowserCardSizeAction(*userSettings_).Size());
@@ -114,13 +105,23 @@ void RmlUiPluginBrowserView::RefreshCards(Rml::ElementDocument& document) {
     for (std::size_t i = window.build.first; i < window.build.last; ++i) {
         if (plugin_browser::IsFolderItem(items[i])) continue;
         const EntryId id = items[i];
-        const PluginCatalogEntry& entry = entries[id];
+        const PluginCatalogEntry& entry = state.Entry(service_->Catalog(), id);
         const bool inSet = tracksSet && membership_.Contains(id, entry);
         cards.push_back(ToBrowserCardModel(id, entry, favorites.IsFavorite(entry.relativeKey), inSet,
                                             images_.SourceFor(*service_, id)));
         cards.back().selected = !selected_.Folder().empty() && entry.folderUtf8 == selected_.Folder();
+        if (const plugin_browser::BrowserTemplateCard* card = state.TemplateCard(id)) {
+            cards.back().isTemplate = true;
+            const plugin_browser::TemplateProfileTraits* templateTraits = plugin_browser::GetTemplateProfile(entry.kind);
+            cards.back().draggable = templateTraits != nullptr && templateTraits->draggable;
+            cards.back().selected = !selected_.Folder().empty() && selected_.Folder() == card->source.pathUtf8;
+            if (templateTraits != nullptr && card->info.has_value() && card->info->hasSummary) {
+                cards.back().count = std::to_string(card->info->carCount) + templateTraits->countSuffix;
+                cards.back().missing = card->info->missingCount > 0;
+            }
+        }
     }
-    UpdateVariable(modelHandle_, kCardsKey, model_->cards, cards);
+    UpdateVariable(modelHandle_, kBrowserCardsKey, model_->cards, cards);
     folder_.Refresh(modelHandle_, *model_, window.build);
     UpdateVariable(modelHandle_, kTopSpaceKey, model_->topSpace, PxText(window.topSpace));
     UpdateVariable(modelHandle_, kBottomSpaceKey, model_->bottomSpace, PxText(window.bottomSpace));
@@ -142,8 +143,9 @@ void RmlUiPluginBrowserView::RefreshDetail() {
 
 void RmlUiPluginBrowserView::RefreshHover() {
     BrowserHoverText text;
-    if (hoveredEntry_.has_value() && *hoveredEntry_ < service_->Catalog().Entries().size())
-        text = BuildBrowserHoverText(service_->Catalog().Entries()[*hoveredEntry_]);
+    if (hoveredEntry_.has_value() && (*hoveredEntry_ < service_->Catalog().Entries().size() ||
+                                    service_->State().TemplateCard(*hoveredEntry_) != nullptr))
+        text = BuildBrowserHoverText(service_->State().Entry(service_->Catalog(), *hoveredEntry_));
     UpdateVariable(modelHandle_, kHoverNameKey, model_->hoverName, text.name);
     UpdateVariable(modelHandle_, kHoverDetailKey, model_->hoverDetail, text.detail);
 }
@@ -151,7 +153,7 @@ void RmlUiPluginBrowserView::RefreshHover() {
 void RmlUiPluginBrowserView::RefreshStatus() {
     Rml::String status;
     bool scanning = false;
-    if (!operationError_.empty()) status = operationError_;
+    if (!operationError_.empty()) status = localization_->Text(operationError_);
     else if (service_->Started() && service_->Roots().empty()) status = kStatusNoRoots;
     else if (service_->Scanning()) {
         scanning = true;

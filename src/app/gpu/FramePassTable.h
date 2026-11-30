@@ -24,6 +24,7 @@ namespace rs::app {
 // パスが読み書きする資源。
 enum class FrameResource : std::uint8_t {
     AtmosphereLut,   // 大気LUT(透過率・多重散乱・Sky-View)。フレームをまたいで残る
+    CloudInputs,     // 雲のノイズ・天気マップ。フレームをまたいで残る
     AerialLut,       // 大気遠近のLUT。フレームをまたいで残る
     IblCubes,        // IBL(環境ソース・拡散・鏡面・露出)。フレームをまたいで残る
     SceneHdr,        // HDRのシーン色
@@ -55,7 +56,7 @@ constexpr FrameResourceMask ResourceMaskOf(std::initializer_list<FrameResource> 
 
 // フレームをまたいで残る資源(今フレームに書かれていなくても読んでよい)。
 inline constexpr FrameResourceMask kPersistentResources =
-    ResourceMaskOf({FrameResource::AtmosphereLut, FrameResource::AerialLut, FrameResource::IblCubes,
+    ResourceMaskOf({FrameResource::AtmosphereLut, FrameResource::CloudInputs, FrameResource::AerialLut, FrameResource::IblCubes,
                     FrameResource::BackBuffer});
 
 // パスの有効条件。
@@ -64,6 +65,8 @@ enum class FramePassFlag : std::uint8_t {
     EnvironmentUpdate,   // 大気LUT・IBLを更新するフレーム
     EnvironmentRecorded, // 環境のパスが何か記録した(RTV・ビューポートを書き換えた)
     DrawSky,             // 空を描く
+    CloudInputs,
+    Cloud,
     MeshReady,           // 描くメッシュがあり、読込ジョブ中でない
     Prepass,             // 深度プリパスを描く
     Velocity,            // 速度バッファを描く
@@ -106,12 +109,14 @@ struct FramePassFlags {
 
 enum class FramePassId : std::uint8_t {
     AtmosphereLut,
+    CloudWeather,
     AerialPerspective,
     Ibl,
     EnvironmentViewportReset,
     SceneBegin,
     FramePrepare,
     Sky,
+    Cloud,
     Prepass,
     Velocity,
     AmbientOcclusion,
@@ -130,7 +135,6 @@ enum class FramePassId : std::uint8_t {
     SceneCapture,
     Overlay2D,
     RmlUi,
-    Imgui,
     Count,
 };
 
@@ -159,6 +163,7 @@ inline constexpr std::array<FramePassDesc, static_cast<std::size_t>(FramePassId:
         // 環境(大気LUT → 大気遠近 → IBL)。RTV・ビューポートを書き換えるので、シーンの開始より前に済ませる。
         {FramePassId::AtmosphereLut, "AtmosphereLut", Res({}), Res({}), Res({R::AtmosphereLut}),
          Req({F::HdrReady, F::EnvironmentUpdate})},
+        {FramePassId::CloudWeather, "CloudWeather", Res({}), Res({}), Res({R::CloudInputs}), Req({F::HdrReady, F::CloudInputs})},
         {FramePassId::AerialPerspective, "AerialPerspective", Res({R::AtmosphereLut}), Res({}), Res({R::AerialLut}),
          Req({F::HdrReady, F::EnvironmentUpdate})},
         {FramePassId::Ibl, "Ibl", Res({R::AtmosphereLut}), Res({}), Res({R::IblCubes}),
@@ -172,6 +177,8 @@ inline constexpr std::array<FramePassDesc, static_cast<std::size_t>(FramePassId:
          Res({R::FrameConstants}), Req({F::HdrReady}), true},
         {FramePassId::Sky, "Sky", Res({R::AtmosphereLut}), Res({R::IblCubes}), Res({R::SceneHdr}),
          Req({F::HdrReady, F::DrawSky})},
+        {FramePassId::Cloud, "Cloud", Res({R::SceneHdr, R::CloudInputs, R::AtmosphereLut}),
+         Res({R::IblCubes, R::AerialLut}), Res({R::SceneHdr}), Req({F::HdrReady, F::DrawSky, F::Cloud})},
         // 主視点の深度プリパス → 速度(プリパスの深度に沿って書く)→ AO(プリパスの深度を読む)。
         {FramePassId::Prepass, "Prepass", Res({R::FrameConstants}), Res({}), Res({R::PrepassDepth}),
          Req({F::HdrReady, F::MeshReady, F::Prepass})},
@@ -184,14 +191,15 @@ inline constexpr std::array<FramePassDesc, static_cast<std::size_t>(FramePassId:
          Req({F::HdrReady, F::MeshReady, F::Prepass})},
         {FramePassId::Shadow, "Shadow", Res({R::FrameConstants}), Res({}), Res({R::ShadowMap}),
          Req({F::HdrReady, F::MeshReady, F::Shadow})},
-        // フォグの格子は、影のマップを引いて作る。
-        {FramePassId::VolumetricFog, "VolumetricFog", Res({R::FrameConstants, R::ShadowMap}),
-         Res({R::IblCubes, R::AtmosphereLut}), Res({R::FogGrid}),
-         Req({F::HdrReady, F::MeshReady, F::Shadow, F::VolumetricFog})},
+        // フォグの格子は、影のマップがあれば引いて作る。影のパスが走らない夜も、ローカルライトの光の筋のために作る。
+        {FramePassId::VolumetricFog, "VolumetricFog", Res({R::FrameConstants}),
+         Res({R::IblCubes, R::AtmosphereLut, R::ShadowMap}), Res({R::FogGrid}),
+         Req({F::HdrReady, F::MeshReady, F::VolumetricFog})},
         {FramePassId::ComputeSelfTest, "ComputeSelfTest", Res({}), Res({}), Res({}), Req({F::HdrReady, F::MeshReady})},
         // 不透明・半透明(WBOIT)・後段不透明・選択ハイライト。
         {FramePassId::MeshScene, "MeshScene", Res({R::FrameConstants}),
-         Res({R::AerialLut, R::IblCubes, R::AoResult, R::ShadowMap, R::FogGrid}), Res({R::SceneHdr, R::MainDepth}),
+         Res({R::AerialLut, R::IblCubes, R::AoResult, R::ShadowMap, R::FogGrid, R::PrepassDepth}),
+         Res({R::SceneHdr, R::MainDepth}),
          Req({F::HdrReady, F::MeshReady})},
         // TAA・モーションブラーは、速度とプリパスの深度が今フレームに書かれたときだけ走る。
         {FramePassId::TemporalAa, "TemporalAa", Res({R::SceneHdr, R::Velocity, R::PrepassDepth}), Res({}),
@@ -216,7 +224,6 @@ inline constexpr std::array<FramePassDesc, static_cast<std::size_t>(FramePassId:
         {FramePassId::SceneCapture, "SceneCapture", Res({R::BackBuffer}), Res({}), Res({}), Req({})},
         {FramePassId::Overlay2D, "Overlay2D", Res({}), Res({R::MainDepth}), Res({R::BackBuffer}), Req({})},
         {FramePassId::RmlUi, "RmlUi", Res({}), Res({}), Res({R::BackBuffer}), Req({F::RmlUi})},
-        {FramePassId::Imgui, "Imgui", Res({}), Res({}), Res({R::BackBuffer}), Req({})},
     }};
 }();
 

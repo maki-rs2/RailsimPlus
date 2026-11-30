@@ -36,7 +36,6 @@ class ToastQueue;
 
 namespace rs::app::rmlui {
 
-struct AnchoredArea;
 
 class RmlUiSignalPanelView {
 public:
@@ -63,8 +62,7 @@ public:
     void UpdatePositions(const rs::core::Mat4& viewProj, double screenWidth, double screenHeight);
 
 private:
-    bool UpdateBlockButton(const rs::core::Mat4& viewProj, double screenWidth, double screenHeight,
-                           const AnchoredArea& area, double dpRatio);
+    bool UpdateBlockButton(const rs::core::Mat4& viewProj, double screenWidth, double screenHeight);
     void OnUi(Rml::Event& event, const Rml::VariantList& arguments);
     void OnAction(Rml::Event& event, const Rml::VariantList& arguments);
 

@@ -105,7 +105,7 @@ const std::optional<std::filesystem::path>& CacheDirectory() {
         std::error_code error;
         std::filesystem::create_directories(path, error);
         if (error || !std::filesystem::is_directory(path, error)) {
-            spdlog::warn("[shader_cache] フォルダを作れないため、キャッシュを使わずにコンパイルします: {}",
+            spdlog::warn("[shader_cache] フォルダを作れないため、キャッシュなしでコンパイルします: {}",
                          rs::platform_text::WideToUtf8(path.wstring()));
             return std::nullopt;
         }

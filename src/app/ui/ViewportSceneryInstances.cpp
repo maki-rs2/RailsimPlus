@@ -12,6 +12,7 @@
 #include "../../world/scene/SceneRegistry.h"
 #include "../gpu/App.h"
 #include "../scene/SceneRenderer.h"
+#include "../../render/resource/RenderTuning.h"
 #include "../scene/StaticInstanceKey.h"
 #include "ViewportPierBatchPlan.h"
 
@@ -32,13 +33,12 @@ bool AllVariantsEmpty(const StaticMeshVariantSet& set) {
     return true;
 }
 
-// 静的バッチで描く個体の灯具を、一覧(StaticHeadlightRoster)へ入れる。灯具が無い・全パーツ非表示・
+// 静的バッチで描く個体の灯具と自己発光の面を、一覧(StaticHeadlightRoster)へ入れる。どちらも無い・全パーツ非表示・
 // 静的にできない個体は一覧から外す。スイッチが変わった個体は、新しい組の灯具で入れ直す。
 void UpdateHeadlightRoster(const EditorViewportContext& ctx, const rs::world::SceneEntity& entity) {
     const StaticMeshVariantSet* variants = nullptr;
-    const bool drawn = ctx.sceneRenderer.TryGetStaticInstanceVariants(entity.folderUtf8, entity.switchOptions,
-                                                                      ctx.log, &variants, entity.isSignalModel, entity.definitionFile);
-    if (drawn && variants->HasAnyHeadlight() && !AllVariantsEmpty(*variants))
+    const bool drawn = ctx.sceneRenderer.TryGetStaticInstanceVariants(entity.folderUtf8, entity.switchOptions, &variants, entity.isSignalModel, entity.definitionFile);
+    if (drawn && variants->HasAnyLocalLight() && !AllVariantsEmpty(*variants))
         ctx.sceneRenderer.StaticHeadlights().Set(entity.guid, entity.isSignalModel, *variants);
     else
         ctx.sceneRenderer.StaticHeadlights().Erase(entity.guid);
@@ -70,9 +70,16 @@ const rs::world::SceneEntity* FindDrawnEntity(const EditorViewportContext& ctx, 
 
 } // namespace
 
+void AppendBatchLights(const std::unordered_map<std::string, ModelLights>& batchLights, const std::string& batchKey,
+                       const rs::core::Mat4& world, const rs::render::LocalLightTuning& tuning, TrackLightList& list) {
+    const auto found = batchLights.find(batchKey);
+    if (found != batchLights.end()) AppendPlacedLights(found->second, world, tuning, list);
+}
+
 void CollectSceneryBatches(const EditorViewportContext& ctx,
                            std::unordered_set<std::string>& trackPluginSeen,
                            std::vector<PendingInstanceBatch>& pending,
+                           std::unordered_map<std::string, ModelLights>& batchLights,
                            BandedGroupIndexMap& bandedGroups, int& outBatchCount) {
     // PierLinkに紐付かない孤立Pier(Scenery経路に落ちた個体)は、trackPluginItemsループの
     // Pier分岐と同じ高さ丸め規則(ComputePierBatchPlan)で扱う必要がある
@@ -90,8 +97,8 @@ void CollectSceneryBatches(const EditorViewportContext& ctx,
             if (plan.skip) return;
             if (!trackPluginSeen.insert(plan.key).second) return;
             const rs::render::Mesh* mesh = nullptr;
-            if (!ctx.sceneRenderer.TryGetPierAssemblyMesh(entity.folderUtf8, plan.roundedHeight,
-                                                           ctx.log, &mesh))
+            if (!ctx.sceneRenderer.TryGetPierAssemblyMesh(entity.folderUtf8, plan.roundedHeight, &mesh,
+                                                          &batchLights[plan.key]))
                 return;
             ++outBatchCount;
             pending.push_back({plan.key, mesh});
@@ -101,12 +108,11 @@ void CollectSceneryBatches(const EditorViewportContext& ctx,
             entity.folderUtf8, entity.switchOptions, entity.isSignalModel, entity.definitionFile);
         if (!scenerySeen.insert(baseKey).second) return;
         const StaticMeshVariantSet* variants = nullptr;
-        if (!ctx.sceneRenderer.TryGetStaticInstanceVariants(entity.folderUtf8, entity.switchOptions,
-                                                             ctx.log, &variants, entity.isSignalModel, entity.definitionFile))
+        if (!ctx.sceneRenderer.TryGetStaticInstanceVariants(entity.folderUtf8, entity.switchOptions, &variants, entity.isSignalModel, entity.definitionFile))
             return;
-        // _CAMDISTか共有状態(_NIGHT/_SEASON/_SHADOW/_ENVMAP)でバリアントが切り替わる集合は、バッチキーを
-        // バリアントごとに分け、配置の割り当てをバリアント管理へ預ける。
-        const bool banded = variants->NeedsVariantSwitching() && !AllVariantsEmpty(*variants);
+        // _CAMDISTか共有状態(_NIGHT/_SEASON/_SHADOW/_ENVMAP)でバリアントが切り替わる集合と、カメラ・光の方を
+        // 向く集合は、配置をバリアント管理へ預ける。バッチキーはバリアントごとに分かれる。
+        const bool banded = variants->NeedsMembers() && !AllVariantsEmpty(*variants);
         if (banded) {
             bandedGroups[baseKey] =
                 ctx.sceneRenderer.BandedStaticInstances().AddGroup(baseKey, *variants);
@@ -128,9 +134,12 @@ void CollectSceneryBatches(const EditorViewportContext& ctx,
 
 int AddSceneryInstances(const EditorViewportContext& ctx,
                         const std::unordered_map<std::string, bool>& batchOk,
+                        const std::unordered_map<std::string, ModelLights>& batchLights,
                         const BandedGroupIndexMap& bandedGroups) {
     int instancedCount = 0;
     ctx.sceneRenderer.StaticHeadlights().Clear();
+    const rs::render::LocalLightTuning tuning =
+        rs::render::LocalLightTuningFrom(rs::render::RenderTuning::Embedded());
     ForEachDrawnEntity(ctx, [&](const rs::world::SceneEntity& entity) {
         if (entity.category != rs::world::SceneEntityCategory::Scenery) return;
         const TrackPluginEntry* pierEntry = nullptr;
@@ -145,6 +154,7 @@ int AddSceneryInstances(const EditorViewportContext& ctx,
             const std::unordered_map<std::string, bool>::const_iterator pierIt = batchOk.find(batchKey);
             if (pierIt == batchOk.end() || !pierIt->second) return;
             ctx.app.InstanceBatches().AddInstance(batchKey, world.m);
+            AppendBatchLights(batchLights, batchKey, world, tuning, ctx.sceneRenderer.TrackLightSources().placements);
             ++instancedCount;
             return;
         } else {
@@ -155,7 +165,7 @@ int AddSceneryInstances(const EditorViewportContext& ctx,
                 // 配置はバンド管理へ預け、積み込みは視点に合わせて行われる。
                 const rs::core::Mat4 world =
                     rs::world::ResolveWorldMatrix(entity.placement, ctx.editor.graph);
-                ctx.sceneRenderer.BandedStaticInstances().AddMember(group->second, world.m);
+                ctx.sceneRenderer.BandedStaticInstances().AddMember(group->second, world.m, entity.guid);
                 UpdateHeadlightRoster(ctx, entity);
                 ++instancedCount;
                 return;
@@ -192,10 +202,9 @@ bool ApplySwitchChangesToSceneryInstances(
         for (int side = 0; side < 2; ++side) {
             const StaticMeshVariantSet* variants = nullptr;
             // 静的化の判定を通らない組(スロット経路)はバッチを持たない。全再構築と同じく対象外。
-            if (!ctx.sceneRenderer.TryGetStaticInstanceVariants(entity->folderUtf8, *optionSets[side],
-                                                                 ctx.log, &variants, entity->isSignalModel, entity->definitionFile))
+            if (!ctx.sceneRenderer.TryGetStaticInstanceVariants(entity->folderUtf8, *optionSets[side], &variants, entity->isSignalModel, entity->definitionFile))
                 continue;
-            if (variants->NeedsVariantSwitching() || variants->variants.size() != 1) return false;
+            if (variants->NeedsMembers() || variants->variants.size() != 1) return false;
             const std::string key = rs::app::SceneRenderer::MakeStaticInstanceKey(
                 entity->folderUtf8, *optionSets[side], entity->isSignalModel, entity->definitionFile);
             affectedKeys.insert(key);
@@ -260,9 +269,14 @@ bool ApplyPlacementChangesToSceneryInstances(
         const TrackPluginEntry* pierEntry = nullptr;
         if (IsOrphanPier(ctx, *entity, pierEntry)) return false;
         const StaticMeshVariantSet* variants = nullptr;
-        if (!ctx.sceneRenderer.TryGetStaticInstanceVariants(entity->folderUtf8, entity->switchOptions,
-                                                             ctx.log, &variants, entity->isSignalModel, entity->definitionFile))
+        if (!ctx.sceneRenderer.TryGetStaticInstanceVariants(entity->folderUtf8, entity->switchOptions, &variants, entity->isSignalModel, entity->definitionFile))
             continue;
+        // 向きを変える配置は、バリアント管理の中の行列を差し替えるだけで済む(ドラッグで毎回全再構築にしない)。
+        if (variants->facing) {
+            const rs::core::Mat4 world = rs::world::ResolveWorldMatrix(entity->placement, ctx.editor.graph);
+            if (!ctx.sceneRenderer.BandedStaticInstances().MoveFacingMember(entity->guid, world.m)) return false;
+            continue;
+        }
         if (variants->NeedsVariantSwitching() || variants->variants.size() != 1) return false;
         affectedKeys.insert(rs::app::SceneRenderer::MakeStaticInstanceKey(
             entity->folderUtf8, entity->switchOptions, entity->isSignalModel, entity->definitionFile));

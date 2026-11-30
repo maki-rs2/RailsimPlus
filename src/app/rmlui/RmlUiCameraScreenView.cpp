@@ -133,6 +133,23 @@ bool RmlUiCameraScreenView::StepFocalLength(double notches) {
     return true;
 }
 
+bool RmlUiCameraScreenView::StepContinuousField(int index, double notches) {
+    switch (static_cast<CameraScreenParameter>(index)) {
+    case CameraScreenParameter::FocalLength:
+        StepFocalLength(notches);
+        return true;
+    case CameraScreenParameter::FocusDistance: {
+        CameraScreenField& field = presentation_.fields_[static_cast<std::size_t>(index)];
+        if (StepFocusDistance(field, notches, CameraTuning::Embedded().focusDistanceWheelRatio)) {
+            modelHandle_.DirtyVariable("camera");
+        }
+        return true;
+    }
+    default:
+        return false;
+    }
+}
+
 void RmlUiCameraScreenView::SetAutoIso(std::optional<double> iso) {
     const std::size_t index = static_cast<std::size_t>(CameraScreenParameter::Iso);
     if (index >= presentation_.fields_.size()) return;
@@ -238,17 +255,12 @@ void RmlUiCameraScreenView::OnAction(Rml::Event& event, const Rml::VariantList& 
     using namespace camera_screen_action;
     if (kind == "wheel" && index >= 0 && static_cast<std::size_t>(index) < presentation_.fields_.size()) {
         const double delta = event.GetParameter<double>("wheel_delta_y", 0.0);
-        if (index == static_cast<int>(CameraScreenParameter::FocalLength)) {
-            // 焦点距離は段でなく連続で動かす(ホイールを上に回すと長くなる)。
-            if (delta != 0.0) StepFocalLength(delta < 0.0 ? 1.0 : -1.0);
-        } else {
-            presentation_.fields_[index].Wheel(delta);
-        }
+        // 焦点距離・フォーカス距離は段でなく連続で動かす(ホイールを上に回すと長く・遠くなる)。
+        if (delta != 0.0 && !StepContinuousField(index, delta < 0.0 ? 1.0 : -1.0)) presentation_.fields_[index].Wheel(delta);
     } else if (kind == "step" && index >= 0 && static_cast<std::size_t>(index) < presentation_.fields_.size()) {
         // 矢印ボタンはホイールと同じ段を1つ動かす(右=上げる)。左のパネルの欄も同じ値を持つので一緒に変わる。
         const int direction = EventArgumentAt<int>(arguments, 2, 0);
-        if (index == static_cast<int>(CameraScreenParameter::FocalLength)) StepFocalLength(direction > 0 ? 1.0 : -1.0);
-        else presentation_.fields_[index].Wheel(direction > 0 ? -1.0 : 1.0);
+        if (!StepContinuousField(index, direction > 0 ? 1.0 : -1.0)) presentation_.fields_[index].Wheel(direction > 0 ? -1.0 : 1.0);
     } else if (kind == "resolution") {
         const std::string value = event.GetParameter<Rml::String>("value", std::to_string(presentation_.resolution_));
         presentation_.SetResolution(value);
@@ -263,7 +275,7 @@ void RmlUiCameraScreenView::OnAction(Rml::Event& event, const Rml::VariantList& 
         value = !value;
         presentation_.finderGrid_ = settings_->cameraFinderGrid;
         presentation_.finderHorizon_ = settings_->cameraFinderHorizon;
-        SaveUserSettingsOrWarn(*settings_, "Failed to save camera finder guides.");
+        SaveUserSettingsOrWarn(*settings_, "ユーザー設定の保存に失敗しました(カメラファインダーのガイド)");
     }
     modelHandle_.DirtyVariable("camera");
 }

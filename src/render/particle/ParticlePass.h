@@ -31,6 +31,10 @@ struct ParticleFrame {
     std::uint32_t transmittanceSrvIndex = 0;
     bool iblEnabled = false;
     std::uint32_t adaptation[2] = {};
+    // 雲の影。cloudShadowArea の中心はカメラからの相対のXZ[m](粒の位置と同じ基準)。
+    float cameraHeightM = 0.0f;
+    float cloudShadowArea[4] = {};
+    std::uint32_t cloudShadowIndex[2] = {};
     std::span<const ParticleGpuInstance> instances;
     std::uint32_t width = 0;
     std::uint32_t height = 0;

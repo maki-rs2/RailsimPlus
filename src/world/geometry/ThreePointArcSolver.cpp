@@ -227,7 +227,7 @@ ThreePointArcSolveResult SolveThreePointArc(const Vec3& p0, const Vec3& c, const
     r.bLen = bLen;
 
     if (aLen < kMinLegLen || bLen < kMinLegLen) {
-        r.rejectReason = (aLen < kMinLegLen) ? "start leg too short" : "end leg too short";
+        r.rejectReason = (aLen < kMinLegLen) ? "始点側の直線が短すぎます" : "終点側の直線が短すぎます";
         return r;
     }
 
@@ -254,7 +254,7 @@ ThreePointArcSolveResult SolveThreePointArc(const Vec3& p0, const Vec3& c, const
         float totalLen = chord.Length();
         r.endTangent = t0;
         if (totalLen < tuning.minAcceptableLengthMeters) {
-            r.rejectReason = "length<0.5m";
+            r.rejectReason = "長さが0.5m未満です";
             return r;
         }
         rs::world::AlignmentSegment seg;
@@ -266,14 +266,14 @@ ThreePointArcSolveResult SolveThreePointArc(const Vec3& p0, const Vec3& c, const
     }
 
     if (std::fabs(theta) >= tuning.maxTurnAngleRadians) {
-        r.rejectReason = "theta>=175deg";
+        r.rejectReason = "曲がる角度が175度以上です";
         return r;
     }
 
     float halfTheta = theta * 0.5f;
     float tanHalf = std::tan(halfTheta);
     if (std::fabs(tanHalf) < rs::core::kDirectionParallelEps) {
-        r.rejectReason = "degenerate theta";
+        r.rejectReason = "曲がる角度が0です";
         return r;
     }
     const float sgn = (theta >= 0.0f) ? 1.0f : -1.0f;
@@ -294,7 +294,7 @@ ThreePointArcSolveResult SolveThreePointArc(const Vec3& p0, const Vec3& c, const
 
     const float minRadius = useTrans ? tuning.minTransitionRadiusMeters : tuning.minArcRadiusMeters;
     if (radiusAbs < minRadius) {
-        r.rejectReason = "radius<minArcRadius";
+        r.rejectReason = "半径が最小半径未満です";
         return r;
     }
 
@@ -302,7 +302,7 @@ ThreePointArcSolveResult SolveThreePointArc(const Vec3& p0, const Vec3& c, const
     if (arcLen < 0.0f) arcLen = 0.0f; // arc=0(緩和+0円弧+緩和)のとき数値誤差で負になることがある
     float totalLen = r.preLineLen + 2.0f * (useTrans ? ltEff : 0.0f) + arcLen + r.postLineLen;
     if (totalLen < tuning.minAcceptableLengthMeters) {
-        r.rejectReason = "length<0.5m";
+        r.rejectReason = "長さが0.5m未満です";
         return r;
     }
 

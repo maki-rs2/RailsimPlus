@@ -9,6 +9,8 @@
 #include <RmlUi/Core/Platform.h>
 #include <RmlUi/Core/Profiling.h>
 #include "../../render/resource/TextureLoader.h"
+#include "../../platform/file/AssetData.h"
+#include "../../platform/file/AssetKey.h"
 #include <algorithm>
 #include <string.h>
 
@@ -1847,7 +1849,18 @@ Rml::TextureHandle RenderInterface_DX12::LoadTexture(Rml::Vector2i& texture_dime
 	const std::chrono::steady_clock::time_point loadStart = std::chrono::steady_clock::now();
 	const bool resolved = m_texture_source_resolver && m_texture_source_resolver(source, image);
 	if (!resolved)
-		image = rs::render::LoadImageRGBA(std::string(source.c_str(), source.size()));
+	{
+		if (rs::platform_file::IsAssetUrl(source))
+		{
+			const std::optional<std::vector<std::uint8_t>> bytes = rs::platform_file::ReadAssetBytes(source);
+			if (bytes)
+				image = rs::render::DecodeImageBytesRGBA(bytes->data(), bytes->size(), source);
+			else
+				image.notFound = true;
+		}
+		else
+			image = rs::render::LoadImageRGBA(std::string(source.c_str(), source.size()));
+	}
 	if (!image.ok)
 	{
 		Rml::Log::Message(Rml::Log::LT_ERROR, "Failed to load texture '%s' (%s).", source.c_str(),

@@ -51,7 +51,7 @@ bool BrdfLut::Init(const rs::rhi::Device& device, const rs::rhi::SrvHeap& srvHea
     if (FAILED(native->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
                                                D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, nullptr,
                                                IID_PPV_ARGS(&impl->resource)))) {
-        spdlog::error("[brdf_lut] resource");
+        spdlog::error("[brdf_lut] リソースの作成に失敗しました");
         return false;
     }
     D3D12_DESCRIPTOR_HEAP_DESC rtvHeapDesc = {};
@@ -80,7 +80,7 @@ bool BrdfLut::Init(const rs::rhi::Device& device, const rs::rhi::SrvHeap& srvHea
     if (!impl->rootSig || !vs || !ps) return false;
     impl->pso = CreateAtmosphereFullscreenPso(native, impl->rootSig.Get(), vs.Get(), ps.Get(), kBrdfLutFormat);
     if (!impl->pso) {
-        spdlog::error("[brdf_lut] PSO");
+        spdlog::error("[brdf_lut] PSOの作成に失敗しました");
         return false;
     }
     impl_ = std::move(impl);

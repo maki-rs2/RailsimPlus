@@ -20,6 +20,7 @@ bool LayoutPersistenceAction::PrepareSceneOperation() const {
 }
 
 void LayoutPersistenceAction::FinishSceneSwitch(bool markEdited) {
+    MarkLayoutScaleJob();
     refs_.sceneRenderer.ResetTrainWarpFade();
     // 切替はライブ状態を入れ替えるので、revisionが動いた分は基準へ取り込む。
     refs_.document.Rebase(refs_.editor.DocumentRevision(), refs_.sceneRegistry.PersistentRevision());
@@ -84,6 +85,13 @@ bool LayoutPersistenceAction::FillScenePanel(workspace::ScenePanelPresentation& 
     // 走査はフォルダを読むので、画面を開くまで(起動直後は)しない。
     if (panel.active_ && !scenePanelSource_.Scanned()) RescanSceneChoices();
     return FillScenePanelFromSession(panel, refs_.layoutSession, refs_.sceneRegistry, scenePanelSource_);
+}
+
+rs::world::Guid LayoutPersistenceAction::ActiveSurfaceEntity() const {
+    for (const rs::world::SceneEntity& entity : refs_.sceneRegistry.Entities()) {
+        if (rs::world::IsUserPlacement(entity) && IsSurfacePluginFolder(entity.folderUtf8)) return entity.guid;
+    }
+    return rs::world::NilGuid();
 }
 
 }  // namespace rs::app

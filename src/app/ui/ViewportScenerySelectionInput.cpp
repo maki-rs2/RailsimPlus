@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <vector>
 
+#include "OverlayLineTuning.h"
 #include "SceneryTransformGizmo.h"
 #include "ViewportInputInternal.h"
 #include "../scene/ScenePicking.h"
@@ -14,10 +15,10 @@
 namespace rs::app {
 
 void HandleSceneEntitySelectionInput(const EditorViewportContext& ctx, const rs::app::ViewProjResult& vpr,
-                                     rs::app::input::PointerPos mouse, bool sceneEntitySelectionEnabled) {
+                                     rs::app::input::PointerPos mouse, bool sceneEntitySelectionEnabled, bool placing) {
     rs::editor::Editor& editor = ctx.editor;
     const rs::app::input::InputSource& input = ctx.input;
-    if (editor.sceneEntityGizmoDrag.active) {
+    if (editor.sceneEntityGizmoDrag.active && !placing) {
         HandleSceneryTransformGizmo(ctx, vpr, mouse);
         return;
     }
@@ -35,37 +36,33 @@ void HandleSceneEntitySelectionInput(const EditorViewportContext& ctx, const rs:
         editor.hoveredPlacementFolder.clear();
         return;
     }
-    if (HandleSceneryTransformGizmo(ctx, vpr, mouse)) return;
+    if (!placing && HandleSceneryTransformGizmo(ctx, vpr, mouse)) return;
 
     const bool shift = input.MatchesPointer(rs::app::input::PointerAction::SelectionExtend);
     const bool leftClicked = input.ButtonClicked(input.ButtonFor(rs::app::input::PointerAction::Select));
     rs::world::Guid hoverEntityId = rs::world::NilGuid();
     rs::core::Ray ray;
     if (!rs::core::ScreenToRay(mouse.x, mouse.y, vpr.viewProj, ctx.width, ctx.height, ray)) return;
-    const bool hoverScenery = PickSceneEntity(ctx.sceneRenderer, ctx.sceneRegistry, editor.graph, ctx.log, ray,
+    // 配置待ちは、置く位置に既存の配置物があっても範囲選択を始められるよう、ホバーを見ない。
+    const bool hoverScenery = !placing && PickSceneEntity(ctx.sceneRenderer, ctx.sceneRegistry, editor.graph, ray,
         mouse.x, mouse.y, vpr.viewProj, ctx.width, ctx.height, 10.0f, hoverEntityId);
     editor.hoveredSceneEntityId = hoverScenery ? hoverEntityId : rs::world::NilGuid();
 
     rs::editor::BoxSelectUiState& box = editor.boxSelectUi;
     if (leftClicked && !hoverScenery) {
-        box.Clear();
-        box.armed = true;
-        box.startX = box.endX = mouse.x;
-        box.startY = box.endY = mouse.y;
+        box.Arm(mouse.x, mouse.y);
     } else if (leftClicked && hoverScenery) {
         if (shift) editor.ToggleSceneEntitySelection(hoverEntityId);
         else editor.SelectSceneEntity(hoverEntityId);
         editor.ClearSelectedPlacement();
     }
-    if (box.armed && input.ButtonDragging(input.ButtonFor(rs::app::input::PointerAction::Select), 4.0f)) {
-        box.active = true;
-        box.endX = mouse.x;
-        box.endY = mouse.y;
+    if (box.armed && input.ButtonDragging(input.ButtonFor(rs::app::input::PointerAction::Select), OverlayLineTuning::Embedded().dragStartDistancePx)) {
+        box.Extend(mouse.x, mouse.y);
     }
     if (!box.armed || !input.ButtonReleased(input.ButtonFor(rs::app::input::PointerAction::Select))) return;
     if (box.active) {
         std::vector<SceneRenderer::ScenePickItem> items;
-        ctx.sceneRenderer.CollectSceneryPickCandidates(ctx.sceneRegistry, editor.graph, ctx.log, items);
+        ctx.sceneRenderer.CollectSceneryPickCandidates(ctx.sceneRegistry, editor.graph, items);
         std::vector<rs::world::Guid> hits;
         const float x0 = std::min(box.startX, mouse.x), x1 = std::max(box.startX, mouse.x);
         const float y0 = std::min(box.startY, mouse.y), y1 = std::max(box.startY, mouse.y);
@@ -83,7 +80,7 @@ void HandleSceneEntitySelectionInput(const EditorViewportContext& ctx, const rs:
         } else {
             editor.SelectSceneEntities(hits);
         }
-    } else if (!shift) {
+    } else if (!shift && !placing) {
         editor.ClearSelectedSceneEntity();
     }
     box.Clear();

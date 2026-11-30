@@ -36,12 +36,11 @@ std::optional<double> MeteredLuminance(std::span<const float> logLuminance, std:
 
 double AutoIsoForLuminance(double luminance, double aperture, double shutterSeconds, const AutoIsoParams& params) {
     if (std::isnan(luminance) || !IsPositiveFinite(aperture) || !IsPositiveFinite(shutterSeconds) ||
-        !IsPositiveFinite(params.tonemapExposure) || !IsPositiveFinite(params.targetBrightness))
+        !IsPositiveFinite(params.baseExposure) || !IsPositiveFinite(params.targetBrightness))
         return kDefaultIso;
     if (!(luminance > 0.0)) return kAutoIsoMax;
-    // 画面の明るさ luminance * 露出 * m が目標になる倍率 m。m = (ISO/基準ISO) * 絞りとシャッターの倍率 なので、ISO は m を
-    // 絞りとシャッターの倍率(ISO を基準にした PhotoExposureMultiplier)で割って基準ISO を掛ける。
-    const double multiplier = params.targetBrightness / (luminance * params.tonemapExposure);
+    // 測光値に基準係数と t×ISO/N² を掛けた値が目標になるようにISOを求める。
+    const double multiplier = params.targetBrightness / (luminance * params.baseExposure);
     const double iso = kDefaultIso * multiplier / PhotoExposureMultiplier(kDefaultIso, aperture, shutterSeconds);
     if (!std::isfinite(iso)) return kAutoIsoMax;
     return std::clamp(iso, kAutoIsoMin, kAutoIsoMax);

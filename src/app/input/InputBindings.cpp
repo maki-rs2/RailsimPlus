@@ -17,7 +17,6 @@ constexpr PointerBinding kPointerBindings[] = {
     {PointerAction::CameraFov, std::nullopt, {false, true, false}},
     {PointerAction::EditorHeight, std::nullopt, {true, false, false}},
     {PointerAction::CameraDash, std::nullopt, {true, false, false}},
-    {PointerAction::AngleSnap, std::nullopt, {false, true, false}},
     {PointerAction::EdgeSplit, std::nullopt, {false, false, true}},
     {PointerAction::SelectionExtend, std::nullopt, {false, true, false}},
     {PointerAction::PlacementReverse, std::nullopt, {false, true, false}},
@@ -56,6 +55,8 @@ std::vector<InputBinding> DefaultInputBindings() {
         {InputAction::CameraMoveRight, InputContext::View, InputKey::D, true, false, false, true},
         {InputAction::ViewScenePrev, InputContext::View, InputKey::UpArrow, true},
         {InputAction::ViewSceneNext, InputContext::View, InputKey::DownArrow, true},
+        {InputAction::ViewScenePrev, InputContext::View, InputKey::LeftArrow, true},
+        {InputAction::ViewSceneNext, InputContext::View, InputKey::RightArrow, true},
         // 修飾キーなしの↑↓。Ctrl+↑↓(Scene切替)とは修飾キーの完全一致判定で衝突しない。
         {InputAction::EditorHeightUp, InputContext::Edit, InputKey::UpArrow, false, false, false, true},
         {InputAction::EditorHeightDown, InputContext::Edit, InputKey::DownArrow, false, false, false, true},
@@ -63,6 +64,9 @@ std::vector<InputBinding> DefaultInputBindings() {
         {InputAction::SceneryYawLeft, InputContext::Edit, InputKey::LeftArrow, false, false, false, true},
         {InputAction::SceneryYawRight, InputContext::Edit, InputKey::RightArrow, false, false, false, true},
         {InputAction::EditorSnapDisable, InputContext::Edit, InputKey::Space, false, false, false, true},
+        {InputAction::EditorAngleSnap, InputContext::Edit, InputKey::X, false, false, false, true},
+        {InputAction::EditorLayingAdd, InputContext::Edit, InputKey::Enter},
+        {InputAction::EditorLayingBack, InputContext::Edit, InputKey::BackSpace},
         // 運転台視点のCabinPos移動は、運転の文脈が有効な間だけ受け付ける。
         {InputAction::CabinMoveForward, InputContext::Drive, InputKey::W, false, false, false, true},
         {InputAction::CabinMoveBack, InputContext::Drive, InputKey::S, false, false, false, true},
@@ -78,7 +82,7 @@ std::vector<InputBinding> DefaultInputBindings() {
         {InputAction::SelectModeSignal, InputContext::View, InputKey::F3},
         {InputAction::SelectModeDia, InputContext::View, InputKey::F4},
         {InputAction::SelectModeScenery, InputContext::View, InputKey::F5},
-        // どのモードでも・ImGui/RmlUiが入力を取っていても撮れるようUiコンテキストにする。
+        // どのモードでも・UIが入力を取っていても撮れるようUiコンテキストにする。
         {InputAction::TakeScreenshot, InputContext::Ui, InputKey::F12},
         {InputAction::ToggleUi, InputContext::Ui, InputKey::F11},
         {InputAction::CameraRollLeft, InputContext::View, InputKey::Q, false, false, false, true},

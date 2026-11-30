@@ -2,8 +2,8 @@
 // RmlUiPluginBrowserImages.h - プラグインブラウザのカードの画像を、RmlUiのテクスチャへ結ぶ
 //
 // RmlUiPluginBrowserViewが毎フレーム呼ぶ。
-//   - 見えている行のエントリの画像を要求する(PluginImageStore::Request)
-//   - カードのimageへ入れるソース名を決める。RGBAを持っているカードだけ"pbimg:..."を出し、
+//   - 見えている行の画像を要求する(PluginImageStore・TemplateImageStoreのRequest)
+//   - カードのimageへ入れるソース名を決める。RGBAを持っているカードだけ"pbimg:..."か"tmimg:..."を出し、
 //     画像を1枚も作れなかったカードにはフォールバック画像のパスを出し、それ以外は空にする
 //     (RmlUiは読込の失敗を覚えて解放するまで読み直さないので、RGBAが無いうちは名前を出さない)
 //   - 差し替わった画像、窓のGPU範囲から外れた画像、世代が変わった画像のテクスチャを

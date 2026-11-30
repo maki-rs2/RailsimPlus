@@ -1,4 +1,5 @@
 #include "ViewportOverlayGeometry.h"
+#include "../plugin_session/LayoutSession.h"
 
 #include "../../core/Epsilon.h"
 
@@ -231,8 +232,8 @@ void DrawArcToolPreviewGeometry(const EditorViewportContext& ctx, const ViewProj
     DrawHeightLine(ctx, preview.startPos);
     if (preview.awaitingEndpoint) DrawHeightLine(ctx, preview.midPos);
     if (!preview.polyline.empty()) DrawHeightLine(ctx, preview.polyline.back());
-    const RailTieHeights heights = ComputeRailTieHeights(editor.layingSettings.defaultTrackPlugins, ctx.selector);
-    const float lift = heights.maxRailHeight + heights.maxTieHeight;
+    const RailTieHeights heights = ComputeRailTieHeights(editor.layingSettings.ActiveTrackPlugins(), ctx.selector);
+    const float lift = heights.TopLift();
     ctx.app.DebugDrawList().AddCircle(preview.startPos + rs::core::Vec3(0, 1, 0) * lift, OverlayLineTuning::Embedded().dotRadiusPx,
                                       MakeTopStyle(colors.valid, 0.0f));
     const bool rejected = preview.endSnapUnreachable || (preview.haveSolve && !preview.solve.acceptable);

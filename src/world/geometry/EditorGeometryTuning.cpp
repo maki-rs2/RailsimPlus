@@ -15,22 +15,19 @@ EditorGeometryTuning ParseEmbedded() {
         rs::embedded::kEditorGeometryTuningJson, rs::embedded::kEditorGeometryTuningJsonSize, "EditorGeometryTuning",
         [](const nlohmann::json& root) {
             EditorGeometryTuning tuning;
-            tuning.minArcRadiusMeters = root.value("minArcRadiusMeters", tuning.minArcRadiusMeters);
-            tuning.maxTurnAngleRadians = root.value("maxTurnAngleRadians", tuning.maxTurnAngleRadians);
-            tuning.minAcceptableLengthMeters =
-                root.value("minAcceptableLengthMeters", tuning.minAcceptableLengthMeters);
-            tuning.minTransitionRadiusMeters =
-                root.value("minTransitionRadiusMeters", tuning.minTransitionRadiusMeters);
-            tuning.tangentResidualToleranceMeters =
-                root.value("tangentResidualToleranceMeters", tuning.tangentResidualToleranceMeters);
-            tuning.autoCantTransitionRatioMeters =
-                root.value("autoCantTransitionRatioMeters", tuning.autoCantTransitionRatioMeters);
-            tuning.parallelOccupiedDistanceM = root.value("parallelOccupiedDistanceM", tuning.parallelOccupiedDistanceM);
-            tuning.parallelMaxAlongM = root.value("parallelMaxAlongM", tuning.parallelMaxAlongM);
-            tuning.relaxedEndPositionToleranceM = root.value("relaxedEndPositionToleranceM", tuning.relaxedEndPositionToleranceM);
-            tuning.relaxedEndDirectionToleranceDeg = root.value("relaxedEndDirectionToleranceDeg", tuning.relaxedEndDirectionToleranceDeg);
-            tuning.importedFilletFitToleranceM = root.value("importedFilletFitToleranceM", tuning.importedFilletFitToleranceM);
-            tuning.importedCoplanarityToleranceDot = root.value("importedCoplanarityToleranceDot", tuning.importedCoplanarityToleranceDot);
+            rs::core::ReadFields(root, tuning,
+                "minArcRadiusMeters", &EditorGeometryTuning::minArcRadiusMeters,
+                "maxTurnAngleRadians", &EditorGeometryTuning::maxTurnAngleRadians,
+                "minAcceptableLengthMeters", &EditorGeometryTuning::minAcceptableLengthMeters,
+                "minTransitionRadiusMeters", &EditorGeometryTuning::minTransitionRadiusMeters,
+                "tangentResidualToleranceMeters", &EditorGeometryTuning::tangentResidualToleranceMeters,
+                "autoCantTransitionRatioMeters", &EditorGeometryTuning::autoCantTransitionRatioMeters,
+                "parallelOccupiedDistanceM", &EditorGeometryTuning::parallelOccupiedDistanceM,
+                "parallelMaxAlongM", &EditorGeometryTuning::parallelMaxAlongM,
+                "relaxedEndPositionToleranceM", &EditorGeometryTuning::relaxedEndPositionToleranceM,
+                "relaxedEndDirectionToleranceDeg", &EditorGeometryTuning::relaxedEndDirectionToleranceDeg,
+                "importedFilletFitToleranceM", &EditorGeometryTuning::importedFilletFitToleranceM,
+                "importedCoplanarityToleranceDot", &EditorGeometryTuning::importedCoplanarityToleranceDot);
             return tuning;
         });
 }

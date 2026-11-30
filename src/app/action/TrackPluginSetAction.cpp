@@ -51,7 +51,7 @@ std::vector<std::string> TrackPluginSetAction::CurrentFolders() const {
         bool first = true;
         for (const rs::world::Guid& guid : editor_.SelectedEdges()) {
             const auto it = editor_.graph.edges.find(guid);
-            if (it == editor_.graph.edges.end() || it->second.centerlineOnly) continue;
+            if (it == editor_.graph.edges.end() || rs::world::IsCenterlineOnlyEdge(it->second)) continue;
             for (const auto& span : it->second.pluginSections.Spans()) {
                 if (first) {
                     common = span.value.plugins;
@@ -110,6 +110,8 @@ TrackPluginSetViewModel TrackPluginSetAction::ViewModel() const {
             item.intervalMeters = found->def.pier.interval > 0.0f ? found->def.pier.interval
                                                                   : kDefaultPierIntervalMeters;
         }
+        if (viewModel.target == TrackPluginSetTarget::Template)
+            item.enabled = !editor_.layingSettings.IsTrackPluginDisabled(folder);
         viewModel.items.push_back(std::move(item));
     }
     return viewModel;
@@ -145,18 +147,48 @@ TrackPluginSetResult TrackPluginSetAction::Remove(const std::string& folderUtf8)
     return result;
 }
 
+void TrackPluginSetAction::SetEnabled(const std::string& folderUtf8, bool enabled) {
+    if (TargetsSection()) return;
+    const std::vector<std::string>& folders = editor_.layingSettings.defaultTrackPlugins;
+    const auto found = std::find_if(folders.begin(), folders.end(),
+                                    [&folderUtf8](const std::string& folder) { return SamePluginPath(folder, folderUtf8); });
+    if (found == folders.end()) return;
+    std::vector<std::string> disabled = editor_.layingSettings.disabledTrackPlugins;
+    std::erase(disabled, *found);
+    if (!enabled) disabled.push_back(*found);
+    editor_.SetLayingSetting(&rs::editor::TrackLayingSettings::disabledTrackPlugins, std::move(disabled));
+}
+
 TrackPluginSetResult TrackPluginSetAction::ApplyTemplateFile(const std::string& pathUtf8) {
     TrackPluginSetResult result;
     const RailwayPluginSetApplyResult applied = ApplyRailwayPluginSetFile(pathUtf8, selector_);
-    std::vector<std::string> folders = CurrentFolders();
-    bool anyAdded = false;
-    for (const std::string& folder : applied.resolvedFolders) {
-        if (ContainsPath(folders, folder)) continue; // 同じ読込内の重複もここで除かれる
-        folders.push_back(folder);
-        anyAdded = true;
+    if (!applied.ok) {
+        // 読めなかったテンプレートでは、今の一覧を消さない。
+        result.status = TrackPluginSetStatus::TemplateLoadFailed;
+        return result;
     }
-    if (!applied.ok) result.status = TrackPluginSetStatus::TemplateLoadFailed;
-    if (anyAdded && !ReplaceFolders(std::move(folders))) result.status = TrackPluginSetStatus::RejectedMaterialized;
+    // 前の一覧は残さず、テンプレートの要素だけに置き換える。
+    std::vector<std::string> folders;
+    for (const std::string& folder : applied.resolvedFolders) {
+        if (ContainsPath(folders, folder)) continue; // 同じ読込内の重複を除く
+        folders.push_back(folder);
+    }
+    const bool targetsTemplate = !TargetsSection();
+    if (!ReplaceFolders(std::move(folders))) {
+        result.status = TrackPluginSetStatus::RejectedMaterialized;
+        return result;
+    }
+    if (targetsTemplate) {
+        rs::editor::TrackLayingSettings& settings = editor_.layingSettings;
+        // 外していた印も前の一覧のものなので消し、テンプレートの要素は全部使う状態から始める。
+        settings.disabledTrackPlugins.clear();
+        // 敷設本数と線間隔は、テンプレートの複線の指定に合わせる(MultiTrack=no は単線)。
+        const int trackCount = applied.track.LayingTrackCount();
+        settings.trackCount = rs::editor::TrackLayingSettings::ClampTrackCount(trackCount);
+        if (trackCount > 1) {
+            settings.trackSpacing = rs::editor::TrackLayingSettings::ClampTrackSpacing(applied.track.trackInterval);
+        }
+    }
     return result;
 }
 

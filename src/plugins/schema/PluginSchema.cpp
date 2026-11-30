@@ -100,15 +100,30 @@ LineWiredmesh BuildLineWiredmesh(const PiBlock& node) {
 
 // containerからエフェクタ(SoundEffect/Headlight/Particle)とパーツを集めて def へ足す。
 // パーツ収集には、エフェクタのAttachObjectが指すラベルを渡す(位置アンカーのダミーを捨てないため)。
-void CollectEffectorsAndParts(const PiBlock& container, PluginDefinition& def) {
+schema_detail::EffectorCollection CollectContainerEffectors(const PiBlock& container) {
     schema_detail::EffectorCollection effectors;
     schema_detail::CollectEffectors(container, effectors);
+    return effectors;
+}
+
+void CollectContainerParts(const PiBlock& container, const schema_detail::EffectorCollection& effectors,
+                            PluginDefinition& def) {
     schema_detail::CollectParts(container, schema_detail::CollectEffectorLabels(effectors),
                                 def.joint3dWarnings, def.parts);
+}
+
+void AppendContainerEffectors(schema_detail::EffectorCollection& effectors, PluginDefinition& def) {
     for (SoundEffectRef& e : effectors.soundEffects) def.soundEffects.push_back(std::move(e));
     for (HeadlightDef& e : effectors.headlights) def.headlights.push_back(std::move(e));
     for (ParticleDef& e : effectors.particles) def.particles.push_back(std::move(e));
     for (RailEffectorDef& e : effectors.railEffectors) def.railEffectors.push_back(std::move(e));
+}
+
+// コンテナ直下のパーツ・エフェクタ・旗とストレッチの指定を def へ集める。
+void CollectContainerContents(const PiBlock& container, PluginDefinition& def) {
+    schema_detail::EffectorCollection effectors = CollectContainerEffectors(container);
+    CollectContainerParts(container, effectors, def);
+    AppendContainerEffectors(effectors, def);
     schema_detail::CollectFlagZys(container, def.flagZys);
     schema_detail::CollectStretchZys(container, def.stretchZys);
 }
@@ -159,7 +174,7 @@ PluginDefinition BuildPluginDefinition(PiDocument doc) {
         } else if (node.name == "Joint" || node.name == "Head" || node.name == "Base") {
             schema_detail::ReadPierPart(node, def);
         } else if (node.name == "PrimaryAssembly") {
-            CollectEffectorsAndParts(node, def);
+            CollectContainerContents(node, def);
             // FrontCabin/TailCabinはPrimaryAssembly直下の子ブロック(RailSim II の
             // CTrainPlugin.cpp:589-598と同じネスト。トップレベル直下ではない)。
             if (!def.trainInfo.hasFrontCabin) {
@@ -184,7 +199,7 @@ PluginDefinition BuildPluginDefinition(PiDocument doc) {
             member.index = index;
             top.members.push_back(std::move(member));
         }
-        CollectEffectorsAndParts(top, def);
+        CollectContainerContents(top, def);
     }
 
     // CastShadow を書かなかったパーツは種別の既定に従う(Surface だけ影を落とさない)。
@@ -206,8 +221,7 @@ PluginDefinition BuildPluginDefinition(PiDocument doc) {
         platform.parentPartIndex = FindPlatformParentPart(def.parts, platform.parentObject);
         if (platform.parentPartIndex >= 0) continue;
         platform.parentUndefined = true;
-        def.joint3dWarnings.push_back("Platform #" + std::to_string(i) + ": UndefinedObject: \"" +
-                                      platform.parentObject + "\"");
+        def.joint3dWarnings.push_back({"番線の親の部品が見つかりません", "Platform #" + std::to_string(i) + ": " + platform.parentObject, true});
     }
 
     // FrontCabin/TailCabin省略時のフォールバック合成。

@@ -198,6 +198,7 @@ LaidTracksInput TrackLayingSession::BuildLaidTracksInput(const Editor& ed,
                                                          const Guid& snappedNode,
                                                          const Guid& splitNodeGuid) const {
     LaidTracksInput in;
+    in.cantAutoMax = ed.layingSettings.LayingCantAutoMax();
     in.curve = sln.curve;
     in.startPos = placeStartPos_;
     in.startTangent = startTangentUsed;

@@ -112,6 +112,11 @@ void RmlUiScenePanelView::OnUi(Rml::Event& event, const Rml::VariantList& argume
         presentation_.SelectAddSurface(row);
     } else if (kind == "addCancel") {
         presentation_.CloseAdd();
+    } else if (kind == "openSurface" && presentation_.ValidRow(row) && presentation_.rows_[row].current_ &&
+               action_ != nullptr && openSurfaceSettings_) {
+        // 今のシーンの地形だけ(配置物が今のシーンのものとして読み込まれているため)。
+        const rs::world::Guid surface = action_->ActiveSurfaceEntity();
+        if (!rs::world::GuidIsNil(surface)) openSurfaceSettings_(surface);
     }
     modelHandle_.DirtyVariable("scene");
 }

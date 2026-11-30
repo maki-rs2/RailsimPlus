@@ -56,6 +56,39 @@ void AppendOffsetMesh(rs::render::Mesh& out, const rs::render::Mesh& src,
     }
 }
 
+// 直交する3軸と原点から、行ベクトル(v' = v * M)の配置行列を作る。
+static rs::core::Mat4 MakeFrameMatrix(const rs::core::Vec3& xAxis, const rs::core::Vec3& yAxis,
+                                      const rs::core::Vec3& zAxis, const rs::core::Vec3& origin) {
+    return {{xAxis.x, xAxis.y, xAxis.z, 0.0f, yAxis.x, yAxis.y, yAxis.z, 0.0f,
+             zAxis.x, zAxis.y, zAxis.z, 0.0f, origin.x, origin.y, origin.z, 1.0f}};
+}
+
+// 頂点に scale を掛けてから配置行列で移したメッシュを out の末尾へ足す。
+static void AppendPlacedMesh(rs::render::Mesh& out, const rs::render::Mesh& src, float scale,
+                             const rs::core::Mat4& world) {
+    const uint32_t base = static_cast<uint32_t>(out.vertices.size());
+    for (const rs::render::MeshVertex& v : src.vertices) {
+        rs::render::MeshVertex mv = v;
+        const float point[4] = {v.pos[0] * scale, v.pos[1] * scale, v.pos[2] * scale, 1.0f};
+        const float direction[4] = {v.normal[0], v.normal[1], v.normal[2], 0.0f};
+        float p[4], n[4];
+        rs::core::TransformPoint4(world, point, p);
+        rs::core::TransformPoint4(world, direction, n);
+        for (int c = 0; c < 3; ++c) {
+            mv.pos[c] = p[c];
+            mv.normal[c] = n[c];
+        }
+        out.vertices.push_back(mv);
+    }
+    for (const rs::render::SubMesh& sm : src.submeshes) {
+        rs::render::SubMesh osm = sm;
+        osm.indexOffset = static_cast<uint32_t>(out.indices.size());
+        for (uint32_t i = 0; i < sm.indexCount; ++i)
+            out.indices.push_back(src.indices[sm.indexOffset + i] + base);
+        out.submeshes.push_back(osm);
+    }
+}
+
 // 1つのモデルメッシュを曲線(curveRadius, 0=直線)に沿って interval[m] 間隔で
 // length[m] 分だけ反復複製し1メッシュにマージする(まくらぎ等)。scale は頂点座標に
 // 適用。s=0..length に count 個並べ、押し出しレールと始点を揃える。
@@ -144,8 +177,8 @@ static void SampleSplineAt(const std::vector<rs::world::TrackNodeSample>& sample
     const rs::world::TrackNodeSample& a = samples[bracket.lowerIndex];
     const rs::world::TrackNodeSample& b = samples[bracket.lowerIndex + 1];
     const float t = bracket.t;
-    pos = a.pos + (b.pos - a.pos) * t;
-    fwd = (a.tangent + (b.tangent - a.tangent) * t).Normalized();
+    pos = rs::core::Vec3::Lerp(a.pos, b.pos, t);
+    fwd = rs::core::Vec3::Lerp(a.tangent, b.tangent, t).Normalized();
     cantRatio = std::lerp(a.cant, b.cant, t);
 }
 
@@ -153,13 +186,11 @@ static void SampleSplineAt(const std::vector<rs::world::TrackNodeSample>& sample
 // offset[m] の位相ずれで反復複製する(BuildIntervalMesh の spline 一般化、
 // まくらぎのモデル表示用)。frame(right/upH)再構築とカント適用の規約は
 // BuildRailMeshAlongSpline と同一(内側レール頭頂をピボットにロール)。
-rs::render::Mesh BuildIntervalMeshAlongSpline(
-    const rs::render::Mesh& src, float scale, float interval, float offset,
-    const std::vector<rs::world::TrackNodeSample>& samples,
-    float gauge, bool ignoreCant, float extraOffsetY) {
-    rs::render::Mesh out;
-    if (samples.size() < 2) return out;
-    out.materials = src.materials;
+std::vector<rs::core::Mat4> ComputeIntervalPlacements(
+    float interval, float offset, const std::vector<rs::world::TrackNodeSample>& samples,
+    float gauge, bool ignoreCant, const ExtrusionTransform& transform) {
+    std::vector<rs::core::Mat4> placements;
+    if (samples.size() < 2) return placements;
 
     const rs::core::Vec3 worldUp(0, 1, 0);
     const float totalS = samples.back().s;
@@ -175,55 +206,52 @@ rs::render::Mesh BuildIntervalMeshAlongSpline(
         rs::core::Vec3 right = rs::core::Vec3::Cross(worldUp, fwd).Normalized();
         if (right.Length() < rs::core::kDegenerateVectorEps) right = prevRight;
         prevRight = right;
-        rs::core::Vec3 upH = rs::core::Vec3::Cross(fwd, right);
+        const rs::core::Vec3 upH = rs::core::Vec3::Cross(fwd, right);
 
         const float cantRad = ignoreCant ? 0.0f : std::atan(cantRatio);
         const float sideSign = (cantRatio >= 0.0f) ? 1.0f : -1.0f;
         const float rollPhi = -cantRad;
         const float cRoll = std::cos(rollPhi), sRoll = std::sin(rollPhi);
-        const float pivotX = sideSign * gauge * 0.5f;
+        const float pivotX = transform.cantPivotY.has_value() ? 0.0f : sideSign * gauge * 0.5f;
 
-        uint32_t base = static_cast<uint32_t>(out.vertices.size());
-        for (const auto& v : src.vertices) {
-            rs::render::MeshVertex mv = v;
-            float vx = v.pos[0] * scale, vy = v.pos[1] * scale, vz = v.pos[2] * scale;
-            // extraOffsetYはカント回転前に引く(BuildRailMeshAlongSplineと同じ規約)。
-            float rx, ry;
-            if (cantRad != 0.0f) {
-                float dx = vx - pivotX, dy = vy - extraOffsetY;
-                rx = pivotX + dx * cRoll - dy * sRoll;
-                ry = dx * sRoll + dy * cRoll;
-            } else {
-                rx = vx; ry = vy - extraOffsetY;
-            }
-            rs::core::Vec3 world = pos + right * rx + upH * ry + fwd * vz;
-            mv.pos[0] = world.x; mv.pos[1] = world.y; mv.pos[2] = world.z;
-
-            float nx = v.normal[0], ny = v.normal[1], nz = v.normal[2];
-            float nrx, nry;
-            if (cantRad != 0.0f) {
-                nrx = nx * cRoll - ny * sRoll;
-                nry = nx * sRoll + ny * cRoll;
-            } else {
-                nrx = nx; nry = ny;
-            }
-            rs::core::Vec3 nrm = right * nrx + upH * nry + fwd * nz;
-            mv.normal[0] = nrm.x; mv.normal[1] = nrm.y; mv.normal[2] = nrm.z;
-
-            out.vertices.push_back(mv);
-        }
-        for (const auto& sm : src.submeshes) {
-            rs::render::SubMesh osm = sm;
-            osm.indexOffset = static_cast<uint32_t>(out.indices.size());
-            for (uint32_t i = 0; i < sm.indexCount; ++i)
-                out.indices.push_back(src.indices[sm.indexOffset + i] + base);
-            out.submeshes.push_back(osm);
-        }
+        // 上下移動を先に適用し、上の層から受け取った原点のまわりに回す。
+        const float extraOffsetY = transform.extraOffsetY;
+        const float shiftX = pivotX * (1.0f - cRoll) + extraOffsetY * sRoll;
+        const float shiftY = -pivotX * sRoll - extraOffsetY * cRoll;
+        const float pivotY = transform.cantPivotY.value_or(0.0f);
+        placements.push_back(MakeFrameMatrix(right * cRoll + upH * sRoll, upH * cRoll - right * sRoll, fwd,
+                                             pos + right * (shiftX + pivotY * sRoll) +
+                                                 upH * (shiftY + pivotY * (1.0f - cRoll))));
 
         if (interval <= rs::core::kMinRepeatIntervalM) break; // interval無効なら1個だけ配置
     }
+    return placements;
+}
+
+// 1つのモデルメッシュ(src)を、任意の線形(samples)に沿って interval[m] 間隔・
+// offset[m] の位相ずれで反復複製する(BuildIntervalMesh の spline 一般化、
+// まくらぎのモデル表示用)。
+rs::render::Mesh BuildIntervalMeshAlongSpline(
+    const rs::render::Mesh& src, float scale, float interval, float offset,
+    const std::vector<rs::world::TrackNodeSample>& samples,
+    float gauge, bool ignoreCant, const ExtrusionTransform& transform) {
+    rs::render::Mesh out;
+    if (samples.size() < 2) return out;
+    out.materials = src.materials;
+    for (const rs::core::Mat4& world :
+         ComputeIntervalPlacements(interval, offset, samples, gauge, ignoreCant, transform)) {
+        AppendPlacedMesh(out, src, scale, world);
+    }
     out.ComputeAabb();
     return out;
+}
+
+rs::core::Mat4 MeshInstanceWorld(const rs::core::Vec3& pos, const rs::core::Vec3& fwd,
+                                 const rs::core::Vec3& up) {
+    const rs::core::Vec3 fwdN = fwd.Length() > rs::core::kDegenerateVectorEps ? fwd.Normalized() : rs::core::Vec3(0, 0, 1);
+    rs::core::Vec3 right = rs::core::Vec3::Cross(up, fwdN);
+    right = right.Length() > rs::core::kDegenerateVectorEps ? right.Normalized() : rs::core::Vec3(1, 0, 0);
+    return MakeFrameMatrix(right, rs::core::Vec3::Cross(fwdN, right), fwdN, pos);
 }
 
 rs::render::Mesh PlaceMeshInstance(const rs::render::Mesh& src, float scale,
@@ -231,22 +259,7 @@ rs::render::Mesh PlaceMeshInstance(const rs::render::Mesh& src, float scale,
                                    const rs::core::Vec3& up) {
     rs::render::Mesh out;
     out.materials = src.materials;
-    const rs::core::Vec3 fwdN = fwd.Length() > rs::core::kDegenerateVectorEps ? fwd.Normalized() : rs::core::Vec3(0, 0, 1);
-    rs::core::Vec3 right = rs::core::Vec3::Cross(up, fwdN);
-    right = right.Length() > rs::core::kDegenerateVectorEps ? right.Normalized() : rs::core::Vec3(1, 0, 0);
-    const rs::core::Vec3 upH = rs::core::Vec3::Cross(fwdN, right);
-
-    for (const auto& v : src.vertices) {
-        rs::render::MeshVertex mv = v;
-        const rs::core::Vec3 world =
-            pos + right * (v.pos[0] * scale) + upH * (v.pos[1] * scale) + fwdN * (v.pos[2] * scale);
-        mv.pos[0] = world.x; mv.pos[1] = world.y; mv.pos[2] = world.z;
-        const rs::core::Vec3 nrm = right * v.normal[0] + upH * v.normal[1] + fwdN * v.normal[2];
-        mv.normal[0] = nrm.x; mv.normal[1] = nrm.y; mv.normal[2] = nrm.z;
-        out.vertices.push_back(mv);
-    }
-    out.indices = src.indices;
-    out.submeshes = src.submeshes;
+    AppendPlacedMesh(out, src, scale, MeshInstanceWorld(pos, fwd, up));
     out.ComputeAabb();
     return out;
 }

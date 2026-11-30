@@ -1,13 +1,14 @@
 #pragma once
 
-#include <array>
 #include <optional>
 #include <string>
 #include <vector>
+#include <magic_enum/magic_enum.hpp>
 
 namespace rs::app::workspace {
 
-enum class TemplateSaveTarget { LayingSet, Formation };
+enum class TemplateSaveTarget { LayingSet, Formation, Scenery };
+inline constexpr std::size_t kTemplateSaveTargetCount = magic_enum::enum_count<TemplateSaveTarget>();
 
 struct TemplateSaveSource {
     std::string initialName_;
@@ -21,21 +22,29 @@ struct TemplateSaveRequest {
     std::string name_;
 };
 
-struct TemplateSavePresentation {
-    std::array<TemplateSaveSource, 2> sources_;
-    std::string draft_;
-    std::string formationId_;
-    bool layingEditing_ = false;
-    bool overwritePending_ = false;
-    std::string overwriteMessage_;
-
-    void Begin(TemplateSaveTarget target, const std::string& targetId);
+class TemplateSavePresentation {
+public:
+    void Begin(TemplateSaveTarget target, const std::string& targetId, TemplateSaveSource source = {});
     std::optional<TemplateSaveRequest> Commit();
     std::optional<TemplateSaveRequest> ConfirmOverwrite();
     bool Cancel();
     bool IsEditing() const;
+    bool IsEditing(TemplateSaveTarget target, const std::string& targetId) const;
+    std::optional<TemplateSaveTarget> Target() const;
+    std::string TargetId() const;
+    std::string Draft() const;
+    void SetDraft(std::string draft);
+    bool IsOverwritePending() const;
+    std::string OverwriteMessage() const;
 
 private:
-    TemplateSaveRequest request_{};
+    struct Editing {
+        TemplateSaveTarget target_;
+        std::string targetId_;
+        std::string draft_;
+        std::vector<std::string> existingNames_;
+        bool overwritePending_ = false;
+    };
+    std::optional<Editing> editing_;
 };
 } // namespace rs::app::workspace

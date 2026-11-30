@@ -25,7 +25,8 @@ void DrawEdgeList(const EditorViewportContext& ctx, const std::vector<rs::world:
         const rs::world::TrackEdge& edge = edgeIt->second;
         std::vector<rs::core::Vec3> points;
         points.reserve(edge.spline.size());
-        for (const rs::world::TrackNodeSample& sample : edge.spline) points.push_back(sample.pos);
+        // 区間の強調と同じく、レール頭の高さへ持ち上げて描く。
+        for (const rs::world::TrackNodeSample& sample : edge.spline) points.push_back(sample.pos + sample.up * edge.railTopLift);
         ctx.app.DebugDrawList().AddPolyline(points.data(), points.size(), false, style);
     }
 }

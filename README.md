@@ -24,6 +24,12 @@ RailSim II にほしかった機能がいっぱいあったので自分で作り
 
 RailSim II 本体・プラグイン・`.rs2` は付いていません。お手持ちのものを使ってください。
 
+## アンインストール
+
+インストーラーは無いので、展開したフォルダを削除すれば消せます。保存したレイアウトはフォルダ内の `saves` にあるので、残したいときは先に別の場所へ移してください。
+
+シェーダのキャッシュ、自動復元のデータ、更新の作業ファイルは `%LOCALAPPDATA%\RailsimPlus` に保存されます。完全に消すときは、エクスプローラーのアドレス欄に `%LOCALAPPDATA%` と入力して開き、中の `RailsimPlus` フォルダも削除してください。
+
 ## 動作環境
 
 - Windows 10/11(64bit)
@@ -193,7 +199,9 @@ cmake --build build --config Release --target RailsimPlus
 cpack --config build/CPackConfig.cmake -C Release
 ```
 
-ZIP には、exe、実行に要る DLL(VC++ ランタイムを含みます)、`assets/`、ライセンス一式が入ります。設定(`settings.dat`)、保存したレイアウト、スクリーンショットは exe と同じフォルダに保存されます。ZIP に入れるものは `cmake/ReleasePackage.cmake` で決めています。
+効果音の `shutter.wav`・`focus.wav` は、素材の利用条件のためこのリポジトリに含めていません。2つが無いままでもビルドはできますが、その音は鳴らず、`cpack` はエラーで止まります。ZIP を作るには、`assets/sounds/ui/` に置いてビルドし直してください(出典は `assets/sounds/ui/CREDITS.md`)。
+
+ZIP には、exe、実行に要る DLL(VC++ ランタイムを含みます)、README、ライセンス一式が入ります。フォント・標準の空・UI 効果音・UI 文書と画像は exe に内蔵し、素材のライセンスと出典は `licenses/` に同梱します。設定(`settings.dat`)、保存したレイアウト、スクリーンショットは exe と同じフォルダに保存されます。ZIP に入れるものは `cmake/ReleasePackage.cmake` で決めています。
 
 ## ライセンス
 

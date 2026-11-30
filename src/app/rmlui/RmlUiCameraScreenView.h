@@ -41,6 +41,8 @@ public:
     // 焦点距離欄を、縦の視野角が通常画面のホイール1ノッチぶん×notches 変わるように動かす。
     // notches が正で視野角が狭くなる。変わったら true。
     bool StepFocalLength(double notches);
+    // 連続で動かす欄(焦点距離・フォーカス距離)なら notches だけ動かして true。段で動かす欄は何もせず false。
+    bool StepContinuousField(int index, double notches);
     // ISOオート中に7セグへ出す、決まったISO。nullopt なら基準の値を出す。
     void SetAutoIso(std::optional<double> iso);
 

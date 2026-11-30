@@ -12,6 +12,7 @@
 #include "../../core/Math.h"
 #include "../../render/mesh/Mesh.h"
 #include "../../render/pipeline/MeshPipeline.h"
+#include "../../render/rhi/NativeTypes.h"
 
 namespace rs::app {
 
@@ -28,12 +29,12 @@ public:
         UINT firstPartWorldEnd;
     };
 
-    bool Init(ID3D12Device* device, const rs::render::MeshPipelineSharedState& shared,
-              ID3D12DescriptorHeap* srvHeap, UINT srvStride,
+    bool Init(rs::rhi::GpuDevice* device, const rs::render::MeshPipelineSharedState& shared,
+              rs::rhi::GpuDescriptorHeap* srvHeap, UINT srvStride,
               const std::array<PipelineInit, kHighlightSlots>& pipelineInits,
               UINT maxTextures, UINT maxParts);
     bool UploadMesh(GpuContext& gpu, UINT which, const rs::render::Mesh& mesh,
-                    std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>>& keepAlive);
+                    std::vector<Microsoft::WRL::ComPtr<rs::rhi::GpuResource>>& keepAlive);
     void SetActive(UINT which, bool active, const rs::core::Mat4& world,
                    const float tintColor[4]);
     void SetSlotHighlight(UINT which, bool active, UINT slot, const float tintColor[4]);

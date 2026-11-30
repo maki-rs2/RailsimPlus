@@ -1,6 +1,6 @@
 //
 // AppRuntimeFrameRender.cpp - RunFrameLoop()の描画関連ステージ
-// (カメラ/エディタ/スモークキャプチャ/App::Render/PNG保存/FrameProfiler::Record)
+// (カメラ/エディタ/スモークキャプチャ/App::Render/PNG保存)
 //
 #include "AppRuntimeFrameInternal.h"
 
@@ -14,9 +14,9 @@
 #include "../diagnostics/TrainInstanceSmokeTest.h"
 #include "../action/EditToolScope.h"
 #include "../action/FormationAction.h"
-#include "../action/SceneEntitySwitchAction.h"
 #include "../camera/CabinViewCamera.h"
 #include "../camera/PhotoCamera.h"
+#include "../ui/ViewportPointer.h"
 #include "../workspace/WorkModeCatalog.h"
 #include "../workspace/ScreenCatalog.h"
 #include "../../platform/text/Encoding.h"
@@ -36,20 +36,20 @@ void HandleDeviceLost(FrameLoopState& loopState) {
     AppRuntimeState& state = loopState.state;
     DeviceLostActions actions;
     actions.logReason = [&] {
-        spdlog::critical("[device_lost] GetDeviceRemovedReason=0x{:08X}。未保存のレイアウトを保存して終了します",
+        spdlog::critical("[device_lost] デバイスが失われたため、未保存のレイアウトを保存して終了します: GetDeviceRemovedReason=0x{:08X}",
                          static_cast<unsigned long>(globals.app.Gpu().DeviceLostReason()));
     };
     actions.shouldSaveBackup = [&] {
         if (!HasUnsavedLayout(globals, state)) return false;
         if (state.sceneRenderer.SyncJobActive()) {
-            spdlog::warn("[device_lost] 読込ジョブの途中なので、バックアップを書きません");
+            spdlog::warn("[device_lost] 読込ジョブの途中のため、バックアップの保存を見送りました");
             return false;
         }
         return true;
     };
     actions.saveBackup = [&] {
         const LayoutActionResult result = state.LayoutAction().WriteAutoRecoverySnapshot();
-        if (!result.Ok()) spdlog::error("[device_lost] バックアップの保存に失敗: {} ({})", result.detail, result.diagnostic);
+        if (!result.Ok()) spdlog::error("[device_lost] バックアップの保存に失敗しました: {}({})", result.detail, result.diagnostic);
         return result.Ok();
     };
     actions.showError = [&](bool backupAttempted, bool backupSaved) {
@@ -104,7 +104,7 @@ bool UpdateCabinView(FrameLoopState& loopState, FrameScratch& scratch) {
     cabinCamera.followTailCabin = tailCabin;
     cabinCamera.CachePivotIfResolved(resolved, pivotWorld);
 
-    cabinCamera.UpdateMovement(loopState.io.DeltaTime,
+    cabinCamera.UpdateMovement(loopState.deltaSeconds,
                                GetForegroundWindow() == state.mainWindow.Handle(), loopState.input);
 
     if (!cabinCamera.HasCachedPivot()) return false;
@@ -116,10 +116,9 @@ bool UpdateCabinView(FrameLoopState& loopState, FrameScratch& scratch) {
 
 } // namespace
 
-void UpdateCameraAndEditor(FrameLoopState& loopState, FrameScratch& scratch) {
+void UpdateCamera(FrameLoopState& loopState, FrameScratch& scratch) {
     AppRuntimeGlobals& globals = loopState.globals;
     AppRuntimeState& state = loopState.state;
-    ImGuiIO& io = loopState.io;
 
     const ViewModeTraits& traits = GetViewModeTraits(loopState.viewMode);
     state.input.SetContextActive(input::InputContext::Edit, traits.editContext);
@@ -128,8 +127,15 @@ void UpdateCameraAndEditor(FrameLoopState& loopState, FrameScratch& scratch) {
     // 視点操作が「ドラッグ」のとき、中ドラッグはどのモードでも、左ドラッグは対象のモードだけで基準点を動かす
     // (MainWindowは表示モードを参照しないので、ここで決めた値をカメラ経由で渡す)。
     const bool dragView = state.userSettings.viewOperation == ViewOperationMode::Drag;
-    globals.camera.middleDragMovesTarget = dragView;
-    globals.camera.leftDragMovesTarget = dragView && traits.leftDragMovesCamera;
+    state.mainWindow.SyncLayingPointer();
+    const bool arrowInput = state.mainWindow.IsLayingPointerActive();
+    globals.camera.middleDragMovesTarget = dragView && !arrowInput;
+    globals.camera.followRotationMode = state.userSettings.cameraFollowRotation;
+    globals.camera.shiftLeftDragMovesTarget = traits.shiftLeftDragMovesCamera && !arrowInput;
+    globals.camera.leftDragMovesTarget = dragView && !arrowInput &&
+        (traits.leftDragMovesCamera ||
+         (traits.trackEditing && GetLayingPointerMode(globals.editor.mode, state.userSettings.viewOperation,
+                                                     globals.editor.layingArrowMode) == LayingPointerMode::Preparing));
 
     if (UpdateCabinView(loopState, scratch)) {
         // カブ視点が確定した(俯瞰カメラのWASD/右ドラッグ更新は行わない)。
@@ -137,19 +143,25 @@ void UpdateCameraAndEditor(FrameLoopState& loopState, FrameScratch& scratch) {
         // --- ビューモード: WASDで基準点(target)を水平移動(常時有効、修飾キー・ボタン不要) ---
         // テキスト入力中等(UIのキーボード捕捉中)はショートカットと衝突しないよう無効化する。
         // 地面判定は行わない(target.yはWASDでは変化しない。地面貫通OK)。
-        globals.camera.UpdateWasd(io.DeltaTime, GetForegroundWindow() == state.mainWindow.Handle(), loopState.input);
+        if (arrowInput) globals.camera.ApplyLayingPointerDelta(loopState.input);
+        globals.camera.UpdateWasd(loopState.deltaSeconds, GetForegroundWindow() == state.mainWindow.Handle(), loopState.input);
         if (rmlui::RmlUiWorkspaceView* const view = state.rmlUiIntegration.WorkspaceView();
             view != nullptr && workspace::GetScreenLayout(view->Snapshot().screen).hasCameraScreen) {
-            globals.camera.UpdateRoll(io.DeltaTime, GetForegroundWindow() == state.mainWindow.Handle(), loopState.input);
+            globals.camera.UpdateRoll(loopState.deltaSeconds, GetForegroundWindow() == state.mainWindow.Handle(), loopState.input);
         }
 
         if (!state.cli.cameraOverride.empty()) {
             ApplyCameraOverride(state.cli.cameraOverride, globals.camera.fly, loopState.cameraOverride);
-            globals.camera.SnapToTarget();
         }
+        if (state.cli.cameraOrbitRadPerSecond != 0.0f) {
+            ApplyCameraOrbit(state.cli.cameraOrbitRadPerSecond, loopState.deltaSeconds,
+                             !state.cli.cameraOverride.empty(), globals.camera.fly, loopState.cameraOrbit);
+        }
+        if (!state.cli.cameraOverride.empty() || state.cli.cameraOrbitRadPerSecond != 0.0f)
+            globals.camera.SnapToTarget();
 
         state.sceneRenderer.UpdateCameraFollow(state.sceneRegistry, globals.camera); // 追跡と範囲の押し戻し
-        globals.camera.Ease(io.DeltaTime);
+        globals.camera.Ease(loopState.deltaSeconds);
 
         // カメラモードに応じて描画用ビューを組み立てる。
         scratch.view = globals.camera.BuildView();
@@ -163,6 +175,11 @@ void UpdateCameraAndEditor(FrameLoopState& loopState, FrameScratch& scratch) {
                                                        static_cast<float>(state.mainWindow.Width()),
                                                        static_cast<float>(state.mainWindow.Height()));
     }
+}
+
+void UpdateEditor(FrameLoopState& loopState, FrameScratch& scratch) {
+    AppRuntimeGlobals& globals = loopState.globals;
+    AppRuntimeState& state = loopState.state;
     // --- 敷設エディタ入力処理・オーバーレイ描画・メッシュ再構築 ---
     // (ビューワーモードではエディタ操作を丸ごと無効化する。読込ジョブ進行中も同様に
     // 無効化する: 編集操作・Undoがregistry/graphを変更しうるため)。
@@ -177,7 +194,7 @@ void UpdateCameraAndEditor(FrameLoopState& loopState, FrameScratch& scratch) {
             globals.editorMeshRevision,
             state.pluginSelector, state.sceneRegistry, state.sceneRenderer, globals.app,
             globals.trackPluginEntryRevision, globals.sceneRegistrySceneryRevision,
-            globals.sceneRegistryStructureRevision, state.loadLog,
+            globals.sceneRegistryStructureRevision,
             globals.trackPluginPlacementCache,
             globals.wireEditCache,
             globals.importedWireSpans,
@@ -189,56 +206,52 @@ void UpdateCameraAndEditor(FrameLoopState& loopState, FrameScratch& scratch) {
             state.cli.rmluiWorkspace,
             &loopState.pluginSettingsLink,
             &loopState.signalBlockLink,
+            state.userSettings.viewOperation,
         };
-        // ↑↓キーで敷設・施設配置の高さを動かす(ImGui/RmlUiどちらの画面でも通る位置。
-        // TickEditorViewportがplaceHeightを合成する前に反映する)。カブ視点ONの間は
+        if (rmlui::RmlUiWorkspaceView* const view = state.rmlUiIntegration.WorkspaceView()) {
+            editorCtx.diaCardSelection = &view->DiaCard().Selection();
+            editorCtx.toastQueue = &view->Toasts();
+        }
+        // ↑↓キーで敷設・施設配置の高さを動かす。
+        // TickEditorViewportがplaceHeightを合成する前に反映する。カブ視点ONの間は
         // 同じキーが運転台の上下移動なので渡さない。
         const bool heightKeysEnabled =
             IsTrackEditingEnabled(loopState.viewMode, globals.editor) && !loopState.input.ContextActive(input::InputContext::Drive);
         loopState.placementHeight.UpdateKeys(
             heightKeysEnabled && loopState.input.Held(rs::app::input::InputAction::EditorHeightUp),
             heightKeysEnabled && loopState.input.Held(rs::app::input::InputAction::EditorHeightDown),
-            io.DeltaTime);
+            loopState.deltaSeconds);
         // 情景配置プレビュー中は左右矢印で向きを回す(刻みはUI状態のyawStepDeg)。
         SceneryPlacementUiState& sceneryUi = state.modePanels.SceneryPlacementUi();
-        loopState.sceneryYaw.UpdateKeys(
+        if (globals.editor.IsPlacingSceneryTemplate()) {
+            loopState.sceneryYaw.UpdateKeys(
+                !loopState.input.ContextActive(input::InputContext::Drive),
+                loopState.input.Held(rs::app::input::InputAction::SceneryYawLeft),
+                loopState.input.Held(rs::app::input::InputAction::SceneryYawRight), loopState.deltaSeconds,
+                sceneryUi.yawStepDeg, globals.editor.sceneryTemplateYawDeg);
+        } else loopState.sceneryYaw.UpdateKeys(
             globals.editor.sceneryPlacementMode && !loopState.input.ContextActive(input::InputContext::Drive),
             loopState.input.Held(rs::app::input::InputAction::SceneryYawLeft),
-            loopState.input.Held(rs::app::input::InputAction::SceneryYawRight), io.DeltaTime,
+            loopState.input.Held(rs::app::input::InputAction::SceneryYawRight), loopState.deltaSeconds,
             sceneryUi.yawStepDeg, sceneryUi.yawDeg);
-        // ImGui画面でも、RmlUi画面と同じ判定(鑑賞だけ)でクリックから設定ウィンドウを開き、赤い枠を出す。
-        // 開いている対象はエディタの選択とは別に持つ。RmlUi画面の値はWorkspaceEditorBridge::Tickが
-        // 入れるので、ここでは触らない。
-        const bool imguiLink = !state.cli.rmluiWorkspace;
-        if (imguiLink) {
-            PluginSettingsViewportLink& link = loopState.pluginSettingsLink;
-            link.clickEnabled = workspace::ClickOpensPluginSettings(loopState.viewMode);
-            // クリックで開けない表示モードへ移ったら閉じる。対象の個体が削除・Undo・Scene切替で
-            // なくなったときも閉じる。
-            if (!link.clickEnabled ||
-                !SceneEntitySwitchAction::TargetExists(loopState.imguiPluginSettingsTarget, state.sceneRegistry,
-                                                       state.sceneRenderer)) {
-                loopState.imguiPluginSettingsTarget = rs::world::NilGuid();
-            }
-            link.targetEntityId = loopState.imguiPluginSettingsTarget;
-        }
         TickEditorViewport(editorCtx);
-        if (imguiLink && !rs::world::GuidIsNil(loopState.pluginSettingsLink.clickedEntityId)) {
-            loopState.imguiPluginSettingsTarget = loopState.pluginSettingsLink.clickedEntityId;
-            loopState.pluginSettingsLink.clickedEntityId = rs::world::NilGuid();
-        } else if (imguiLink && loopState.pluginSettingsLink.clickedEmpty) {
-            // プラグインのない場所のクリックでウィンドウを閉じる。
-            loopState.imguiPluginSettingsTarget = rs::world::NilGuid();
-        }
-        // RmlUi画面の合図は、次のフレームのWorkspaceEditorBridge::Tickが読んで消す(ここで消すと届かない)。
-        if (imguiLink) loopState.pluginSettingsLink.clickedEmpty = false;
     }
+    // 読込の間(読込ジョブ中か、配置物を入れ替える読込の表示中)に印を付け、離散配置のバッチ登録が
+    // 終わるまで残す。ジョブが1フレームで終わる読込でも、登録が残れば印が付く。読込の後の編集で
+    // 起きる登録は印が無いので、今の配置を描いたまま分割して進める。
+    EditorViewportState& viewportState = state.modePanels.ViewportState();
+    const bool jobActive = state.sceneRenderer.SyncJobActive();
+    const bool loading =
+        jobActive || state.LayoutAction().IsLayoutLoading() || viewportState.placementUploadAfterLoad;
+    viewportState.placementUploadAfterLoad =
+        jobActive || (loading && viewportState.placementRebuildPending && !state.viewerMode);
+    state.sceneRenderer.SetLoadPlacementUploadPending(viewportState.placementUploadAfterLoad);
+    state.mainWindow.SyncLayingPointer();
 }
 
-void RenderFrameAndCapture(FrameLoopState& loopState, FrameScratch& scratch) {
+FrameCaptureState RequestFrameCaptures(FrameLoopState& loopState) {
     AppRuntimeGlobals& globals = loopState.globals;
     AppRuntimeState& state = loopState.state;
-    ImGuiIO& io = loopState.io;
 
     const bool anySmokeReady = state.smokeReady.instanceSmoke || state.smokeReady.residencySmoke ||
                                state.smokeReady.trainInstanceSmoke;
@@ -266,6 +279,12 @@ void RenderFrameAndCapture(FrameLoopState& loopState, FrameScratch& scratch) {
         }
         loopState.cameraFocus.BeforeRender(globals.app, photoView->CameraScreen());
     }
+    return {anySmokeReady, captureThisFrame, photoView};
+}
+
+bool RenderFrame(FrameLoopState& loopState, FrameScratch& scratch) {
+    AppRuntimeGlobals& globals = loopState.globals;
+    AppRuntimeState& state = loopState.state;
     // 読込ジョブ進行中(SyncJobActive)は3D描画をスキップしUIだけ描く(半端なスロットを描かない)。
     SimulateDeviceLostIfRequested(loopState);
     // カメラ画面では、3Dをファインダーの枠の縦横比で描いて、枠の中へ縮めて出す。
@@ -281,11 +300,18 @@ void RenderFrameAndCapture(FrameLoopState& loopState, FrameScratch& scratch) {
     globals.app.SetParticles({state.particleSystem.Pool(), particleCamera,
                               rs::core::Sub(particleTarget, particleCamera), state.particleSystem.Pool().Capacity()},
                              state.userSettings.miscParticle);
-    globals.app.Render(scratch.view, state.sceneRenderer.SyncJobActive());
+    globals.app.Render(scratch.view, state.sceneRenderer.LoadSettling());
     if (globals.app.DeviceLost()) {
         HandleDeviceLost(loopState);
-        return; // 以降はこのデバイスのバックバッファや読み戻しに触れない
+        return false; // 以降はこのデバイスのバックバッファや読み戻しに触れない
     }
+    return true;
+}
+
+void CaptureFrame(FrameLoopState& loopState, const FrameCaptureState& capture) {
+    AppRuntimeGlobals& globals = loopState.globals;
+    AppRuntimeState& state = loopState.state;
+    rmlui::RmlUiWorkspaceView* const photoView = capture.photoView;
     CollectPhotoMeter(loopState);
     loopState.screenshot.SaveIfPending(globals.app);
     if (photoView != nullptr) {
@@ -293,50 +319,30 @@ void RenderFrameAndCapture(FrameLoopState& loopState, FrameScratch& scratch) {
         if (loopState.cameraFocus.AfterRender(globals.app, photoView->CameraScreen())) state.uiSound.Push(UiSound::Focus);
     }
     loopState.layoutDocument.AfterRender(globals.app, state.LayoutAction(), state.localization);
-    if (anySmokeReady && loopState.frame == 0) {
+    if (capture.anySmokeReady && loopState.frame == 0) {
         if (state.smokeReady.trainInstanceSmoke)
-            EvaluateTrainInstanceSmokeCapture(globals.app, state.cli.capturePngPath,
-                                                state.loadLog);
+            EvaluateTrainInstanceSmokeCapture(globals.app, state.cli.capturePngPath);
         else if (state.smokeReady.instanceSmoke) EvaluateSceneInstanceSmokeCapture(globals.app);
         else EvaluateSceneResidencySmokeCapture(globals.app);
     }
-    if (captureThisFrame) {
+    if (capture.captureThisFrame) {
         std::vector<uint8_t> capPixels;
         UINT capW = 0, capH = 0, capRowPitch = 0;
         if (globals.app.TakeCapturedBackBuffer(capPixels, capW, capH, capRowPitch)) {
-            SaveBackBufferPng(state.cli.capturePngPath, capPixels, capW, capH, capRowPitch,
-                              state.loadLog);
+            SaveBackBufferPng(state.cli.capturePngPath, capPixels, capW, capH, capRowPitch);
         } else {
             spdlog::error("[capture-png] バックバッファ取得に失敗しました");
         }
     }
-
-    scratch.cpuFrameMs =
-        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - scratch.tCpuFrame0)
-            .count();
-    loopState.frameProfiler.Record(
-        io.DeltaTime * 1000.0, scratch.gameTicksThisFrame, scratch.sceneTickMs,
-        scratch.trainTickMsThisFrame, scratch.sceneryTickMsThisFrame, scratch.trainSearchMsThisFrame,
-        scratch.trainKinematicsMsThisFrame, scratch.carPartWorldMsThisFrame,
-        scratch.trainRuntimeMsThisFrame, scratch.trainSubmitMsThisFrame,
-        scratch.carBatchMsThisFrame, scratch.carFallbackMsThisFrame,
-        scratch.recomputedSlotsThisFrame, scratch.cpuFrameMs, globals.app.LastPresentMs(),
-        globals.app.LastFrameWaitMs(), globals.app.LastGpuFrameMs(), globals.app.LastGpuOpaqueMs(),
-        globals.app.LastGpuTransparentMs(), globals.app.LastGpuCompositeMs(), globals.app.LastGpuImguiMs(),
-        globals.app.LastGpuTonemapMs(), globals.app.LastGpuAtmosphereMs(), globals.app.LastGpuIblMs(),
-        globals.app.LastGpuShadowMs(), globals.app.LastGpuBloomMs(), globals.app.LastGpuFxaaMs(),
-        globals.app.LastGpuPrepassMs(), globals.app.LastGpuAoMs(), globals.app.LastGpuMotionBlurMs(),
-        globals.app.LastGpuDepthOfFieldMs(), globals.app.LastGpuVolumetricFogMs(),
-        globals.app.LastCpuRenderBreakdown());
 }
 
 void WriteSmokeArtifacts(AppRuntimeGlobals& globals, AppRuntimeState& state) {
     if (!state.cli.saveLayoutPath.empty()) {
         const LayoutActionResult result = state.LayoutAction().SaveRsl(state.cli.saveLayoutPath);
         if (result.Ok()) {
-            spdlog::info("[save-layout] saved '{}'", result.savedPathUtf8);
+            spdlog::info("[save-layout] 保存しました: '{}'", result.savedPathUtf8);
         } else {
-            spdlog::error("[save-layout] failed '{}': {}", state.cli.saveLayoutPath, result.detail);
+            spdlog::error("[save-layout] 保存に失敗しました: '{}'({})", state.cli.saveLayoutPath, result.detail);
         }
     }
     if (!state.cli.layoutDigestPath.empty()) {
@@ -344,9 +350,9 @@ void WriteSmokeArtifacts(AppRuntimeGlobals& globals, AppRuntimeState& state) {
             WriteLayoutDigest(state.cli.layoutDigestPath, state.layoutSession, globals.editor, state.sceneRegistry,
                               globals.camera, state.pluginSelector);
         if (result.ok) {
-            spdlog::info("[layout-digest] wrote '{}'", state.cli.layoutDigestPath);
+            spdlog::info("[layout-digest] 書き出しました: '{}'", state.cli.layoutDigestPath);
         } else {
-            spdlog::error("[layout-digest] failed '{}': {}", state.cli.layoutDigestPath, result.detail);
+            spdlog::error("[layout-digest] 書き出しに失敗しました: '{}'({})", state.cli.layoutDigestPath, result.detail);
         }
     }
 }
@@ -363,8 +369,15 @@ bool ShouldSkipStartupLoadFrame(FrameLoopState& loopState) {
     // 読込予約中(インジケータ表示待ち〜実行待ちの間)もフレームカウントを進めない
     // (--smoke等の完了判定を乱さないため、SyncJobActive()と同じ扱い)。
     if (loopState.state.LayoutAction().HasPendingLoad()) return true;
-    if (loopState.state.sceneRenderer.SyncJobActive()) return true;
+    if (loopState.state.sceneRenderer.LoadSettling()) return true;
     return false;
+}
+
+void RunRenderStage(FrameLoopState& loopState, FrameScratch& scratch) {
+    const FrameCaptureState capture = RequestFrameCaptures(loopState);
+    if (!RenderFrame(loopState, scratch)) return;
+    CaptureFrame(loopState, capture);
+    RecordFrameProfile(loopState, scratch);
 }
 
 } // namespace rs::app

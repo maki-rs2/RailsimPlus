@@ -15,7 +15,7 @@ bool FrameRenderer::AerialPerspectiveActive() const {
 bool FrameRenderer::UpdateAerialPerspective(const rs::rhi::CommandList& commandList, const CameraView& cam,
                                             UINT width, UINT height) {
     // 切っているときはLUTを作らない(コストを払わない)。
-    aerialPerspective_.SetEnabled(AerialPerspectiveActive());
+    aerialPerspective_.SetEnabled(AerialPerspectiveActive() || cloudQuality_ != rs::render::CloudQuality::None);
     if (!aerialPerspective_.Ready() || !atmosphere_.Ready()) return false;
     // メインの描画と同じ view・縦の視野角・縦横比から視線の定数を作る(画素の視線が一致する)。
     const ViewProjResult viewProj = BuildViewProj(cam, width, height);

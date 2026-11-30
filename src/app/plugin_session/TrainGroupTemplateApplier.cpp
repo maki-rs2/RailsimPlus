@@ -18,7 +18,7 @@ TrainGroupTemplateApplyResult ApplyTrainGroupTemplateFile(const std::string& tem
     if (!parsed.ok) return result;
     // 別の形式のファイルや空のテンプレートで、空の編成だけが増えないようにする。
     if (parsed.cars.empty()) {
-        result.warnings.push_back("TrainTemplateが1つもありません: " + templatePathUtf8);
+        result.warnings.push_back({"編成テンプレートに車両の定義がありません", templatePathUtf8, true});
         return result;
     }
 

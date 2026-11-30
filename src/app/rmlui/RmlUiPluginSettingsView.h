@@ -2,8 +2,7 @@
 // RmlUiPluginSettingsView.h - プラグイン設定パネル(移動できるウィンドウ)のスイッチ一覧を
 // データモデル"workspace"へ結ぶ。
 //
-// 行の組み立てと値の書き込みは、ImGui版と同じ
-// SceneEntitySwitchAction(SwitchList.hの行・書き込み先)を通す。RmlUiWorkspaceViewがメンバとして持ち、
+// 行の組み立てと値の書き込みは、SceneEntitySwitchAction(SwitchList.hの行・書き込み先)を通す。RmlUiWorkspaceViewがメンバとして持ち、
 // RegisterModelで変数とイベントを足す。パネルの開閉と今の対象の個体IDはWorkspaceShellが持ち、
 // ここは値と操作だけを受け持つ(DOMのid検索・クラスの付け外しはしない)。
 //

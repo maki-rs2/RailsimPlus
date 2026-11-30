@@ -7,6 +7,8 @@
 //
 #pragma once
 
+#include "../../core/LayoutWarning.h"
+
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -38,6 +40,6 @@ struct SceneryTemplateDef {
 // warnings には DatafileHeader・箱の不在といった診断を追記する(エラーにはしない)。
 // Up が無い個体は (0,1,0)。
 SceneryTemplateDef ParseSceneryTemplate(const rs::legacy_pi::PiDocument& doc,
-                                        std::vector<std::string>& warnings);
+                                        std::vector<rs::core::LayoutWarning>& warnings);
 
 }  // namespace rs::legacy_layout

@@ -79,7 +79,7 @@ MeshTexturePool::PooledTexGroup* MeshTexturePool::GetOrCreateTexGroup(
         // 失敗フラグはあくまで3つ組単位のもの(パイプライン全体の恒久失敗
         // ではない)として texBudgetFailed_ に留める。
         if (texBudgetFailed_.insert(key).second) {
-            spdlog::warn("[mesh] texture slot budget exhausted (maxTextures={}, need={}): {}",
+            spdlog::warn("[mesh] テクスチャスロットの上限に達しました(maxTextures={} need={}): {}",
                          maxTextures_, need, basePath);
         }
         return nullptr;

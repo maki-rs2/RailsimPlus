@@ -109,7 +109,7 @@ void PollUpdateCheck(AppRuntimeState& state) {
         UpsertUpdateToast(state, *workspace, *toast);
     }
     state.userSettings.dismissedUpdateVersion = release.version;
-    SaveUserSettingsOrWarn(state.userSettings, "Failed to save notified update version.");
+    SaveUserSettingsOrWarn(state.userSettings, "ユーザー設定の保存に失敗しました(通知済みの更新バージョン)");
 }
 
 void PollUpdateDownload(AppRuntimeState& state) {

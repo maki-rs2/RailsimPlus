@@ -68,6 +68,7 @@ struct IblGenerator::Impl {
     ComPtr<ID3D12PipelineState> psoDownsample;
     ComPtr<ID3D12PipelineState> psoDiffuse;
     ComPtr<ID3D12PipelineState> psoSpecular;
+    ComPtr<ID3D12PipelineState> psoEnvMean;
 
     std::uint32_t firstSrvIndex = 0; // 5枠の先頭の絶対番号
     std::uint32_t exposureSrvIndex = 0; // 暗順応の結果(1x1)のSRVの絶対番号
@@ -75,25 +76,11 @@ struct IblGenerator::Impl {
     rs::core::Vec3 lastSun;
     // 前回の生成に使った調整値の版。版は解放されないので、アドレスが同じなら同じ版。
     const RenderTuning* lastTuning = nullptr;
+    bool lastPhotoExposure = false;
     bool lastHadLandscape = false; // 前回の生成で遠景を焼いたか(変わったら作り直す)
     IblPhotoSky lastPhotoSky;      // 前回の生成で使った写真の空の層(層の有無・キューブ・平均色が変わったら作り直す)
     IblMoon lastMoon;              // 前回の生成で使った月明かり(方向・比が変わったら作り直す)
-
-    // 写真の空の層の入力が、前回の生成と変わったか(方位合わせの回転・太陽の方向は見ない)。
-    bool PhotoSkyChanged(const IblPhotoSky& photoSky) const {
-        const bool had = lastPhotoSky.specularCubeSrvGpuHandle != 0;
-        const bool has = photoSky.specularCubeSrvGpuHandle != 0;
-        if (had != has) return true;
-        if (!has) return false;
-        if (lastPhotoSky.fullSphere != photoSky.fullSphere) return true;
-        if (lastPhotoSky.specularCubeSrvGpuHandle != photoSky.specularCubeSrvGpuHandle ||
-            lastPhotoSky.cubeSerial != photoSky.cubeSerial)
-            return true;
-        for (int i = 0; i < 3; ++i) {
-            if (lastPhotoSky.skyMean[i] != photoSky.skyMean[i]) return true;
-        }
-        return false;
-    }
+    std::uint64_t lastOverlaySerial = 0; // 前回の生成で重ねた描画の識別(重ねなかったら0)
 
     // 焼き込み用ルート署名の追加テーブル5つ(遠景・写真・上半球平均・月のSky-View・暗順応)を設定する。
     static void SetBakeExtraTables(ID3D12GraphicsCommandList* list, std::uint64_t landscape, std::uint64_t photo,
@@ -143,31 +130,24 @@ struct IblGenerator::Impl {
         envSource.MarkAllMips(HdrTargetState::ShaderResource);
     }
 
-    // 大気の空の側の焼き込み定数(太陽・月・暗順応)。暗順応の毎フレームの更新と、キューブの作り直しで共通。
-    static EnvBakeConstants MakeSkyBakeConstants(const rs::core::Vec3& sun, const RenderTuning& tuning,
-                                                 const IblMoon& moon) {
-        EnvBakeConstants constants;
-        constants.sunToSun[0] = sun.x;
-        constants.sunToSun[1] = sun.y;
-        constants.sunToSun[2] = sun.z;
-        constants.radianceScale = tuning.skyRadianceScale;
-        constants.moonRatio = moon.ratio;
-        constants.moonToMoon[0] = moon.directionToMoon.x;
-        constants.moonToMoon[1] = moon.directionToMoon.y;
-        constants.moonToMoon[2] = moon.directionToMoon.z;
-        constants.adaptStart = tuning.nightAdaptationStart;
-        constants.adaptExponent = tuning.nightAdaptationExponent;
-        constants.adaptMaxGain = tuning.nightAdaptationMaxGain;
-        constants.adaptDayStart = tuning.dayAdaptationStart;
-        constants.adaptDayExponent = tuning.dayAdaptationExponent;
-        constants.adaptBoost = ToGpuFloat(
-            atmosphere::NightAdaptationBoost(atmosphere::DirectionElevationDeg(sun), tuning.nightAdaptationBoost));
-        return constants;
-    }
-
     // 大気の空の上半球平均と、暗順応の倍率・照度を、今の太陽・月で作る(毎フレーム。1画素ずつの軽い処理)。
     // 倍率は画素0(今)へ描く。writeBaked が真なら、画素1(IBL焼き込み時)にも同じ値を描く(キューブを作り直すフレーム)。
     // 環境ソースの焼き込みより先に呼ぶこと(焼き込みが上半球平均と画素0を読む)。終わると両方SRV状態。
+    // 上半球平均のキューブ(1x1)の空いている面へ、環境ソースのミップ0の上半球平均を描く。+Y面=雲を重ねる前、
+    // -X面=重ねた後(AdaptationPS が比をとる)。mip0Only なら、ミップ0だけを読み取り用にして測り、描画用へ戻す。
+    static constexpr std::uint32_t kCloudyMeanFace = 1;
+    static constexpr std::uint32_t kClearMeanFace = 2;
+    void MeasureEnvMean(const rs::rhi::CommandList& commandList, std::uint64_t tableGpuHandle, std::uint32_t face,
+                        bool mip0Only) {
+        if (mip0Only) envSource.TransitionMip(commandList, 0, HdrTargetState::ShaderResource);
+        skyMean.Transition(commandList, HdrTargetState::RenderTarget);
+        BeginPass(commandList.Native(), rootSigFilter.Get(), psoEnvMean.Get(), tableGpuHandle);
+        const FilterConstants constants = {face, 0.0f, 0.0f};
+        DrawFace(commandList, skyMean, face, 0, &constants, kFilterConstantDwords);
+        skyMean.Transition(commandList, HdrTargetState::ShaderResource);
+        if (mip0Only) envSource.TransitionMip(commandList, 0, HdrTargetState::RenderTarget);
+    }
+
     void UpdateExposure(const rs::rhi::CommandList& commandList, std::uint64_t tableGpuHandle,
                         const EnvBakeConstants& bakeConstants, std::uint64_t moonSkyViewTable, bool writeBaked) {
         ID3D12GraphicsCommandList* list = commandList.Native();
@@ -201,13 +181,14 @@ struct IblGenerator::Impl {
     // moon: 月明かりの空(moonSkyViewTable は月用のSky-View LUTのSRV。常に有効なSRVを渡す)。
     void GenerateCubes(const rs::rhi::CommandList& commandList, std::uint64_t tableGpuHandle,
                        const rs::core::Vec3& sun, const RenderTuning& tuning, const IblLandscape& landscapeInput,
-                       const IblPhotoSky& photoSky, const IblMoon& moon, std::uint64_t moonSkyViewTable) {
+                       const IblPhotoSky& photoSky, const IblMoon& moon, std::uint64_t moonSkyViewTable,
+                       IblEnvOverlay* overlay, bool photoExposure) {
         ID3D12GraphicsCommandList* list = commandList.Native();
         const bool useLandscape = landscapeInput.srvGpuHandle != 0;
         const bool usePhoto = photoSky.specularCubeSrvGpuHandle != 0;
         const LandscapeLightingParams landscape = MakeLandscapeLightingParams(tuning);
 
-        EnvBakeConstants bakeConstants = MakeSkyBakeConstants(sun, tuning, moon);
+        EnvBakeConstants bakeConstants = MakeSkyBakeConstants(sun, tuning, moon.directionToMoon, moon.ratio, photoExposure);
         bakeConstants.useLandscape = useLandscape ? 1.0f : 0.0f;
         bakeConstants.landscapeYawRad = landscape.yawRad;
         bakeConstants.landscapeBrightness = landscape.brightness;
@@ -240,7 +221,16 @@ struct IblGenerator::Impl {
             bakeConstants.face = face;
             DrawFace(commandList, envSource, face, 0, &bakeConstants, kBakeConstantDwords);
         }
+        if (overlay != nullptr) {
+            MeasureEnvMean(commandList, tableGpuHandle, kClearMeanFace, true);
+            for (std::uint32_t face = 0; face < ibl::kIblCubeFaceCount; ++face) {
+                envSource.BindFaceMip(commandList, face, 0);
+                overlay->RecordFace(commandList, face);
+            }
+        }
         BuildEnvSourceMips(commandList, tableGpuHandle);
+        MeasureEnvMean(commandList, tableGpuHandle, kCloudyMeanFace, false);
+        if (overlay == nullptr) MeasureEnvMean(commandList, tableGpuHandle, kClearMeanFace, false);
 
         diffuse.Transition(commandList, HdrTargetState::RenderTarget);
         BeginPass(list, rootSigFilter.Get(), psoDiffuse.Get(), tableGpuHandle);
@@ -286,7 +276,7 @@ bool IblGenerator::Init(const rs::rhi::Device& device, const rs::rhi::SrvHeap& s
         !impl->brdfLut.Init(device, srvHeap, firstSrvIndex + kBrdfLutSrvOffset) ||
         !impl->skyMean.Init(device, srvHeap, firstSrvIndex + kSkyMeanSrvOffset, 1, 1, CubeFormat::Float32) ||
         !impl->exposure.Init(device, srvHeap, exposureSrvIndex)) {
-        spdlog::error("[ibl] 資源の作成に失敗しました");
+        spdlog::error("[ibl] リソースの作成に失敗しました");
         return false;
     }
 
@@ -305,7 +295,9 @@ bool IblGenerator::Init(const rs::rhi::Device& device, const rs::rhi::SrvHeap& s
     ComPtr<ID3DBlob> downsamplePs = CompileAtmosphereShader(filterSource, "DownsamplePS", "ps_5_0", false);
     ComPtr<ID3DBlob> diffusePs = CompileAtmosphereShader(filterSource, "DiffusePS", "ps_5_0", false);
     ComPtr<ID3DBlob> specularPs = CompileAtmosphereShader(filterSource, "SpecularPS", "ps_5_0", false);
-    if (!vs || !bakePs || !skyMeanPs || !adaptationPs || !downsamplePs || !diffusePs || !specularPs) return false;
+    ComPtr<ID3DBlob> envMeanPs = CompileAtmosphereShader(filterSource, "EnvMeanPS", "ps_5_0", false);
+    if (!vs || !bakePs || !skyMeanPs || !adaptationPs || !downsamplePs || !diffusePs || !specularPs || !envMeanPs)
+        return false;
 
     impl->psoBake = CreateAtmosphereFullscreenPso(native, impl->rootSigBake.Get(), vs.Get(), bakePs.Get(),
                                                   kSceneHdrFormat);
@@ -319,8 +311,10 @@ bool IblGenerator::Init(const rs::rhi::Device& device, const rs::rhi::SrvHeap& s
                                                      diffusePs.Get(), kSceneHdrFormat);
     impl->psoSpecular = CreateAtmosphereFullscreenPso(native, impl->rootSigFilter.Get(), vs.Get(),
                                                       specularPs.Get(), kSceneHdrFormat);
-    if (!impl->psoBake || !impl->psoSkyMean || !impl->psoAdaptation || !impl->psoDownsample || !impl->psoDiffuse || !impl->psoSpecular) {
-        spdlog::error("[ibl] PSO");
+    impl->psoEnvMean = CreateAtmosphereFullscreenPso(native, impl->rootSigFilter.Get(), vs.Get(), envMeanPs.Get(),
+                                                     DXGI_FORMAT_R32G32B32A32_FLOAT);
+    if (!impl->psoEnvMean || !impl->psoBake || !impl->psoSkyMean || !impl->psoAdaptation || !impl->psoDownsample || !impl->psoDiffuse || !impl->psoSpecular) {
+        spdlog::error("[ibl] PSOの作成に失敗しました");
         return false;
     }
     impl_ = std::move(impl);
@@ -331,7 +325,8 @@ bool IblGenerator::Ready() const { return impl_ != nullptr; }
 
 bool IblGenerator::Update(const rs::rhi::CommandList& commandList, const AtmosphereLuts& luts,
                           const rs::core::Vec3& sunDirectionToSun, const RenderTuning& tuning,
-                          const IblLandscape& landscape, const IblPhotoSky& photoSky, const IblMoon& moon) {
+                          const IblLandscape& landscape, const IblPhotoSky& photoSky, const IblMoon& moon,
+                          IblEnvOverlay* overlay, bool photoExposure) {
     if (!Ready() || !commandList.Valid() || !luts.Ready()) return false;
     Impl& impl = *impl_;
     const rs::core::Vec3 sun = sunDirectionToSun.Normalized();
@@ -343,14 +338,16 @@ bool IblGenerator::Update(const rs::rhi::CommandList& commandList, const Atmosph
                      impl.lastMoon.ratio);
     }
     const bool hasLandscape = landscape.srvGpuHandle != 0;
+    const std::uint64_t overlaySerial = overlay != nullptr ? overlay->Serial() : 0;
     // 太陽が動かなくても、遠景の有無が前回と変わったら作り直す(遠景の焼き込みが初回より遅れたとき、
     // プラグインの空から標準の空へ戻したときに、遠景のない環境光が残らないようにする)。
     // 写真の空の層も同じ考え方で、層の有無・Envの切り替え(鏡面キューブの識別)・平均色の変化で作り直す。
     // 調整値が読み直されたときも、焼き込んだ明るさが古いまま残らないように作り直す。
     const bool needCubes = atmosphere::ShouldRegenerateSkyView(impl.hasGenerated, impl.lastSun, sun,
                                                                static_cast<double>(tuning.iblRegenerateThresholdDeg)) ||
-                           (impl.hasGenerated && (&tuning != impl.lastTuning || hasLandscape != impl.lastHadLandscape ||
-                                                  impl.PhotoSkyChanged(photoSky) ||
+                           (impl.hasGenerated && (&tuning != impl.lastTuning || photoExposure != impl.lastPhotoExposure ||
+                                                  hasLandscape != impl.lastHadLandscape ||
+                                                  PhotoSkyChanged(impl.lastPhotoSky, photoSky) || overlaySerial != impl.lastOverlaySerial ||
                                                   atmosphere::ShouldRegenerateIblForMoon(
                                                       impl.lastMoon.directionToMoon, impl.lastMoon.ratio,
                                                       moon.directionToMoon, moon.ratio,
@@ -370,18 +367,21 @@ bool IblGenerator::Update(const rs::rhi::CommandList& commandList, const Atmosph
     commandList.Native()->SetDescriptorHeaps(1, heaps);
     impl.brdfLut.Generate(commandList);
     // 暗順応は毎フレーム今の太陽・月で作り直す(キューブは太陽が閾値だけ動くまで古いままだが、倍率が階段にならないように)。
-    impl.UpdateExposure(commandList, lutTable, Impl::MakeSkyBakeConstants(sun, tuning, moon),
+    impl.UpdateExposure(commandList, lutTable, MakeSkyBakeConstants(sun, tuning, moon.directionToMoon, moon.ratio, photoExposure),
                         luts.MoonSkyViewSrvGpuHandle(), needCubes);
     if (needCubes) {
         impl.GenerateCubes(commandList, lutTable, sun, tuning, landscape, photoSky, moon,
-                           luts.MoonSkyViewSrvGpuHandle());
+                           luts.MoonSkyViewSrvGpuHandle(), overlay, photoExposure);
+        if (overlay != nullptr) overlay->OnGenerated();
+        impl.lastOverlaySerial = overlaySerial;
         impl.lastSun = sun;
         impl.lastTuning = &tuning;
+        impl.lastPhotoExposure = photoExposure;
         impl.lastMoon = moon;
         impl.lastHadLandscape = hasLandscape;
         impl.lastPhotoSky = photoSky;
         impl.hasGenerated = true;
-        spdlog::debug("[ibl] 環境光を生成しました (太陽高度 {:.2f} 度)",
+        spdlog::debug("[ibl] 環境光を生成しました(太陽高度 {:.2f} 度)",
                       std::asin(std::clamp(static_cast<double>(sun.y), -1.0, 1.0)) * 180.0 / std::numbers::pi);
     }
     return true;

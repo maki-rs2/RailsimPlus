@@ -40,6 +40,12 @@ struct VolumetricFogFrameParams {
     float historyWeight = 0.0f;               // 履歴を混ぜる割合
     std::uint64_t frameNumber = 0;            // 通し番号。1つ飛んだら、前の回の結果を履歴に使わない
     bool discardHistory = false;              // 真なら履歴を使わない(視点の瞬間移動など)
+    // ローカルライト(灯具・自己発光の面)の光。maxLights が0か srvIndex が0なら入れない。
+    std::uint32_t localLightSrvIndex = 0;     // 光源の生バッファの SRV 絶対番号
+    std::uint32_t localLightMaxLights = 0;    // 1セルで計算する光源の件数の上限
+    float localLightOriginX = 0.0f;           // 地面の格子の原点
+    float localLightOriginZ = 0.0f;
+    float localLightCellSize = 1.0f;          // 地面の格子のマスの大きさ[m]
 };
 
 class VolumetricFogPass {

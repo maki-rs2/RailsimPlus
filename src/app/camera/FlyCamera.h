@@ -3,7 +3,7 @@
 //
 #pragma once
 
-#include "../../core/Epsilon.h"
+#include "../../core/Math.h"
 
 #include <algorithm>
 #include <cmath>
@@ -37,6 +37,24 @@ struct FlyCamera {
         out[0] = -cp * sy;
         out[1] = -sp;
         out[2] = -cp * cy;
+    }
+
+    void Up(float out[3]) const {
+        const double pitchRadians = pitch;
+        const double yawRadians = yaw;
+        const rs::core::DVec3 forward{-std::cos(pitchRadians) * std::sin(yawRadians),
+                                    -std::sin(pitchRadians),
+                                    -std::cos(pitchRadians) * std::cos(yawRadians)};
+        const rs::core::DVec3 worldUp{0.0, 1.0, 0.0};
+        const double sine = std::sin(static_cast<double>(roll));
+        const double cosine = std::cos(static_cast<double>(roll));
+        const rs::core::DVec3 rolledUp = rs::core::Add(
+            rs::core::Add(rs::core::Scale(worldUp, cosine),
+                          rs::core::Scale(rs::core::Cross(forward, worldUp), sine)),
+            rs::core::Scale(forward, rs::core::Dot(forward, worldUp) * (1.0 - cosine)));
+        out[0] = static_cast<float>(rolledUp.x);
+        out[1] = static_cast<float>(rolledUp.y);
+        out[2] = static_cast<float>(rolledUp.z);
     }
 
     // eye = target - forward*distance の位置(カメラ位置)を out に書き込む。

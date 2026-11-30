@@ -30,7 +30,7 @@ static_assert(sizeof(OverlayShaderConstants) == 16 && offsetof(OverlayShaderCons
 } // namespace
 
 bool Overlay2DPass::Init(ID3D12Device* device, ID3D12DescriptorHeap* srvHeap, UINT srvStride,
-                         UINT glyphSrvIndex, DXGI_FORMAT rtvFormat, const char* fontPath,
+                         UINT glyphSrvIndex, DXGI_FORMAT rtvFormat, std::span<const std::uint8_t> fontBytes,
                          long fontFaceIndex) {
     if (device == nullptr || srvHeap == nullptr || srvStride == 0 || rtvFormat == DXGI_FORMAT_UNKNOWN) {
         return false;
@@ -39,7 +39,7 @@ bool Overlay2DPass::Init(ID3D12Device* device, ID3D12DescriptorHeap* srvHeap, UI
     device_ = device;
     // グリフアトラスの初期化失敗は致命ではない。テキストだけ諦め、図形の描画は続ける。
     glyphAtlas_.Init(device, srvHeap, srvStride, glyphSrvIndex, settings_.textPixelSize,
-                     settings_.atlasInitialSize, fontPath, fontFaceIndex);
+                     settings_.atlasInitialSize, fontBytes, fontFaceIndex);
     if (!CreateRootSignature(device) || !CreatePipelines(device, rtvFormat)) return false;
     ready_ = true;
     return true;
@@ -76,7 +76,7 @@ bool Overlay2DPass::CreateRootSignature(ID3D12Device* device) {
     ComPtr<ID3DBlob> errors;
     if (FAILED(D3D12SerializeRootSignature(&description, D3D_ROOT_SIGNATURE_VERSION_1, &signature, &errors))) {
         if (errors != nullptr) {
-            spdlog::error("[overlay2d] root signature: {}", static_cast<const char*>(errors->GetBufferPointer()));
+            spdlog::error("[overlay2d] ルートシグネチャのシリアライズに失敗しました: {}", static_cast<const char*>(errors->GetBufferPointer()));
         }
         return false;
     }
@@ -157,7 +157,15 @@ void Overlay2DPass::Record(ID3D12GraphicsCommandList* cmdList, D3D12_CPU_DESCRIP
     config.dashDutyCycle = settings_.dashDuty;
     config.attenuationReferenceDistance = settings_.attenuationReferenceDistance;
     config.attenuationMinScale = settings_.attenuationMinScale;
-    OverlayGeometryBuilder::Build(list, viewProj, config, &glyphAtlas_, geometry_);
+    const bool sameInput = geometryBuilt_ && config == builtConfig_ &&
+                           std::memcmp(viewProj.m, builtViewProj_.m, sizeof(viewProj.m)) == 0 && list == builtList_;
+    if (!sameInput) {
+        OverlayGeometryBuilder::Build(list, viewProj, config, &glyphAtlas_, geometry_);
+        builtList_ = list;
+        builtViewProj_ = viewProj;
+        builtConfig_ = config;
+        geometryBuilt_ = true;
+    }
     // 頂点生成中に初出のグリフがラスタライズされるため、描画コマンドより前にアトラスを更新する。
     glyphAtlas_.UploadDirty(cmdList, frameIndex);
 

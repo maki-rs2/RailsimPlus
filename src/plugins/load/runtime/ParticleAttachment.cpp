@@ -16,7 +16,7 @@ void BuildParticleAttachments(const rs::legacy_pi::PluginDefinition& def, const 
     for (const rs::legacy_pi::ParticleDef& particle : def.particles) {
         const int partDefIndex = FindPartIndexByLabel(def, particle.attachObject);
         if (partDefIndex < 0) {
-            spdlog::warn("[particle_attachment] skipped AttachObject '{}': part was not found", particle.attachObject);
+            spdlog::warn("[particle_attachment] AttachObject '{}'を飛ばしました: パーツが見つかりません", particle.attachObject);
             continue;
         }
         ParticleAttachment attachment;

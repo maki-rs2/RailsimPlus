@@ -4,6 +4,7 @@
 #include <RmlUi/Core/Core.h>
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
+#include <RmlUi/Core/FileInterface.h>
 #include <RmlUi/Core/Input.h>
 
 #include <algorithm>
@@ -16,23 +17,27 @@
 
 #include <spdlog/spdlog.h>
 
-#include "../../platform/file/AssetPath.h"
+#include "../../platform/file/AssetKey.h"
 #include "../../platform/font/UiFont.h"
+#include "../../platform/text/Encoding.h"
 #include "../../world/alignment/Guid.h"
 #include "../gpu/GpuContext.h"
 #include "../workspace/CatalogCheck.h"
 #include "../workspace/EnumIndex.h"
 #include "RmlUiConfirmDialog.h"
+#include "RmlUiFileInterface.h"
 #include "RmlUiOutsideClickCloser.h"
 #include "RmlUiClickSound.h"
 #include "RmlUiFieldCommit.h"
 #include "../audio/UiSoundPlayer.h"
 #include "RmlUiContextMenu.h"
 #include "RmlUiDropDown.h"
+#include "RmlUiFrameSyncTargets.h"
 #include "RmlUiKeyboardRouter.h"
 #include "RmlUiUpdatePhase.h"
 #include "RmlUiSegmented.h"
 #include "RmlUiWindowClamp.h"
+#include "RmlUiWindowResize.h"
 
 namespace rs::app::rmlui {
 
@@ -73,23 +78,25 @@ bool RmlUiIntegration::Init(rs::app::GpuContext& gpu, HWND hwnd, UINT width, UIN
     // 先に重い初期化を行わない)。
     systemInterface_ = std::make_unique<RmlUiSystemInterface>(hwnd);
     Rml::SetSystemInterface(systemInterface_.get());
-    spdlog::debug("[rmlui] SystemInterface設定完了");
+    spdlog::debug("[rmlui] SystemInterfaceを設定しました");
 
     // 角丸などの図形の縁を滑らかにするためMSAAを使う。サンプル数はCMakeLists.txtの
     // RMLUI_RENDER_BACKEND_FIELD_MSAA_SAMPLE_COUNT(EndFrame合成のコンパイル時分岐)と一致させる。
     renderInterface_ = std::make_unique<RenderInterface_DX12>(gpu.Device(), gpu.Queue(), gpu.CmdList(),
                                                                 static_cast<unsigned char>(RMLUI_RENDER_BACKEND_FIELD_MSAA_SAMPLE_COUNT));
-    spdlog::debug("[rmlui] RenderInterface_DX12構築完了");
+    spdlog::debug("[rmlui] RenderInterface_DX12を構築しました");
     if (!static_cast<bool>(*renderInterface_)) {
         spdlog::error("[rmlui] RenderInterface_DX12の初期化に失敗しました");
         renderInterface_.reset();
         return false;
     }
     renderInterface_->SetViewport(static_cast<int>(width), static_cast<int>(height));
-    spdlog::debug("[rmlui] SetViewport完了");
+    spdlog::debug("[rmlui] SetViewportを呼びました");
 
     Rml::SetRenderInterface(renderInterface_.get());
     Rml::SetTextInputHandler(&imeEditor_);
+    static RmlUiFileInterface sFileInterface;
+    Rml::SetFileInterface(&sFileInterface);
 
     if (!Rml::Initialise()) {
         spdlog::error("[rmlui] Rml::Initialise()に失敗しました");
@@ -100,8 +107,8 @@ bool RmlUiIntegration::Init(rs::app::GpuContext& gpu, HWND hwnd, UINT width, UIN
     // RmlUi側が自動で全インスタンスを走査する
     // (RmlUi Source/Core/FontEngineDefault/FreeTypeInterface.cpp GetFaceVariations)。
     // そのためRCSSのfont-weight指定だけで太さを選べる。
-    const std::string fontPath = rs::platform_font::ResolveUiFontPath();
-    if (fontPath.empty() || !Rml::LoadFontFace(fontPath)) {
+    const std::string fontPath = rs::platform_file::MakeAssetUrl(rs::platform_font::kUiFontRelativePath);
+    if (!Rml::LoadFontFace(fontPath)) {
         spdlog::error("[rmlui] フォント読込に失敗しました: {}", rs::platform_font::kUiFontRelativePath);
     }
 
@@ -125,11 +132,7 @@ bool RmlUiIntegration::Init(rs::app::GpuContext& gpu, HWND hwnd, UINT width, UIN
     const DocumentSpec& spec = GetDocumentSpec(kind);
     if (!(this->*spec.createView)()) return false;
 
-    const std::string documentPath = rs::platform_file::ResolveAssetPath(spec.relativePath);
-    if (documentPath.empty()) {
-        spdlog::error("[rmlui] .rmlが見つかりません: {}", spec.relativePath);
-        return false;
-    }
+    const std::string documentPath = rs::platform_file::MakeAssetUrl(spec.relativePath);
     Rml::ElementDocument* document = context_->LoadDocument(documentPath);
     if (document == nullptr) {
         spdlog::error("[rmlui] .rmlの読込に失敗しました: {}", documentPath);
@@ -138,8 +141,12 @@ bool RmlUiIntegration::Init(rs::app::GpuContext& gpu, HWND hwnd, UINT width, UIN
     document_ = document;
 
     document_->Show();
-    contextMenu_ = std::make_unique<RmlUiContextMenu>(*document_);
-    confirmDialog_ = std::make_unique<RmlUiConfirmDialog>(*document_);
+    contextMenu_ = std::make_unique<RmlUiContextMenu>(*document_, [this]() {
+        if (uiSound_ != nullptr) uiSound_->Push(UiSound::Click);
+    });
+    confirmDialog_ = std::make_unique<RmlUiConfirmDialog>(*document_, [this]() {
+        if (uiSound_ != nullptr) uiSound_->Push(UiSound::Confirm);
+    });
     if (protoView_ != nullptr) protoView_->RegisterPopups(*contextMenu_, *confirmDialog_);
     if (workspaceView_ != nullptr) workspaceView_->RegisterPopups(*contextMenu_, *confirmDialog_);
     clickSound_ = std::make_unique<RmlUiClickSound>(*document_, [this](UiSound sound) {
@@ -163,7 +170,7 @@ bool RmlUiIntegration::Init(rs::app::GpuContext& gpu, HWND hwnd, UINT width, UIN
     keyboardRouter_ = std::make_unique<RmlUiKeyboardRouter>(*context_, *contextMenu_, *confirmDialog_,
         [this](ContextMenuKey key) { return workspaceView_ != nullptr && workspaceView_->HandleListKey(key, context_->GetHoverElement()); });
 
-    spdlog::info("[rmlui] RmlUiIntegration初期化完了 ({}x{})", width, height);
+    spdlog::info("[rmlui] RmlUiIntegrationを初期化しました({}x{})", width, height);
     return true;
 }
 
@@ -260,11 +267,14 @@ void RmlUiIntegration::NewFrame(float /*deltaSeconds*/) {
     }
     // セグメントボタンのハイライトは区画のレイアウト結果に合わせるため、Update()の後で合わせる
     // (ここで入れた値は次フレームのUpdate()で反映される)。
-    if (document_ != nullptr) SyncSegmentIndicators(*document_);
+    // 下の4つが使う要素は、文書を1回たどって集める(処理ごとに文書全体を探すと重い)。
+    const FrameSyncTargets targets = document_ != nullptr ? CollectFrameSyncTargets(*document_) : FrameSyncTargets{};
+    if (document_ != nullptr) SyncSegmentIndicators(targets.segmentedGroups);
     // コンボの選択肢の箱も同様に、開く向きがレイアウト後に決まるためUpdate()の後で判定する。
-    if (document_ != nullptr) SyncDropDownReveal(*document_);
+    if (document_ != nullptr) SyncDropDownReveal(*document_, targets.selects);
     // ドラッグで動かせるウィンドウも、アプリのウィンドウの大きさが変わったあとの位置をレイアウト後に確かめる。
-    if (document_ != nullptr) ClampMovableWindowsIntoView(*document_);
+    if (document_ != nullptr) AttachWindowResizeHandles(*document_, targets.windowHandles);
+    if (document_ != nullptr) ClampMovableWindowsIntoView(*document_, targets.windowHandles);
     // メニューの位置も、大きさが決まるレイアウト後に置く。
     if (contextMenu_ != nullptr) contextMenu_->Sync(*context_);
 }
@@ -274,7 +284,7 @@ void RmlUiIntegration::RecordFrame(UINT frameIndex, D3D12_CPU_DESCRIPTOR_HANDLE 
     outputRtv_ = outputRtv;
     renderInterface_->Set_UserRenderTarget(&outputRtv_);
     renderInterface_->BeginFrame(frameIndex);
-    if (!uiHidden_) context_->Render();
+    if (ShouldRenderUi()) context_->Render();
     renderInterface_->EndFrame();
 }
 
@@ -284,12 +294,32 @@ void RmlUiIntegration::SubmitFrame(UINT nextFrameIndex) {
 }
 
 bool RmlUiIntegration::IsPointerOverUi() const {
-    if (context_ == nullptr || uiHidden_) return false;
+    if (context_ == nullptr || !ShouldRenderUi()) return false;
     return context_->IsMouseInteracting() || IsModalOverlayVisible() || IsConfirmDialogOpen();
 }
 
+bool RmlUiIntegration::LoadingVisible() const {
+    return (workspaceView_ != nullptr && workspaceView_->Loading().Visible()) ||
+           (viewerView_ != nullptr && viewerView_->Loading().Visible());
+}
+
+bool RmlUiIntegration::ShouldRenderUi() const {
+    return !uiHidden_ || LoadingVisible() || (confirmDialog_ != nullptr && confirmDialog_->IsOpen()) ||
+           (workspaceView_ != nullptr && workspaceView_->LayoutFiles().IsSaveMode() &&
+            workspaceView_->Snapshot().Overlay(workspace::OverlayKind::LayoutFiles).visible);
+}
+
+void RmlUiIntegration::ToggleUiHidden() {
+    uiHidden_ = !uiHidden_;
+    if (uiHidden_ && context_ != nullptr) {
+        if (Rml::Element* const focus = context_->GetFocusElement()) focus->Blur();
+    }
+    if (document_ != nullptr) document_->SetClass("is-ui-hidden", uiHidden_);
+    if (workspaceView_ != nullptr) workspaceView_->SetUiHidden(uiHidden_);
+}
+
 bool RmlUiIntegration::IsModalOverlayVisible() const {
-    return !uiHidden_ && workspaceView_ != nullptr && workspaceView_->IsModalOverlayVisible();
+    return ShouldRenderUi() && workspaceView_ != nullptr && workspaceView_->IsModalOverlayVisible();
 }
 
 bool RmlUiIntegration::IsContextMenuOpen() const {
@@ -297,11 +327,11 @@ bool RmlUiIntegration::IsContextMenuOpen() const {
 }
 
 bool RmlUiIntegration::IsConfirmDialogOpen() const {
-    return !uiHidden_ && confirmDialog_ != nullptr && confirmDialog_->IsOpen();
+    return ShouldRenderUi() && confirmDialog_ != nullptr && confirmDialog_->IsOpen();
 }
 
 bool RmlUiIntegration::HasTextInputFocus() const {
-    return !uiHidden_ && rmlui::HasTextInputFocus(context_);
+    return ShouldRenderUi() && rmlui::HasTextInputFocus(context_);
 }
 
 } // namespace rs::app::rmlui

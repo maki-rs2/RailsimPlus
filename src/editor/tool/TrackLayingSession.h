@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 #include <cstdint>
+#include <cstddef>
 
 #include "../../core/Math.h"
 #include "EditorTypes.h" // PlacePreview
@@ -80,10 +81,10 @@ public:
     const char* StartSelectionRejectReason() const { return startSelectionRejectReason_; }
     // 敷設の外の操作(Alt+クリックのedge分割等)が拒否されたとき、同じ表示経路で理由を出す。
     // reasonは文字列リテラルなど、呼び出し後も有効な文字列を渡す。
-    void NoteOperationRejected(const char* reason) {
-        startSelectionRejected_ = true;
-        startSelectionRejectReason_ = reason;
-    }
+    void NoteOperationRejected(const char* reason);
+    // 理由をプレビューに表示する操作は、表示欄を書き換えず回数だけ増やす。
+    void NoteOperationRejected() { ++rejectedCount_; }
+    std::size_t RejectedCount() const { return rejectedCount_; }
     void ClearOperationRejected() { startSelectionRejected_ = false; }
 
     // 直近の確定が拒否された理由(どの線がなぜ敷けないか)。拒否されていなければ空。
@@ -98,6 +99,9 @@ public:
     // 現在敷設操作の途中か(始点確定済み〜終点待ち)。スペース+edgeクリック開始判定
     // (「idle状態でのみ発動」)に使う。
     bool IsPlacing() const { return placing_; }
+    std::size_t FixedPointCount() const {
+        return static_cast<std::size_t>(placing_) + static_cast<std::size_t>(placing_ && haveMidpoint_);
+    }
 
     // edgeクリックでの分岐敷設開始。edge上の弧長位置sを「未確定の
     // 仮想開始点」として敷設を開始する(元edgeはこの時点では分割しない)。
@@ -111,6 +115,7 @@ public:
 private:
     friend class Editor;
     void PruneInvalidReferences(const rs::world::TrackGraph& graph);
+    void RejectOperation(const char* reason, bool commit);
     // 敷設中の状態。
     bool placing_ = false;
     rs::core::Vec3 placeStartPos_;
@@ -171,6 +176,7 @@ private:
     // 最後のノード開始試行(地面クリックでの検証)が拒否されたか。UIパネル表示用。
     bool startSelectionRejected_ = false;
     const char* startSelectionRejectReason_ = nullptr;
+    std::size_t rejectedCount_ = 0;
 
     // 直近の確定(CommitArc/CommitMultiTrackNodes)の拒否理由。成功時と確定の開始時に空へ戻す。
     // プレビューが敷設できる状態になったときも空へ戻すため、constのBuildPreviewAtから触れる。

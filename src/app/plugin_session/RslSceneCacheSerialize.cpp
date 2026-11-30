@@ -49,8 +49,7 @@ void AppendSceneryPlacements(const std::vector<rs::world::SceneEntity>& entities
             // 汎用バケットへ保存する。警告はfolder単位で1回だけ出す(取り込みレイアウトでは
             // 同一folderの配置が数百件規模になり、個体ごとに出すとログが埋まるため)。
             if (insertion.second) {
-                spdlog::warn("[rsl_layout_serialize] scenery plugin '{}' is not a struct or station; "
-                             "saving it as a generic scenery entry.",
+                spdlog::warn("[rsl_layout_serialize] 情景プラグイン'{}'が構造物でも駅でもないため、汎用の情景エントリとして保存します",
                              entity.folderUtf8);
             }
             scenery.push_back(json);
@@ -188,9 +187,10 @@ nlohmann::json SceneCacheToJson(const LayoutSceneCache& cache,
     return scene;
 }
 
-void RestoreSceneCache(const nlohmann::json& scene, LayoutSceneCache& cache) {
+void RestoreSceneCache(const nlohmann::json& scene, LayoutSceneCache& cache,
+                       std::vector<rs::core::LayoutWarning>* warnings) {
     const nlohmann::json placements = scene.value("placements", nlohmann::json::object());
-    cache.graph = rs::world::TrackGraphFromJson(scene.value("trackGraph", nlohmann::json::object()));
+    cache.graph = rs::world::TrackGraphFromJson(scene.value("trackGraph", nlohmann::json::object()), warnings);
     cache.guid = rs::world::GuidFromJson(scene.value("guid", nlohmann::json{}));
     cache.overlay = rs::world::OverlayFromJson(placements);
     cache.name = scene.value("name", std::string{});

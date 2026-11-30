@@ -1,0 +1,4 @@
+# 公開リポジトリに含めないアセット(素材の利用条件が、ファイル単体の配布を認めないもの)。
+# 配布する実行ファイルには埋め込む。ここを変えたら .gitignore も合わせる。
+assets/sounds/ui/focus.wav
+assets/sounds/ui/shutter.wav

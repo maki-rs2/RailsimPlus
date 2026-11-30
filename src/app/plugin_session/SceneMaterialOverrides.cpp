@@ -25,21 +25,28 @@ void SetTextureOverride(SceneMaterialOverrides& overrides, size_t valueIndex, bo
     else *existing = value;
 }
 
+// evaluation の入力を、名前が引かれたときに初めて作る resolver。
+rs::legacy_pi::SwitchResolver LazyResolver(const PluginSession& session, const SessionRuntimeEvaluation& evaluation) {
+    return [&session, &evaluation](const std::string& name) -> int32_t {
+        if (!evaluation.input.has_value()) evaluation.input = session.BuildSwitchEvaluationInput();
+        return evaluation.input->ResolveSwitch(name);
+    };
+}
+
 } // namespace
 
-bool ApplySessionMaterialAndAnimation(PluginSession& session, uint64_t& appliedGeneration,
-                                      const SessionRuntimeSink& sink, bool force,
-                                      SessionRuntimeTimings* timings) {
+void EvaluateSessionMaterial(PluginSession& session, uint64_t appliedGeneration,
+                             const SessionRuntimeSink& sink, bool force,
+                             SessionRuntimeEvaluation& evaluation, SessionRuntimeTimings* timings) {
     using ProfileClock = std::chrono::steady_clock;
-    const ProfileClock::time_point materialStart = timings ? ProfileClock::now() : ProfileClock::time_point{};
+    evaluation.materialStart = timings ? ProfileClock::now() : ProfileClock::time_point{};
     const bool changed = force || appliedGeneration != session.SwitchGeneration();
-    const SwitchEvaluationInput input = session.BuildSwitchEvaluationInput();
-    const rs::legacy_pi::SwitchResolver resolve = [&input](const std::string& name) {
-        return input.ResolveSwitch(name);
-    };
+    evaluation.input.reset();
+    const rs::legacy_pi::SwitchResolver resolve = LazyResolver(session, evaluation);
     // アニメがテクスチャを離すフレームでも、同じ世代の材質結果へ戻してから重ねる。
     // 発動判定は各ランタイムの世代キャッシュを使う。
-    if (changed || session.hasTimedAnimation) {
+    evaluation.materialsReapplied = changed || session.hasTimedAnimation;
+    if (evaluation.materialsReapplied) {
         if (sink.beginMaterials) sink.beginMaterials(changed);
         for (const rs::legacy_plugin::LoadedPlugin::PartPlacement& placement :
              session.plugin.assemblyPlacements) {
@@ -56,7 +63,24 @@ bool ApplySessionMaterialAndAnimation(PluginSession& session, uint64_t& appliedG
             }
         }
     }
-    const ProfileClock::time_point animationStart = timings ? ProfileClock::now() : ProfileClock::time_point{};
+    evaluation.animationStart = timings ? ProfileClock::now() : ProfileClock::time_point{};
+}
+
+bool EvaluateSessionAnimation(PluginSession& session, uint64_t& appliedGeneration,
+                              const SessionRuntimeSink& sink, const SessionRuntimeEvaluation& evaluation,
+                              SessionRuntimeTimings* timings) {
+    using ProfileClock = std::chrono::steady_clock;
+    // 時間で動かないアニメの結果は、スイッチの世代が同じなら前回と同じ。材質を適用し直していなければ
+    // 書き込み先には前回の結果が残っているので、作り直さない。
+    const bool unchanged = sink.retainsAnimation && !session.hasTimedAnimation && !evaluation.materialsReapplied;
+    if (unchanged) {
+        if (timings) {
+            timings->materials = evaluation.animationStart - evaluation.materialStart;
+            timings->animations = {};
+        }
+        return false;
+    }
+    const rs::legacy_pi::SwitchResolver resolve = LazyResolver(session, evaluation);
     if (sink.beginAnimations) sink.beginAnimations();
     if (session.hasAnimationRuntimeEntries) {
         for (const rs::legacy_plugin::LoadedPlugin::PartPlacement& placement :
@@ -79,8 +103,8 @@ bool ApplySessionMaterialAndAnimation(PluginSession& session, uint64_t& appliedG
     }
     appliedGeneration = session.SwitchGeneration();
     if (timings) {
-        timings->materials = animationStart - materialStart;
-        timings->animations = ProfileClock::now() - animationStart;
+        timings->materials = evaluation.animationStart - evaluation.materialStart;
+        timings->animations = ProfileClock::now() - evaluation.animationStart;
     }
     return session.hasTimedAnimation;
 }
@@ -138,7 +162,9 @@ SceneMaterialOverrides ResolveSceneMaterialOverrides(
         if (result.hasTexture && !result.texturePath.empty())
             SetTextureOverride(resolved, valueIndex, true, result.texturePath, "", "");
     };
-    ApplySessionMaterialAndAnimation(session, appliedGeneration, sink, force, timings);
+    SessionRuntimeEvaluation evaluation;
+    EvaluateSessionMaterial(session, appliedGeneration, sink, force, evaluation, timings);
+    EvaluateSessionAnimation(session, appliedGeneration, sink, evaluation, timings);
     return resolved;
 }
 

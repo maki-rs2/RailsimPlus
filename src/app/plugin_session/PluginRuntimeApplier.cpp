@@ -102,9 +102,7 @@ void ApplyAnimationResult(App& app, rs::render::MeshPipeline& pipeline,
 
 } // namespace
 
-bool ApplySceneRuntime(App& app, rs::render::MeshPipeline& pipeline,
-                        PluginSession& session, uint64_t& appliedGeneration, bool force,
-                        SessionRuntimeTimings* timings) {
+SessionRuntimeSink CreateSceneRuntimeSink(App& app, rs::render::MeshPipeline& pipeline) {
     SessionRuntimeSink sink;
     sink.material = [&](uint32_t index, const rs::legacy_plugin::MaterialApplyResult& result) {
         ApplyMaterialResult(app, pipeline, index, result);
@@ -113,7 +111,17 @@ bool ApplySceneRuntime(App& app, rs::render::MeshPipeline& pipeline,
                           bool managed) {
         ApplyAnimationResult(app, pipeline, index, result, managed);
     };
-    return ApplySessionMaterialAndAnimation(session, appliedGeneration, sink, force, timings);
+    sink.retainsAnimation = true;
+    return sink;
+}
+
+bool ApplySceneRuntime(App& app, rs::render::MeshPipeline& pipeline,
+                        PluginSession& session, uint64_t& appliedGeneration, bool force,
+                        SessionRuntimeTimings* timings) {
+    const SessionRuntimeSink sink = CreateSceneRuntimeSink(app, pipeline);
+    SessionRuntimeEvaluation evaluation;
+    EvaluateSessionMaterial(session, appliedGeneration, sink, force, evaluation, timings);
+    return EvaluateSessionAnimation(session, appliedGeneration, sink, evaluation, timings);
 }
 
 } // namespace rs::app

@@ -13,6 +13,7 @@
 #pragma once
 
 #include <array>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -35,7 +36,7 @@ enum class ContextMenuKey { Up, Down, Enter, Escape };
 class RmlUiContextMenu : public Rml::EventListener {
 public:
     // documentに #context-menu が無ければ何もしないメニューになる(開かない)。
-    explicit RmlUiContextMenu(Rml::ElementDocument& document);
+    explicit RmlUiContextMenu(Rml::ElementDocument& document, std::function<void()> onChooseSound);
     ~RmlUiContextMenu() override;
     RmlUiContextMenu(const RmlUiContextMenu&) = delete;
     RmlUiContextMenu& operator=(const RmlUiContextMenu&) = delete;
@@ -71,6 +72,7 @@ private:
     std::vector<bool> EnabledFlags() const;
 
     Rml::ElementDocument& document_;
+    std::function<void()> onChooseSound_;
     Rml::Element* menu_ = nullptr; // 文書内に固定。nullなら無効
     std::array<workspace::IContextMenuProvider*, workspace::kContextMenuKindCount> providers_{};
 

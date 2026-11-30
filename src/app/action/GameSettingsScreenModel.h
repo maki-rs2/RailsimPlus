@@ -45,18 +45,12 @@ std::vector<GameSettingsChoice> BuildEarthRevolutionChoices(const Localization& 
 // keyに合う言語を引く。どの言語のコードでもなければfalse。
 bool FindLanguageByKey(const std::string& key, Language& out);
 
-// ゲーム内時刻の表示。形は「年-月-日(曜) 時:分:秒」(年は4桁、ほかは2桁)。
-std::string FormatGameDateTime(const GameSettingsViewModel& viewModel, const Localization& localization);
-
 // fpsの表示。例: 60.0 fps (16.67 ms)。fpsが0以下ならmsは0。
 std::string FormatFramerate(float framesPerSecond);
 
 // 音量[0,1]と画面の百分率の変換。
 int VolumeToPercent(float volume);
 float PercentToVolume(float percent);
-
-// 入力欄に出すTimeScaleの文字。例: 60.0
-std::string FormatTimeScale(float scale);
 
 // 出力デバイスの選択肢の実体。先頭は空文字(システム既定)で、続けて列挙した名前を並べる。
 // 設定の名前が列挙に無ければ(抜かれたデバイスなど)、末尾に足して選んだままにする。

@@ -74,7 +74,6 @@ void RenameStation(const Refs& refs, const Request& request);
 void DeleteStation(const Refs& refs, const Request& request);
 void MovePlatform(const Refs& refs, const Request& request);
 void ToggleDoor(const Refs& refs, const Request& request);
-void ChangeOpening(const Refs& refs, const Request& request);
 void AddLayer(const Refs& refs, const Request& request);
 void DeleteLayer(const Refs& refs, const Request& request);
 void ReorderLayer(const Refs& refs, const Request& request);

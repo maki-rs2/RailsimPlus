@@ -29,6 +29,34 @@ constexpr uint8_t kPluginSettingsBoxFrontAlpha = 0xFF;
 // ビューポートで個体を選ぶときの許容半径[px]。既存のPickSceneEntityの呼び出しと同じ値。
 constexpr float kPluginSettingsPickRadiusPx = 10.0f;
 
+// 同じ個体を続けて押したとみなす間隔[秒]。InputSourceのダブルクリックと同じ値。
+constexpr double kPluginDoubleClickSeconds = 0.30;
+
+// ダブルクリックしたとき、カメラを個体へ向ける。編成の車両なら編成を追従し、動かない個体なら箱の中心へ移動する。
+void FocusCameraOnEntity(const EditorViewportContext& ctx, const SceneRenderer::ScenePickItem& item) {
+    const rs::world::SceneEntity* const entity = ctx.sceneRegistry.FindEntity(item.entityId);
+    if (entity != nullptr && !rs::world::GuidIsNil(entity->trainId)) {
+        const rs::world::TrainId trainId = entity->trainId;
+        CarFollowPose pose;
+        if (ctx.sceneRenderer.ResolveCarFollowPose(item.entityId, pose)) {
+            ctx.camera.BeginFollow(trainId, item.entityId, pose);
+        }
+        return;
+    }
+    rs::core::Vec3 corners[8];
+    if (!item.candidate.hasAabb ||
+        !TransformAabbCorners(item.candidate.worldMatrix, item.candidate.aabbMin, item.candidate.aabbMax, corners)) {
+        return;
+    }
+    rs::core::Vec3 center{0.0f, 0.0f, 0.0f};
+    for (const rs::core::Vec3& corner : corners) {
+        center.x += corner.x / 8.0f;
+        center.y += corner.y / 8.0f;
+        center.z += corner.z / 8.0f;
+    }
+    ctx.camera.FlyTo(center);
+}
+
 // 点滅の係数(0〜1)。実時間tから 0.5 * (sin(2π t / 周期) + 1)。
 float BlinkFactor(double elapsedSeconds) {
     const double phase = 2.0 * std::numbers::pi * elapsedSeconds / kPluginSettingsBoxBlinkPeriodSeconds;
@@ -61,7 +89,7 @@ void HandlePluginSettingsClick(const EditorViewportContext& ctx, const ViewProjR
     // 情景の個体と編成の車両を1つの配列にまとめて、1回のレイキャストで一番手前を選ぶ。
     // どちらの収集関数も出力の配列を空にしてから詰めるので、別々に集めてからつなぐ。
     std::vector<SceneRenderer::ScenePickItem> items;
-    ctx.sceneRenderer.CollectSceneryPickCandidates(ctx.sceneRegistry, ctx.editor.graph, ctx.log, items);
+    ctx.sceneRenderer.CollectSceneryPickCandidates(ctx.sceneRegistry, ctx.editor.graph, items);
     std::vector<SceneRenderer::ScenePickItem> trainItems;
     ctx.sceneRenderer.CollectTrainPickCandidates(ctx.sceneRegistry, trainItems);
     items.insert(items.end(), std::make_move_iterator(trainItems.begin()), std::make_move_iterator(trainItems.end()));
@@ -76,6 +104,12 @@ void HandlePluginSettingsClick(const EditorViewportContext& ctx, const ViewProjR
         return;
     }
     link->clickedEntityId = items[hitIndex].entityId;
+    const double now = ctx.input.ElapsedSeconds();
+    const bool doubleClicked = link->lastClickedEntityId == items[hitIndex].entityId &&
+                               now - link->lastClickSeconds <= kPluginDoubleClickSeconds;
+    link->lastClickedEntityId = doubleClicked ? rs::world::NilGuid() : items[hitIndex].entityId;
+    link->lastClickSeconds = now;
+    if (doubleClicked) FocusCameraOnEntity(ctx, items[hitIndex]);
 }
 
 void DrawPluginSettingsTargetBox(const EditorViewportContext& ctx) {
@@ -84,7 +118,7 @@ void DrawPluginSettingsTargetBox(const EditorViewportContext& ctx) {
 
     SceneRenderer::ScenePickItem item;
     const bool found =
-        ctx.sceneRenderer.TryGetSceneryPickCandidate(ctx.sceneRegistry, ctx.editor.graph, link->targetEntityId, ctx.log, item) ||
+        ctx.sceneRenderer.TryGetSceneryPickCandidate(ctx.sceneRegistry, ctx.editor.graph, link->targetEntityId, item) ||
         ctx.sceneRenderer.TryGetTrainPickCandidate(ctx.sceneRegistry, link->targetEntityId, item);
     if (!found || !item.candidate.hasAabb) return;
 

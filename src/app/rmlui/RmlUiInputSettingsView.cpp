@@ -12,6 +12,7 @@
 #include "RmlUiConfirmDialog.h"
 #include "RmlUiDataEventArgs.h"
 #include "RmlUiKeyboardRouter.h"
+#include "RmlUiUpdatePhase.h"
 #include "../action/GameSettingsScreenModel.h"
 #include "../action/InputBindingAction.h"
 #include "../action/ToastQueue.h"
@@ -40,6 +41,8 @@ constexpr VirtualKeyEntry kVirtualKeys[] = {
     {VK_F4, input::InputKey::F4},        {VK_F5, input::InputKey::F5},
     {VK_F12, input::InputKey::F12},   {VK_F11, input::InputKey::F11},
     {'Q', input::InputKey::Q},          {'E', input::InputKey::E},
+    {'X', input::InputKey::X},          {VK_RETURN, input::InputKey::Enter},
+    {VK_BACK, input::InputKey::BackSpace},
 };
 static_assert(std::size(kVirtualKeys) + 1 == static_cast<std::size_t>(input::InputKey::Count),
               "Esc以外のInputKeyがすべて仮想キーと対応していること");
@@ -73,6 +76,9 @@ void RmlUiInputSettingsView::RegisterModel(Rml::DataModelConstructor& constructo
     Rml::StructHandle<InputSettingsPresentation> handle = constructor.RegisterStruct<InputSettingsPresentation>();
     handle.RegisterMember("mouseMode", &InputSettingsPresentation::mouseMode_);
     handle.RegisterMember("mouseLabel", &InputSettingsPresentation::mouseLabel_);
+    handle.RegisterMember("followRotationMode", &InputSettingsPresentation::followRotationMode_);
+    handle.RegisterMember("followRotationLabel", &InputSettingsPresentation::followRotationLabel_);
+    handle.RegisterMember("followRotationChoices", &InputSettingsPresentation::followRotationChoices_);
     handle.RegisterMember("keysLabel", &InputSettingsPresentation::keysLabel_);
     handle.RegisterMember("waitingLabel", &InputSettingsPresentation::waitingLabel_);
     handle.RegisterMember("resetLabel", &InputSettingsPresentation::resetLabel_);
@@ -95,6 +101,16 @@ void RmlUiInputSettingsView::RegisterModel(Rml::DataModelConstructor& constructo
         presentation_.mouseMode_ = ViewOperationModeKey(refs_->userSettings.viewOperation);
         modelHandle_.DirtyVariable("gsInput");
     });
+    constructor.BindEventCallback("gs_camera_follow_rotation", [this](Rml::DataModelHandle, Rml::Event& event,
+        const Rml::VariantList&) {
+        if (IsInsideContextUpdate() || !refs_.has_value()) return;
+        const std::string value = event.GetParameter<std::string>("value",
+            CameraFollowRotationModeKey(kDefaultCameraFollowRotationMode));
+        const CameraFollowRotationMode mode = CameraFollowRotationModeFromKey(value);
+        GameSettingsAction(*refs_).SetCameraFollowRotation(mode);
+        presentation_.followRotationMode_ = CameraFollowRotationModeKey(refs_->userSettings.cameraFollowRotation);
+        modelHandle_.DirtyVariable("gsInput");
+    });
     constructor.BindEventCallback("gs_input_reset", [this](Rml::DataModelHandle, Rml::Event&,
         const Rml::VariantList& arguments) {
         Reset(FirstEventArgument<int>(arguments, -1));
@@ -109,6 +125,7 @@ void RmlUiInputSettingsView::RefreshTexts(const Localization& localization) {
     presentation_ = BuildInputSettingsPresentation(
         presentation_, localization, InputBindingAction(refs_->userSettings, refs_->inputSource).Bindings());
     presentation_.mouseMode_ = ViewOperationModeKey(refs_->userSettings.viewOperation);
+    presentation_.followRotationMode_ = CameraFollowRotationModeKey(refs_->userSettings.cameraFollowRotation);
     if (modelHandle_) modelHandle_.DirtyVariable("gsInput");
 }
 
@@ -118,7 +135,7 @@ void RmlUiInputSettingsView::Rebuild() {
 
 void RmlUiInputSettingsView::Assign() {
     if (!refs_.has_value()) return;
-    // 確認を経て重なる行があれば、その行を未割当にしてから割り当てる(重ならなければ空)。
+    // 確認を経て重なる行があれば、最初の行とキーを入れ替える。
     const bool assigned =
         InputBindingAction(refs_->userSettings, refs_->inputSource)
             .AssignUnassigning(presentation_.waitingRow_, presentation_.pendingBinding_,
@@ -178,7 +195,7 @@ bool RmlUiInputSettingsView::HandleKeyDown(unsigned int virtualKey, bool repeat)
     return true;
 }
 
-bool RmlUiInputSettingsView::HandleMouseDown(int button) {
+bool RmlUiInputSettingsView::HandleMouseDown() {
     if (!active_ || presentation_.waitingRow_ < 0) return false;
     // マウスのボタンは割り当てに使えない(クリックは入力待ちの間だけここで受ける)。
     queue_.Post(ToastSeverity::Warning, presentation_.unassignableMessage_);
@@ -189,7 +206,7 @@ void RmlUiInputSettingsView::Capture(const std::string& binding) {
     const InputSettingsCapture result = presentation_.Capture(binding);
     if (result == InputSettingsCapture::Conflict && dialog_ != nullptr) {
         ConfirmDialogContent content;
-        content.message = presentation_.confirmMessage_;
+        content.message = presentation_.ConflictMessage();
         content.confirmLabel = presentation_.confirmLabel_;
         content.cancelLabel = presentation_.cancelLabel_;
         content.onConfirm = [this] { Assign(); };

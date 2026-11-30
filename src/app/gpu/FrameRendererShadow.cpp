@@ -48,7 +48,7 @@ bool FrameRenderer::InitShadow(const rs::rhi::Device& device, const rs::rhi::Srv
     const rs::render::ShadowPresetSpec spec = rs::render::ShadowSpecOf(rs::render::kDefaultShadowQuality);
     if (!shadowMap_.Init(device, srvHeap, kSrvLayout.shadowMap, spec.mapSize, spec.cascadeCount) ||
         !shadowPass_.Init(device)) {
-        spdlog::warn("[shadow] シャドウマップの作成に失敗しました。影は描きません");
+        spdlog::warn("[shadow] シャドウマップの作成に失敗したため、影を無効にします");
         return false;
     }
     return true;
@@ -179,6 +179,7 @@ bool FrameRenderer::PrepareShadow(const CameraView& cam, const ViewProjResult& v
     shadowConstants.params3[3] = spec.filter == rs::render::ShadowFilter::Pcss ? 1.0f : 0.0f;
     shadowConstants.index[0] = shadowMap_.SrvIndex();
     shadowConstants.index[1] = fit.count;
+    FillCloudShadowConstants(shadowConstants);
 
     const std::uint64_t address = shadowPass_.WriteConstants(frameIndex, shadowConstants);
     if (address == 0) {

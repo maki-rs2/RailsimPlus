@@ -101,6 +101,8 @@ int SceneTrainController::AddTrainTag(const std::string& label) { return dia_.Ta
 void SceneTrainController::RestoreTrainTag(rs::world::TrainTagDef tag) { dia_.TagRegistry().RestoreTag(std::move(tag)); }
 void SceneTrainController::ResetForNewLayout() {
     warnedEntityIds_.clear();
+    carOrderIndex_.Clear();
+    leadCarSlotIndices_.clear();
     runtime_.Clear();
     dia_.Clear();
     dia_.TagRegistry().ClearTags();

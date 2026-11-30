@@ -1,6 +1,8 @@
 #include "CameraOverride.h"
 
+#include <cmath>
 #include <exception>
+#include "../../core/Math.h"
 #include <string>
 
 #include <spdlog/spdlog.h>
@@ -24,7 +26,7 @@ void ApplyCameraOverride(const std::string& spec, FlyCamera& fly, CameraOverride
             try {
                 values[count++] = std::stof(token);
             } catch (const std::exception&) {
-                spdlog::error("[camera] --camera の値を解析できません: '{}'", token);
+                spdlog::error("[camera] --cameraの値を解析できませんでした: '{}'", token);
                 return;
             }
             if (comma == std::string::npos) break;
@@ -32,7 +34,7 @@ void ApplyCameraOverride(const std::string& spec, FlyCamera& fly, CameraOverride
         }
         valid = (count == 3 || count == 6);
         if (!valid) {
-            spdlog::error("[camera] --camera は yaw,pitch,distance[,tx,ty,tz] の3個か6個: '{}'",
+            spdlog::error("[camera] --cameraは yaw,pitch,distance[,tx,ty,tz] の3個か6個で指定します: '{}'",
                           spec);
         }
     }
@@ -45,6 +47,25 @@ void ApplyCameraOverride(const std::string& spec, FlyCamera& fly, CameraOverride
         fly.target[1] = values[4];
         fly.target[2] = values[5];
     }
+}
+
+void ApplyCameraOrbit(float yawRadPerSecond, double deltaSeconds, bool baseReset, FlyCamera& fly,
+                      CameraOrbitState& state) {
+    // ピッチの揺れ。見下ろし気味の構図から、地平線と真下のどちらにも寄りすぎない幅にする。
+    constexpr double kTiltAmplitudeDeg = 12.0;
+    constexpr double kTiltPeriodSeconds = 9.0;
+    state.elapsedSeconds += deltaSeconds;
+    const float yaw = static_cast<float>(yawRadPerSecond * state.elapsedSeconds);
+    const double phase = 2.0 * rs::core::kPi * state.elapsedSeconds / kTiltPeriodSeconds;
+    const float pitch = static_cast<float>(kTiltAmplitudeDeg * rs::core::kDegToRad * std::sin(phase));
+    if (baseReset) {
+        state.appliedYaw = 0.0f;
+        state.appliedPitch = 0.0f;
+    }
+    fly.yaw += yaw - state.appliedYaw;
+    fly.pitch += pitch - state.appliedPitch;
+    state.appliedYaw = yaw;
+    state.appliedPitch = pitch;
 }
 
 } // namespace rs::app

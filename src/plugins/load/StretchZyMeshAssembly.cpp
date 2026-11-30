@@ -52,13 +52,13 @@ std::vector<StretchZyAssemblyPart> BuildStretchZyAssemblyMesh(const rs::legacy_p
     for (size_t i = 0; i < def.stretchZys.size(); ++i) {
         const rs::legacy_pi::StretchZyDef& stretch = def.stretchZys[i];
         if (stretch.jointCount < 2) {
-            log.push_back("[plugin][warn] StretchZY '" + stretch.label + "': JointZYXが2つ未満のため省略");
+            log.push_back("[plugin][warn] StretchZY '" + stretch.label + "': JointZYXが2つ未満のため、省略します");
             continue;
         }
         StretchZyAssemblyPart part;
         StretchZyMeshResult geometry;
         if (!BuildStretchZyLocalMesh(stretch, def.parts, partWorlds, geometry, &part.anchorPartDefIndex)) {
-            log.push_back("[plugin][warn] StretchZY '" + stretch.label + "': 取り付け先が見つからないため省略");
+            log.push_back("[plugin][warn] StretchZY '" + stretch.label + "': 取り付け先が見つからないため、省略します");
             continue;
         }
         part.defIndex = static_cast<int>(i);

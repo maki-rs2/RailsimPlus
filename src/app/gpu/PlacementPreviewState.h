@@ -11,6 +11,7 @@
 #include "../../core/Math.h"
 #include "../../render/mesh/Mesh.h"
 #include "../../render/pipeline/MeshPipeline.h"
+#include "../../render/rhi/NativeTypes.h"
 
 namespace rs::app {
 
@@ -18,11 +19,11 @@ class GpuContext;
 
 class PlacementPreviewState {
 public:
-    bool Init(ID3D12Device* device, const rs::render::MeshPipelineSharedState& shared,
-              ID3D12DescriptorHeap* srvHeap, UINT srvStride, UINT firstTex, UINT maxTextures,
+    bool Init(rs::rhi::GpuDevice* device, const rs::render::MeshPipelineSharedState& shared,
+              rs::rhi::GpuDescriptorHeap* srvHeap, UINT srvStride, UINT firstTex, UINT maxTextures,
               UINT firstTransBuf, UINT firstPartWorld, UINT firstPartWorldEnd, UINT maxParts);
     bool UploadMesh(GpuContext& gpu, const rs::render::Mesh& mesh,
-                    std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>>& keepAlive);
+                    std::vector<Microsoft::WRL::ComPtr<rs::rhi::GpuResource>>& keepAlive);
     // パーツ(partIndex)ごとのワールド行列を設定する。情景は要素1つ、編成は1両につき1つ。
     void SetWorlds(const std::vector<rs::core::Mat4>& worlds, UINT frameIndex);
     void SetActive(bool active) { active_ = active; }

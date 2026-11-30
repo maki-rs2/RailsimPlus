@@ -15,7 +15,7 @@ struct FieldDigits {
 
 // レイアウトファイル(.rsl)の整形規約に対応する丸め桁表。値は調整パラメータであり、
 // 意味の割り当て（どのフィールドに何桁与えるか）は設計側で確定済み。
-constexpr std::array<FieldDigits, 38> kFieldDigitsTable = {{
+constexpr std::array<FieldDigits, 39> kFieldDigitsTable = {{
     {"pos", 4},
     {"s", 4},
     {"sStart", 4},
@@ -50,6 +50,7 @@ constexpr std::array<FieldDigits, 38> kFieldDigitsTable = {{
     {"yawOffset", 3},
     {"fieldOfView", 3},
     {"angleSnap", 3},
+    {"heightSnap", 3},
     {"timeScale", 3},
     {"secondsOfDay", 3},
     {"phaseElapsed", 3},

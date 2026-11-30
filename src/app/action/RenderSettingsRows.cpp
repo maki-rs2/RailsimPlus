@@ -11,6 +11,7 @@
 #include "../../render/postprocess/TonemapMath.h"
 #include "../../render/shadow/ShadowDistance.h"
 #include "../../render/shadow/ShadowQuality.h"
+#include "../../render/sky/CloudQuality.h"
 
 namespace rs::app {
 namespace {
@@ -29,6 +30,13 @@ const RenderChoiceList kShadowQualityList{
     rs::render::kShadowQualityChoices.size(),
     [](std::size_t i, const Localization& l) {
         return KeyedLabel("render_settings.shadow_quality.", rs::render::kShadowQualityChoices[i].key, l);
+    },
+    IdentityValue};
+
+const RenderChoiceList kCloudQualityList{
+    rs::render::kCloudQualities.size(),
+    [](std::size_t i, const Localization& l) {
+        return KeyedLabel("render_settings.cloud_quality.", rs::render::kCloudQualities[i].key, l);
     },
     IdentityValue};
 
@@ -80,85 +88,92 @@ const RenderChoiceList kTonemapList{
     [](std::size_t i, const Localization&) { return std::string(kTonemapEntries[i].label); },
     [](std::size_t i) { return static_cast<int>(kTonemapEntries[i].mode); }};
 
-constexpr const char* kSectionDisplay = "render_settings.section.display";
-constexpr const char* kSectionSky = "render_settings.section.sky";
-constexpr const char* kSectionPost = "render_settings.section.post";
-constexpr const char* kSectionShadow = "render_settings.section.shadow";
-constexpr const char* kSectionLensFlare = "render_settings.section.lens_flare";
-
-// 描画設定パネルの並び(ImGui版の並びと同じ)。
+// 描画設定の表示順。
 const RenderSettingRow kRows[] = {
-    {.key = "render_distance", .kind = RenderSettingKind::LogSlider, .sectionKey = kSectionDisplay,
+    {.key = "render_distance", .kind = RenderSettingKind::LogSlider,
      .labelKey = "render_settings.render_distance",
      .getFloat = [](const RenderSettingsViewModel& v) { return v.renderDistance; },
      .setFloat = [](RenderSettingsAction& a, float x) { a.SetRenderDistance(x); }, .unit = "m"},
     // FPS上限はVSyncがオフのときだけ有効(オンの間は画面の更新に合わせる)。
-    {.key = "fps_limit", .tab = RenderSettingTab::General, .kind = RenderSettingKind::Choice, .sectionKey = kSectionDisplay,
+    {.key = "fps_limit", .tab = RenderSettingTab::General, .kind = RenderSettingKind::Choice,
      .labelKey = "render_settings.fps_limit", .get = [](const RenderSettingsViewModel& v) { return v.fpsLimitIndex; },
      .set = [](RenderSettingsAction& a, int x) { a.SetFpsLimitIndex(x); },
      .noteKey = "render_settings.fps_limit.vsync_note", .noteOnlyWhenDisabled = true,
      .disabledWhen = RenderSettingDisabledWhen::VSyncOn, .choices = &kFpsLimitList},
-    {.key = "vsync", .tab = RenderSettingTab::General, .kind = RenderSettingKind::Toggle, .sectionKey = kSectionDisplay,
+    {.key = "vsync", .tab = RenderSettingTab::General, .kind = RenderSettingKind::Toggle,
      .labelKey = "render_settings.vsync", .get = [](const RenderSettingsViewModel& v) { return v.vsync ? 1 : 0; },
      .set = [](RenderSettingsAction& a, int x) { a.SetVSync(x != 0); }},
-    {.key = "atmospheric_perspective", .kind = RenderSettingKind::Toggle, .sectionKey = kSectionSky,
+    {.key = "atmospheric_perspective", .kind = RenderSettingKind::Toggle,
      .labelKey = "render_settings.atmospheric_perspective",
      .get = [](const RenderSettingsViewModel& v) { return v.atmosphericPerspective ? 1 : 0; },
      .set = [](RenderSettingsAction& a, int x) { a.SetAtmosphericPerspective(x != 0); }},
-    {.key = "height_fog", .kind = RenderSettingKind::Toggle, .sectionKey = kSectionSky,
+    {.key = "height_fog", .kind = RenderSettingKind::Toggle,
      .labelKey = "render_settings.height_fog",
      .get = [](const RenderSettingsViewModel& v) { return v.heightFog ? 1 : 0; },
      .set = [](RenderSettingsAction& a, int x) { a.SetHeightFog(x != 0); }},
-    {.key = "tonemap", .kind = RenderSettingKind::Choice, .sectionKey = kSectionSky,
+    {.key = "cloud_quality", .kind = RenderSettingKind::Choice,
+     .labelKey = "render_settings.cloud_quality",
+     .get = [](const RenderSettingsViewModel& v) { return v.cloudQualityIndex; },
+     .set = [](RenderSettingsAction& a, int x) { a.SetCloudQualityIndex(x); }, .choices = &kCloudQualityList},
+    {.key = "tonemap", .kind = RenderSettingKind::Choice,
      .labelKey = "render_settings.tonemap", .get = [](const RenderSettingsViewModel& v) { return v.tonemapMode; },
      .set = [](RenderSettingsAction& a, int x) { a.SetTonemapMode(x); },
      .choices = &kTonemapList},
-    {.key = "anti_aliasing", .kind = RenderSettingKind::Choice, .sectionKey = kSectionPost,
+    {.key = "anti_aliasing", .kind = RenderSettingKind::Choice,
      .labelKey = "render_settings.anti_aliasing",
      .get = [](const RenderSettingsViewModel& v) { return v.antiAliasingIndex; },
      .set = [](RenderSettingsAction& a, int x) { a.SetAntiAliasingIndex(x); },
      .choices = &kAntiAliasingList},
-    {.key = "ambient_occlusion", .kind = RenderSettingKind::Choice, .sectionKey = kSectionPost,
+    {.key = "ambient_occlusion", .kind = RenderSettingKind::Choice,
      .labelKey = "render_settings.ambient_occlusion",
      .get = [](const RenderSettingsViewModel& v) { return v.ambientOcclusionIndex; },
      .set = [](RenderSettingsAction& a, int x) { a.SetAmbientOcclusionIndex(x); },
      .choices = &kAoQualityList},
-    {.key = "bloom", .kind = RenderSettingKind::Toggle, .sectionKey = kSectionPost,
+    {.key = "bloom", .kind = RenderSettingKind::Toggle,
      .labelKey = "render_settings.bloom", .get = [](const RenderSettingsViewModel& v) { return v.bloom ? 1 : 0; },
      .set = [](RenderSettingsAction& a, int x) { a.SetBloom(x != 0); }},
-    {.key = "motion_blur", .kind = RenderSettingKind::Toggle, .sectionKey = kSectionPost,
+    {.key = "motion_blur", .kind = RenderSettingKind::Toggle,
      .labelKey = "render_settings.motion_blur",
      .get = [](const RenderSettingsViewModel& v) { return v.motionBlur ? 1 : 0; },
      .set = [](RenderSettingsAction& a, int x) { a.SetMotionBlur(x != 0); }},
-    {.key = "shadow_quality", .kind = RenderSettingKind::Choice, .sectionKey = kSectionShadow,
+    {.key = "shadow_quality", .kind = RenderSettingKind::Choice,
      .labelKey = "render_settings.shadow_quality",
      .get = [](const RenderSettingsViewModel& v) { return v.shadowQualityIndex; },
      .set = [](RenderSettingsAction& a, int x) { a.SetShadowQualityIndex(x); }, .choices = &kShadowQualityList},
-    {.key = "shadow_distance", .kind = RenderSettingKind::Choice, .sectionKey = kSectionShadow,
+    {.key = "shadow_distance", .kind = RenderSettingKind::Choice,
      .labelKey = "render_settings.shadow_distance",
      .get = [](const RenderSettingsViewModel& v) { return v.shadowDistanceIndex; },
      .set = [](RenderSettingsAction& a, int x) { a.SetShadowDistanceIndex(x); }, .choices = &kShadowDistanceList},
-    {.key = "sun_lens_flare", .kind = RenderSettingKind::Toggle, .sectionKey = kSectionLensFlare,
+    {.key = "sun_lens_flare", .kind = RenderSettingKind::Toggle,
      .labelKey = "render_settings.sun_lens_flare",
      .get = [](const RenderSettingsViewModel& v) { return v.sunLensFlare ? 1 : 0; },
      .set = [](RenderSettingsAction& a, int x) { a.SetSunLensFlare(x != 0); }},
-    {.key = "sun_whiteout", .kind = RenderSettingKind::Toggle, .sectionKey = kSectionLensFlare,
+    {.key = "sun_whiteout", .kind = RenderSettingKind::Toggle,
      .labelKey = "render_settings.sun_whiteout",
      .get = [](const RenderSettingsViewModel& v) { return v.sunWhiteout ? 1 : 0; },
      .set = [](RenderSettingsAction& a, int x) { a.SetSunWhiteout(x != 0); }},
-    {.key = "misc_lens_flare", .kind = RenderSettingKind::Toggle, .sectionKey = kSectionLensFlare,
+    {.key = "misc_lens_flare", .kind = RenderSettingKind::Toggle,
      .labelKey = "render_settings.misc_lens_flare",
      .get = [](const RenderSettingsViewModel& v) { return v.miscLensFlare ? 1 : 0; },
      .set = [](RenderSettingsAction& a, int x) { a.SetMiscLensFlare(x != 0); }},
-    {.key = "misc_particle", .kind = RenderSettingKind::Toggle, .sectionKey = kSectionLensFlare,
+    {.key = "local_lights", .kind = RenderSettingKind::Toggle,
+     .labelKey = "render_settings.local_lights",
+     .get = [](const RenderSettingsViewModel& v) { return v.localLights ? 1 : 0; },
+     .set = [](RenderSettingsAction& a, int x) { a.SetLocalLights(x != 0); }},
+    {.key = "misc_particle", .kind = RenderSettingKind::Toggle,
      .labelKey = "render_settings.misc_particle",
      .get = [](const RenderSettingsViewModel& v) { return v.miscParticle ? 1 : 0; },
      .set = [](RenderSettingsAction& a, int x) { a.SetMiscParticle(x != 0); }},
+    {.key = "pink_missing_texture", .kind = RenderSettingKind::Toggle,
+     .labelKey = "render_settings.pink_missing_texture",
+     .get = [](const RenderSettingsViewModel& v) { return v.pinkMissingTexture ? 1 : 0; },
+     .set = [](RenderSettingsAction& a, int x) { a.SetPinkMissingTexture(x != 0); },
+     .requiresRestart = true},
 };
 
 // RmlUiの描画タブの上から並べる行(残りは表の並びで続ける)。画質プリセットの次から。
-constexpr std::array<std::string_view, 5> kRenderTabLeadingKeys{"anti_aliasing", "shadow_quality", "shadow_distance",
-                                                                "ambient_occlusion", "tonemap"};
+constexpr std::array<std::string_view, 6> kRenderTabLeadingKeys{"anti_aliasing", "shadow_quality", "shadow_distance",
+                                                                "cloud_quality", "ambient_occlusion", "tonemap"};
 
 // 描画タブでの並びの順位。先頭に並べる行は表の順、それ以外は後ろで表の並びのまま。
 std::size_t RenderTabRank(std::string_view key) {
@@ -208,6 +223,11 @@ bool IsRenderSettingRowDisabled(const RenderSettingRow& row, const RenderSetting
 }
 
 bool ShouldShowRenderSettingNote(const RenderSettingRow& row, const RenderSettingsViewModel& viewModel) {
+    if (row.requiresRestart) {
+        if (viewModel.startupValues == nullptr) return false;
+        return (row.get != nullptr && row.get(viewModel) != row.get(*viewModel.startupValues)) ||
+               (row.getFloat != nullptr && row.getFloat(viewModel) != row.getFloat(*viewModel.startupValues));
+    }
     if (row.noteKey == nullptr) return false;
     return !row.noteOnlyWhenDisabled || IsRenderSettingRowDisabled(row, viewModel);
 }
@@ -239,19 +259,16 @@ std::vector<RenderSettingRowView> BuildRenderSettingRowViews(const RenderSetting
                                                              const Localization& localization,
                                                              float sliderMinimum, float sliderMaximum) {
     std::vector<RenderSettingRowView> views;
-    const char* previousSection = nullptr;
     for (const RenderSettingRow& row : kRows) {
         RenderSettingRowView view;
         view.key = row.key;
         view.kind = KindKey(row.kind);
         view.tab = TabKey(row.tab);
-        if (previousSection == nullptr || std::string_view(previousSection) != row.sectionKey) {
-            view.section = localization.Text(row.sectionKey);
-        }
-        previousSection = row.sectionKey;
         view.label = localization.Text(row.labelKey);
         view.disabled = IsRenderSettingRowDisabled(row, viewModel);
-        if (ShouldShowRenderSettingNote(row, viewModel)) view.note = localization.Text(row.noteKey);
+        if (ShouldShowRenderSettingNote(row, viewModel)) {
+            view.note = localization.Text(row.requiresRestart ? "render_settings.restart_note" : row.noteKey);
+        }
         switch (row.kind) {
         case RenderSettingKind::Toggle:
             view.checked = row.get(viewModel) != 0;
@@ -276,7 +293,6 @@ void OrderRenderTabRows(std::vector<RenderSettingRowView>& views) {
     std::stable_sort(views.begin(), views.end(), [](const RenderSettingRowView& left, const RenderSettingRowView& right) {
         return RenderTabRank(left.key) < RenderTabRank(right.key);
     });
-    for (RenderSettingRowView& view : views) view.section.clear();
 }
 
 bool ApplyRenderSettingToggle(std::string_view key, bool enabled, RenderSettingsAction& action) {

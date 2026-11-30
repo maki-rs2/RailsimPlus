@@ -50,7 +50,7 @@ void ApplyProfileTextures(rs::render::Material& mat, const std::string& texFileN
     if (!useTexture || texFileName.empty()) return;
     const std::wstring baseWide = ResolvePath(baseDir, texFileName);
     if (!FileExists(baseWide)) {
-        log.push_back(std::string("[plugin][warn] missing ") + label + " tex: " + texFileName);
+        log.push_back(std::string("[plugin][warn] ") + label + "のテクスチャが見つかりません: " + texFileName);
         ++missing;
         return;
     }
@@ -61,7 +61,7 @@ void ApplyProfileTextures(rs::render::Material& mat, const std::string& texFileN
         if (FileExists(normalWide)) {
             mat.normalPath = rs::platform_text::WideToUtf8(normalWide);
         } else {
-            log.push_back(std::string("[plugin][warn] missing ") + label + " normal tex: " + extra.normalTexFileName);
+            log.push_back(std::string("[plugin][warn] ") + label + "の法線テクスチャが見つかりません: " + extra.normalTexFileName);
             ++missing;
         }
     } else {

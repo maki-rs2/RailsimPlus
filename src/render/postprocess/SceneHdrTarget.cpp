@@ -127,7 +127,7 @@ bool SceneHdrTarget::Init(const rs::rhi::Device& device, const rs::rhi::SrvHeap&
     rtvHeapDesc.NumDescriptors = 1;
     rtvHeapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
     if (FAILED(impl->device->CreateDescriptorHeap(&rtvHeapDesc, IID_PPV_ARGS(&impl->rtvHeap)))) {
-        spdlog::error("[hdr_target] rtv heap");
+        spdlog::error("[hdr_target] RTVヒープの作成に失敗しました");
         return false;
     }
     impl_ = std::move(impl);
@@ -165,7 +165,7 @@ bool SceneHdrTarget::Resize(std::uint32_t width, std::uint32_t height) {
     if (FAILED(impl.device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
                                                     kShaderReadState, &clearValue,
                                                     IID_PPV_ARGS(&impl.resource)))) {
-        spdlog::error("[hdr_target] resource {}x{}", width, height);
+        spdlog::error("[hdr_target] リソースの作成に失敗しました({}x{})", width, height);
         return false;
     }
     impl.state = HdrTargetState::ShaderResource;

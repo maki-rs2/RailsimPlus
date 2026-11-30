@@ -1,7 +1,7 @@
 //
 // WorkspaceShell.h - 通常画面(固定ワークスペース)の画面状態
 //
-// RmlUi・ImGui・Win32のいずれにも依存しない純C++の状態機械。画面遷移・左右タブの
+// RmlUi・Win32のいずれにも依存しない純C++の状態機械。画面遷移・左右タブの
 // 開閉・レールモードの敷設/編集タブ・重ね表示(主メニュー/ゲーム設定/
 // プラグイン設定パネル/敷設エディタ)の開閉・プラグイン設定パネルの対象の個体ID(開く要求は
 // OpenPluginSettings。Editorの選択とは連動しない)・Escの優先順位を持つ。
@@ -50,7 +50,7 @@ inline constexpr std::size_t kNotchSideCount = magic_enum::enum_count<NotchSide>
 // ルート管理ウィンドウ・操作ガイド・見つからないプラグインの一覧も移動できるウィンドウ。
 // 層と開閉の性質はOverlayCatalogの表で定義する。
 enum class OverlayKind {
-    Recovery, LayoutFiles, GameSettings, MainMenu, PluginSettingsPanel, LayingEditor, PluginRoots, MissingPlugins, Help
+    Recovery, LayoutFiles, GameSettings, MainMenu, PluginSettingsPanel, LayingEditor, PluginRoots, LoadProblems, Help
 };
 inline constexpr std::size_t kOverlayKindCount = magic_enum::enum_count<OverlayKind>();
 
@@ -58,7 +58,7 @@ inline constexpr std::size_t kOverlayKindCount = magic_enum::enum_count<OverlayK
 // 取消を自分で行う(WorkspaceShellはツール状態を持たないため、可否の判断だけを
 // 引数(toolOperationPending)で受け取り、結果を返すだけ)。
 // LeaveCabinViewは、運転台視点をやめる要求。視点の状態はWorkspaceShellの外にあるので、呼び出し側が実際にやめる。
-enum class BackResult { ClosedOverlay, DeferredToTool, LeaveCabinView, ReturnedToSpectate, OpenedMenu };
+enum class BackResult { ClosedOverlay, DeferredToTool, LeaveCabinView, ReturnedToSpectate, OpenedMenu, None };
 
 // 左右タブの中身。Panelはモード固有の一覧・設定、PluginBrowserは
 // プラグインブラウザ。開閉・大きさ・重なり順は中身によらず共通。
@@ -174,6 +174,7 @@ public:
     // toolOperationPendingはWorkspaceShellの外(編集ツール)が判断した「取り消せる
     // 操作の途中か」をそのまま渡す。
     BackResult Back(bool toolOperationPending);
+    void SetUiHidden(bool hidden) { uiHidden_ = hidden; }
 
     // 運転台視点中かを知らせる(視点の状態の正典はCabinViewCamera)。毎フレーム呼んでよい。
     void SetCabinView(bool active) { cabinView_ = active; }
@@ -202,6 +203,7 @@ private:
     std::vector<OverlayKind> OpenOverlaysBackToFront() const;
 
     bool cabinView_ = false;
+    bool uiHidden_ = false;
     bool signalPlacing_ = false;
     Screen screen_ = Screen::Spectate;
     WorkMode workMode_ = WorkMode::Train;

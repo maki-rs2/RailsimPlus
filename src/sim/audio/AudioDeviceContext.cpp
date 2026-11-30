@@ -170,16 +170,16 @@ bool AudioDeviceContext::Update() {
     // exchangeも呼ばれずフラグは保持される。device_がnullptrのときも同様)。
     if (device_ != nullptr && g_defaultPlaybackDeviceChanged.exchange(false, std::memory_order_relaxed) &&
         targetDeviceName_.empty()) {
-        spdlog::info("[audio] 既定の再生デバイス変更を検知しました。出力先を切り替えます");
+        spdlog::info("[audio] 既定の再生デバイス変更を検知したため、出力先を切り替えます");
         if (!TryReopenDevice(device_, nullptr)) {
-            spdlog::warn("[audio] 出力先の切り替えに失敗しました。再初期化を試行します");
+            spdlog::warn("[audio] 出力先の切り替えに失敗したため、再初期化を試みます");
             inErrorState_ = true;
             Shutdown();
         }
     }
     if (device_ != nullptr && !IsDeviceConnected(device_)) {
         if (!inErrorState_) {
-            spdlog::warn("[audio] OpenAL 再生デバイスの切断を検知しました。再初期化を試行します");
+            spdlog::warn("[audio] OpenAL再生デバイスの切断を検知したため、再初期化を試みます");
             inErrorState_ = true;
         }
         Shutdown();
@@ -225,7 +225,7 @@ void AudioDeviceContext::SetTargetDeviceName(const std::string& deviceNameUtf8) 
     if (device_ == nullptr) return; // 未オープン中は次回Init()がtargetDeviceName_を直接使う
     const ALCchar* name = targetDeviceName_.empty() ? nullptr : targetDeviceName_.c_str();
     if (TryReopenDevice(device_, name)) return; // 成功: context/source/buffer維持、reinitialized_も立てない
-    spdlog::warn("[audio] 出力デバイスの切替に失敗しました。再初期化を試行します");
+    spdlog::warn("[audio] 出力デバイスの切替に失敗したため、再初期化を試みます");
     inErrorState_ = true;
     Shutdown();
 }

@@ -101,6 +101,29 @@ std::optional<SingleTrackSection> FindSingleTrackSection(
     return section;
 }
 
+const std::optional<SingleTrackSection>& SingleTrackSectionCache::Find(
+    const TrackGraph& graph, const WarpLinkTable* warpTable, size_t sceneIndex, const Guid& edge,
+    std::unordered_set<Guid, GuidHash>* chainEdges) {
+    std::unordered_map<Guid, const Entry*, GuidHash>& entryByEdge = entryByEdge_[&graph];
+    const std::unordered_map<Guid, const Entry*, GuidHash>::const_iterator found = entryByEdge.find(edge);
+    const Entry* entry = found != entryByEdge.end() ? found->second : nullptr;
+    if (entry == nullptr) {
+        std::unique_ptr<Entry> computed = std::make_unique<Entry>();
+        computed->section = FindSingleTrackSection(graph, warpTable, sceneIndex, edge, &computed->chainEdges);
+        entry = computed.get();
+        entryByEdge[edge] = entry;
+        for (const Guid& chainEdge : entry->chainEdges) entryByEdge[chainEdge] = entry;
+        entries_.push_back(std::move(computed));
+    }
+    if (chainEdges != nullptr) chainEdges->insert(entry->chainEdges.begin(), entry->chainEdges.end());
+    return entry->section;
+}
+
+void SingleTrackSectionCache::Clear() {
+    entries_.clear();
+    entryByEdge_.clear();
+}
+
 int SectionTravelSlot(const SingleTrackSection& section, const Guid& edge, bool alongEdgeDir) {
     const TravelDirectionMasks::const_iterator it = section.masks.find(edge);
     if (it == section.masks.end()) return 0;

@@ -19,10 +19,24 @@ void AccumulateRailTieHeight(RailTieHeights& h, rs::legacy_pi::PluginType type,
                              const rs::legacy_pi::PluginDefinition& def) {
     if (!def.hasRailInfo) return;
     const rs::legacy_pi::ProfileSupport support = rs::legacy_pi::GetPluginTypeTraits(type).profileSupport;
-    if (support == rs::legacy_pi::ProfileSupport::Rail)
+    if (support == rs::legacy_pi::ProfileSupport::Rail) {
         h.maxRailHeight = std::max(h.maxRailHeight, def.railHeight);
-    else if (support == rs::legacy_pi::ProfileSupport::Tie)
+        h.railFlattenCant |= def.flattenCant;
+    } else if (support == rs::legacy_pi::ProfileSupport::Tie) {
         h.maxTieHeight = std::max(h.maxTieHeight, def.railHeight);
+        h.tieFlattenCant |= def.flattenCant;
+    }
+}
+
+rs::legacy_plugin::ExtrusionTransform ComputeExtrusionTransform(
+    rs::legacy_pi::PluginType type, const RailTieHeights& h) {
+    const rs::legacy_pi::PluginTypeTraits& traits = rs::legacy_pi::GetPluginTypeTraits(type);
+    rs::legacy_plugin::ExtrusionTransform transform{ExtrusionOffsetY(type, h), std::nullopt};
+    const bool belowTie = traits.multiTrackSource == rs::legacy_pi::MultiTrackSource::Profile;
+    const bool belowRail = belowTie || traits.profileSupport == rs::legacy_pi::ProfileSupport::Tie;
+    if (belowTie && h.tieFlattenCant) transform.cantPivotY = 0.0f;
+    else if (belowRail && h.railFlattenCant) transform.cantPivotY = h.maxTieHeight;
+    return transform;
 }
 
 RailTieHeights ComputeRailTieHeights(const std::vector<std::string>& trackPlugins,

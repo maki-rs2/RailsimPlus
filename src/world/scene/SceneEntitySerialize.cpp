@@ -13,7 +13,7 @@ FreePlacement FreePlacementFromEntity(const SceneEntity& entity) {
     if (placement != nullptr) {
         return *placement;
     }
-    spdlog::warn("[scene_entity_serialize] expected FreePlacement for a scenery entity.");
+    spdlog::warn("[scene_entity_serialize] 情景エンティティにはFreePlacementが必要です");
     return {};
 }
 

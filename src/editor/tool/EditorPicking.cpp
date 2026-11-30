@@ -25,25 +25,6 @@ using rs::world::NilGuid;
 using rs::world::TrackEdge;
 using rs::world::TrackFrame;
 
-namespace {
-
-// スクリーン空間での点-線分距離(a→b上の最近点パラメータtと距離d)。
-struct SegmentProjection {
-    float t = 0.0f;
-    float d = 0.0f;
-};
-
-SegmentProjection ProjectPointToSegment(float ax, float ay, float bx, float by, float px, float py) {
-    const float abx = bx - ax, aby = by - ay;
-    const float t = static_cast<float>(rs::core::ClosestSegmentParameter(
-        {ax, ay, 0.0}, {bx, by, 0.0}, {px, py, 0.0}, rs::core::kScreenSegmentLengthSquaredEpsPx2));
-    const float cx = ax + abx * t, cy = ay + aby * t;
-    const float dx = px - cx, dy = py - cy;
-    return SegmentProjection{t, std::sqrt(dx * dx + dy * dy)};
-}
-
-} // namespace
-
 // ============================== ピッキング ==============================
 
 Vec3 Editor::NodeRailTopPos(const rs::world::TrackNode& node) const {
@@ -59,12 +40,12 @@ Guid Editor::PickNode(const rs::core::Ray& ray, float screenX, float screenY, co
                       uint32_t height, float pxRadius) const {
     Guid best = NilGuid();
     float bestDistance = 0.0f;
+    const rs::core::PixelRadiusScale radiusScale(viewProj, width, height, screenX, screenY, pxRadius);
     for (const auto& kv : graph.nodes) {
         const Vec3 point = NodeRailTopPos(kv.second);
         const float rayT = std::max(0.0f, Vec3::Dot(point - ray.origin, ray.dir));
         const float distance = (point - (ray.origin + ray.dir * rayT)).Length();
-        const float radius = rs::core::WorldRadiusForPixels(viewProj, width, height, screenX,
-                                                            screenY, point, pxRadius);
+        const float radius = radiusScale.RadiusAt(point);
         if (distance <= radius && (best == NilGuid() || distance < bestDistance)) {
             bestDistance = distance;
             best = kv.first;
@@ -75,31 +56,11 @@ Guid Editor::PickNode(const rs::core::Ray& ray, float screenX, float screenY, co
 
 Guid Editor::PickEdge(const rs::core::Ray& ray, float screenX, float screenY, const Mat4& viewProj, uint32_t width,
                      uint32_t height, float pxRadius, bool skipCenterlineOnly) const {
-    Guid best = NilGuid();
-    float bestDistance = 0.0f;
-    for (const auto& kv : graph.edges) {
-        const TrackEdge& e = kv.second;
-        // centerlineOnly(複線中心線)は既定ではtrackPlugins編集のため選択可能にする
-        // (railTopLift等の実レール専用値は0のままで
-        // 差し支えない=中心線自体の見た目はEditorViewport.cppの専用ループが持つ)。
-        if (skipCenterlineOnly && rs::world::IsCenterlineOnlyEdge(e)) continue;
-        if (e.spline.size() < 2) continue;
-        for (size_t index = 1; index < e.spline.size(); ++index) {
-            const Vec3 a = e.spline[index - 1].pos + e.spline[index - 1].up * e.railTopLift;
-            const Vec3 b = e.spline[index].pos + e.spline[index].up * e.railTopLift;
-            float rayT = 0.0f, segmentT = 0.0f, distance = 0.0f;
-            if (rs::core::RayClosestPointOnSegment(ray, a, b, rayT, segmentT, distance)) {
-                const Vec3 point = a + (b - a) * segmentT;
-                const float radius = rs::core::WorldRadiusForPixels(viewProj, width, height,
-                    screenX, screenY, point, pxRadius);
-                if (distance <= radius && (best == NilGuid() || distance < bestDistance)) {
-                    bestDistance = distance;
-                    best = kv.first;
-                }
-            }
-        }
-    }
-    return best;
+    // centerlineOnly(複線中心線)は既定ではtrackPlugins編集のため選択可能にする
+    // (railTopLift等の実レール専用値は0のままで
+    // 差し支えない=中心線自体の見た目はEditorViewport.cppの専用ループが持つ)。
+    double ignoredS = 0.0;
+    return PickEdgeS(ray, screenX, screenY, viewProj, width, height, ignoredS, pxRadius, skipCenterlineOnly);
 }
 
 namespace {
@@ -160,6 +121,7 @@ Guid Editor::PickEdgeS(const rs::core::Ray& ray, float screenX, float screenY, c
                        bool skipCenterlineOnly) const {
     Guid best = NilGuid();
     float bestDistance = 0.0f;
+    const rs::core::PixelRadiusScale radiusScale(viewProj, width, height, screenX, screenY, pxRadius);
     for (const auto& kv : graph.edges) {
         const TrackEdge& e = kv.second;
         if (skipCenterlineOnly && rs::world::IsCenterlineOnlyEdge(e)) continue;
@@ -171,9 +133,8 @@ Guid Editor::PickEdgeS(const rs::core::Ray& ray, float screenX, float screenY, c
             const Vec3 b = sample.pos + sample.up * e.railTopLift;
             float rayT = 0.0f, segmentT = 0.0f, distance = 0.0f;
             if (rs::core::RayClosestPointOnSegment(ray, a, b, rayT, segmentT, distance)) {
-                const Vec3 point = a + (b - a) * segmentT;
-                const float radius = rs::core::WorldRadiusForPixels(viewProj, width, height,
-                    screenX, screenY, point, pxRadius);
+                const Vec3 point = Vec3::Lerp(a, b, segmentT);
+                const float radius = radiusScale.RadiusAt(point);
                 if (distance <= radius && (best == NilGuid() || distance < bestDistance)) {
                     bestDistance = distance;
                     best = kv.first;
@@ -186,8 +147,7 @@ Guid Editor::PickEdgeS(const rs::core::Ray& ray, float screenX, float screenY, c
     return best;
 }
 
-bool Editor::ProjectSOnEdge(const Guid& edge, const rs::core::Ray& ray, float screenX, float screenY, const Mat4& viewProj,
-                            uint32_t width, uint32_t height, double& outS) const {
+bool Editor::ProjectSOnEdge(const Guid& edge, const rs::core::Ray& ray, double& outS) const {
     const auto it = graph.edges.find(edge);
     if (it == graph.edges.end()) return false;
     const TrackEdge& e = it->second;

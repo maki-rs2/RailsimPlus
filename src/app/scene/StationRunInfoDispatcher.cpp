@@ -26,7 +26,7 @@ void StationRunInfoDispatcher::MarkPlatformDeparted(const rs::world::Guid& platf
 
 void StationRunInfoDispatcher::ApplyDirtyEvents(
     rs::world::SceneRegistry& registry, StaticMeshCache& cache,
-    const rs::world::TrackGraph& graph, std::vector<std::string>& log) {
+    const rs::world::TrackGraph& graph) {
     for (const StationRunInfoDirtyEntry& entry : pending_) {
         const rs::world::PlatformStopInfo* platform = nullptr;
         for (const rs::world::PlatformStopInfo& candidate : graph.platforms) {
@@ -54,7 +54,7 @@ void StationRunInfoDispatcher::ApplyDirtyEvents(
                     entry.runInfo->lineName, entry.runInfo->trainNumber, entry.runInfo->dutyNumber);
             if (assignment.empty()) continue;
             const std::vector<rs::legacy_pi::SwitchDef>* switchDefs =
-                cache.TryGetSwitchDefs(entity.folderUtf8, log);
+                cache.TryGetSwitchDefs(entity.folderUtf8);
             if (switchDefs != nullptr)
                 ApplySwitchAssignment(registry, entity.guid, *switchDefs, assignment, entity.folderUtf8);
         }
@@ -88,7 +88,7 @@ bool StationRunInfoDispatcher::ApplySwitchAssignment(
             if (index != 0) ignoredKeysText += ", ";
             ignoredKeysText += ignoredKeys[index];
         }
-        spdlog::warn("[plugin-sidecar] folder '{}' ignored unknown or system switch labels: {}",
+        spdlog::warn("[plugin_sidecar] フォルダ'{}'で、未知またはシステムのスイッチラベルを無視しました: {}",
                      folderUtf8, ignoredKeysText);
     }
     return applied;

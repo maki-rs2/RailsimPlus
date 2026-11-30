@@ -149,7 +149,7 @@ LoadResult BuildResult(const aiScene* scene, const std::string& baseDir,
                         const Assimp::Importer& importer) {
     LoadResult res;
     if (scene == nullptr) {
-        res.log.push_back(std::string("[x][assimp][WARN] 読込失敗: ") + importer.GetErrorString());
+        res.log.push_back(std::string("[x][assimp][warn] 読込に失敗しました: ") + importer.GetErrorString());
         return res;
     }
     res.mesh = ConvertScene(scene, baseDir, res.log);

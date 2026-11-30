@@ -20,6 +20,14 @@ float* PlacementHeightAction::TargetOffset() const {
     return nullptr;
 }
 
+float PlacementHeightAction::StepMeters() const {
+    // 高さスナップは敷設エディタの設定なので、線路(敷設・ノードのドラッグ・選択ノード)を動かすときだけ使う。
+    const bool trackTarget = editor_.nodeDragUi.active || !editor_.sceneryPlacementMode;
+    const rs::editor::TrackLayingSettings& laying = editor_.layingSettings;
+    if (trackTarget && laying.heightSnapEnabled) return rs::editor::TrackLayingSettings::ClampHeightSnapM(laying.heightSnapM);
+    return kStepMeters;
+}
+
 bool PlacementHeightAction::HasSelectedNodeTarget() const {
     if (TargetOffset() != nullptr) return false;
     if (editor_.mode != rs::editor::ToolMode::Select) return false;
@@ -34,8 +42,9 @@ bool PlacementHeightAction::HasTarget() const {
 bool PlacementHeightAction::AdjustSelectedNode(int steps) {
     const float current = editor_.graph.nodes.at(editor_.selectedNode).pos.y;
     // 倍数へ寄せてから動かし、許容範囲へ収める。形を作れない標高はEditor側が拒否する。
-    const long long currentSteps = std::llround(static_cast<double>(current) / kStepMeters);
-    const float target = static_cast<float>(currentSteps + steps) * kStepMeters;
+    const float step = StepMeters();
+    const long long currentSteps = std::llround(static_cast<double>(current) / step);
+    const float target = static_cast<float>(currentSteps + steps) * step;
     editor_.SetSelectedNodeElevation(
         std::clamp(target, rs::editor::kMinNodeElevationM, rs::editor::kMaxNodeElevationM));
     return true;
@@ -45,8 +54,9 @@ bool PlacementHeightAction::AdjustSteps(int steps) {
     float* offset = TargetOffset();
     if (offset == nullptr) return HasSelectedNodeTarget() && AdjustSelectedNode(steps);
     // 既存の値が倍数でなくても、最も近い倍数へ寄せてから動かす(誤差を積まない)。
-    const long long currentSteps = std::llround(static_cast<double>(*offset) / kStepMeters);
-    *offset = static_cast<float>(currentSteps + steps) * kStepMeters;
+    const float step = StepMeters();
+    const long long currentSteps = std::llround(static_cast<double>(*offset) / step);
+    *offset = static_cast<float>(currentSteps + steps) * step;
     // ノードのドラッグ中は、確定する高さ(開始高さ+オフセット)が許容範囲に収まるようにする。
     if (offset == &editor_.nodeDragUi.heightOffset) {
         const float planeY = editor_.nodeDragUi.planeY;

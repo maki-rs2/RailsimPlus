@@ -21,7 +21,7 @@ bool TrainInstanceBatch::UploadModel(ID3D12Device* device, DirectX::ResourceUplo
                                        const std::string& contentKey, const Mesh& mesh,
                                        UINT partsPerInstance) {
     if (partsPerInstance == 0) {
-        spdlog::warn("[train_instance_batch] UploadModel: partsPerInstance=0 のため中止 key={}",
+        spdlog::warn("[train_instance_batch] partsPerInstanceが0のため、UploadModelを中止しました: key={}",
                     contentKey);
         return false;
     }
@@ -71,11 +71,11 @@ bool TrainInstanceBatch::AddInstance(
     const std::vector<PartXform>& partWorlds,
     std::span<const InstanceMatOverride> materialOverrides, uint64_t instanceKey) {
     if (partWorlds.size() != partsPerInstance_) {
-        spdlog::warn("[train_instance_batch] part count mismatch: expected {}, got {}", partsPerInstance_, partWorlds.size());
+        spdlog::warn("[train_instance_batch] パーツ数が合いません: 期待={} 実際={}", partsPerInstance_, partWorlds.size());
         return false;
     }
     if (materialOverrides.size() != dynamicMaterialSlotCount_) {
-        spdlog::warn("[train_instance_batch] material override count mismatch: expected {}, got {}",
+        spdlog::warn("[train_instance_batch] 材質上書きの数が合いません: 期待={} 実際={}",
                      dynamicMaterialSlotCount_, materialOverrides.size());
         return false;
     }
@@ -100,11 +100,11 @@ void TrainInstanceBatch::Sync(UINT frameIndex) {
     // 更新し、GPUが前フレームを読むもう一方のバッファには触れない。
     const UINT frame = frameIndex % kFrames;
     if (instances_.size() > static_cast<size_t>(UINT_MAX)) {
-        spdlog::error("[train_instance_batch] part transform count exceeds UINT range");
+        spdlog::error("[train_instance_batch] パーツ変換の数がUINTの範囲を超えました");
         return;
     }
     if (materialOverrides_.size() > static_cast<size_t>(UINT_MAX)) {
-        spdlog::error("[train_instance_batch] material override count exceeds UINT range");
+        spdlog::error("[train_instance_batch] 材質上書きの数がUINTの範囲を超えました");
         return;
     }
     if (!pipeline_.EnsurePartWorldCapacity(device_, UINT(instances_.size()), frameIndex)) {

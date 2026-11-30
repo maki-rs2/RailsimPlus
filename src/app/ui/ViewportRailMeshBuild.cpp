@@ -22,11 +22,14 @@
 #include "../../world/alignment/SplineSlice.h"
 #include "../../world/scene/ScenePlacement.h"
 #include "../gpu/App.h"
+#include "../scene/ParsedPluginCache.h"
+#include "../../render/resource/RenderTuning.h"
 #include "../plugin_session/RailTieHeights.h"
 #include "../scene/SceneRenderer.h"
 #include "../scene/TrackPluginPlacement.h"
 #include "ViewportWireSpanBuild.h"
 #include "WireConnectPoints.h"
+#include "../../world/alignment/TrackTraversal.h"
 
 namespace rs::app {
 
@@ -46,6 +49,26 @@ IntervalCache LoadIntervalModels(const EditorViewportContext& ctx) {
         intervalCache.emplace(entry.folderUtf8, rs::legacy_plugin::LoadIntervalModels(entry.def, baseDir));
     }
     return intervalCache;
+}
+
+// 反復モデル1つを1区間に置いたぶんの自己発光の面の光源を、描くメッシュと同じ配置で足す。
+void AppendIntervalLights(const EditorViewportContext& ctx, const std::wstring& baseDir,
+                          const rs::legacy_plugin::LoadedIntervalModel& model,
+                          const std::vector<rs::world::TrackNodeSample>& samples, float gauge,
+                          const rs::legacy_plugin::ExtrusionTransform& transform) {
+    TrackLights& lights = ctx.sceneRenderer.TrackLightSources();
+    const rs::legacy_pi::RailInterval& interval = *model.interval;
+    ModelLights modelLights;
+    modelLights.emissive = lights.models.Get(
+        rs::platform_text::WideToUtf8(rs::legacy_plugin::ResolvePath(baseDir, interval.modelFile)), model.mesh,
+        interval.modelScale);
+    if (!modelLights.emissive) return;
+    const rs::render::LocalLightTuning tuning =
+        rs::render::LocalLightTuningFrom(rs::render::RenderTuning::Embedded());
+    for (const rs::core::Mat4& world : rs::legacy_plugin::ComputeIntervalPlacements(
+             interval.interval, interval.offset, samples, gauge, interval.ignoreCant, transform)) {
+        AppendPlacedLights(modelLights, world, tuning, lights.extruded);
+    }
 }
 
 // 連続押し出し(Rail/Tie/Girder): RailInfoを持つ全エントリ×全edgeをmergedへ
@@ -103,12 +126,12 @@ void AppendEdgeExtrusions(const EditorViewportContext& ctx, const IntervalCache&
                                      ? MultiTrackNum(entry.def, entry.type)
                                      : 1;
             if (!rs::world::EdgeAcceptsTrackNum(edge, trackNum)) continue;
-            const double edgeTotal = static_cast<double>(edge.spline.back().s);
+            const double edgeTotal = rs::world::EdgeLength(edge);
             const std::vector<std::pair<double, double>> ranges =
                 rs::world::FolderRanges(edge, entry.folderUtf8, edgeTotal);
             if (ranges.empty()) continue;
             const rs::legacy_pi::PluginTypeTraits& traits = rs::legacy_pi::GetPluginTypeTraits(entry.type);
-            const float extraOffsetY = ExtrusionOffsetY(entry.type, h);
+            const rs::legacy_plugin::ExtrusionTransform transform = ComputeExtrusionTransform(entry.type, h);
             const std::wstring baseDir = rs::platform_text::Utf8ToWide(entry.folderUtf8);
             const auto cacheIt = intervalCache.find(entry.folderUtf8);
 
@@ -120,7 +143,7 @@ void AppendEdgeExtrusions(const EditorViewportContext& ctx, const IntervalCache&
                     rs::world::SliceSpline(edge, range.first, range.second);
                 if (sliced.size() < 2) continue;
                 rs::render::Mesh em = rs::legacy_plugin::BuildRailMeshAlongSpline(
-                    entry.def, baseDir, sliced, tmpLog, tmpMissing, extraOffsetY);
+                    entry.def, baseDir, sliced, tmpLog, tmpMissing, transform);
                 if (!em.Empty()) assembler.Append(em, traits.profileSupport == rs::legacy_pi::ProfileSupport::Rail);
 
                 // まくらぎ等のInterval反復モデル表示: Offset(PI側の位相ずれ定義値)
@@ -130,8 +153,10 @@ void AppendEdgeExtrusions(const EditorViewportContext& ctx, const IntervalCache&
                 for (const rs::legacy_plugin::LoadedIntervalModel& li : cacheIt->second) {
                     rs::render::Mesh im = rs::legacy_plugin::BuildIntervalMeshAlongSpline(
                         li.mesh, li.interval->modelScale, li.interval->interval, li.interval->offset,
-                        sliced, entry.def.gauge, li.interval->ignoreCant, extraOffsetY);
-                    if (!im.Empty()) assembler.Append(im);
+                        sliced, entry.def.gauge, li.interval->ignoreCant, transform);
+                    if (im.Empty()) continue;
+                    assembler.Append(im);
+                    AppendIntervalLights(ctx, baseDir, li, sliced, entry.def.gauge, transform);
                 }
             }
         }
@@ -149,7 +174,6 @@ void AppendEdgeExtrusions(const EditorViewportContext& ctx, const IntervalCache&
 void AppendAutoWireSpans(const EditorViewportContext& ctx, HangerModelCache& hangerModelCache,
                          rs::render::MeshAssembler& assembler) {
     rs::editor::Editor& gEditor = ctx.editor;
-    std::vector<std::string> tmpLog;
     int tmpMissing = 0;
 
     // edgeのRail+Tie積み上げ量(railTopLift相当)。a.pos/b.posはspline(地面)基準
@@ -165,7 +189,7 @@ void AppendAutoWireSpans(const EditorViewportContext& ctx, HangerModelCache& han
         if (edgeIt == gEditor.graph.edges.end()) return 0.0f;
         const RailTieHeights h = ComputeRailTieHeights(
             rs::world::ActiveFolders(edgeIt->second), ctx.selector.TrackPluginEntries());
-        return h.maxRailHeight + h.maxTieHeight;
+        return h.TopLift();
     };
 
     ctx.wireEditCache.points.clear();
@@ -213,9 +237,10 @@ void AppendAutoWireSpans(const EditorViewportContext& ctx, HangerModelCache& han
                     ctx.wireEditCache.points.push_back({refB, baseB, b.up, lineFolder});
                 ctx.wireEditCache.spans.push_back({{refA, refB}, baseA, baseB, lineFolder});
 
-                AppendWireAndHangers(*run.lineEntry, lineBaseDir, baseA, a.up, baseB, b.up,
-                                     hangerModelCache, assembler, tmpLog, tmpMissing,
-                                     &ctx.sceneRenderer.TrackingTargets());
+                AppendWire(*run.lineEntry, lineBaseDir, baseA, a.up, baseB, b.up,
+                           assembler, tmpMissing, &ctx.sceneRenderer.TrackingTargets());
+                AppendHangers(*run.lineEntry, lineBaseDir, baseA, a.up, baseB, b.up,
+                              hangerModelCache, assembler, &ctx.sceneRenderer.TrackLightSources());
             }
         }
     }
@@ -226,7 +251,6 @@ void AppendAutoWireSpans(const EditorViewportContext& ctx, HangerModelCache& han
 void AppendImportedWireSpans(const EditorViewportContext& ctx,
                              HangerModelCache& hangerModelCache,
                              rs::render::MeshAssembler& assembler) {
-    std::vector<std::string> tmpLog;
     int tmpMissing = 0;
 
     const rs::core::Vec3 kWorldUp(0.0f, 1.0f, 0.0f);
@@ -249,9 +273,10 @@ void AppendImportedWireSpans(const EditorViewportContext& ctx,
         const rs::core::Vec3 baseA = poleOriginA - poleUpA * height;
         const rs::core::Vec3 baseB = poleOriginB - poleUpB * height;
 
-        AppendWireAndHangers(*lineEntry, lineBaseDir, baseA, poleUpA, baseB, poleUpB,
-                             hangerModelCache, assembler, tmpLog, tmpMissing,
-                             &ctx.sceneRenderer.TrackingTargets());
+        AppendWire(*lineEntry, lineBaseDir, baseA, poleUpA, baseB, poleUpB,
+                   assembler, tmpMissing, &ctx.sceneRenderer.TrackingTargets());
+        AppendHangers(*lineEntry, lineBaseDir, baseA, poleUpA, baseB, poleUpB,
+                      hangerModelCache, assembler, &ctx.sceneRenderer.TrackLightSources());
     }
 }
 
@@ -261,10 +286,10 @@ rs::render::Mesh BuildWireSpanMesh(const TrackPluginEntry& lineEntry, const rs::
                                    const rs::core::Vec3& upA, const rs::core::Vec3& baseB,
                                    const rs::core::Vec3& upB, HangerModelCache& hangerModelCache) {
     rs::render::MeshAssembler assembler;
-    std::vector<std::string> log;
     int missing = 0;
-    AppendWireAndHangers(lineEntry, rs::platform_text::Utf8ToWide(lineEntry.folderUtf8), baseA,
-                         upA, baseB, upB, hangerModelCache, assembler, log, missing, nullptr);
+    const std::wstring lineBaseDir = rs::platform_text::Utf8ToWide(lineEntry.folderUtf8);
+    AppendWire(lineEntry, lineBaseDir, baseA, upA, baseB, upB, assembler, missing, nullptr);
+    AppendHangers(lineEntry, lineBaseDir, baseA, upA, baseB, upB, hangerModelCache, assembler, nullptr);
     return assembler.Build();
 }
 
@@ -272,6 +297,9 @@ rs::render::Mesh BuildWireSpanMesh(const TrackPluginEntry& lineEntry, const rs::
 // 変化した際にメインのメッシュパイプラインへ上げる1枚のmergedメッシュを作る)。
 void RebuildExtrudedRailMesh(const EditorViewportContext& ctx) {
     ctx.sceneRenderer.TrackingTargets().clear();
+    TrackLights& trackLights = ctx.sceneRenderer.TrackLightSources();
+    trackLights.extruded.Clear();
+    trackLights.models.RefreshGeneration(GetParsedPluginCache().Generation());
     // edges.empty()でもmerged(空)を上げること(下のメッシュが載っているときだけ)。
     // 上げないと、Undo等で最後の1本を消したときに直前のメッシュが画面に残る。
     rs::render::MeshAssembler assembler;
@@ -286,12 +314,12 @@ void RebuildExtrudedRailMesh(const EditorViewportContext& ctx) {
     AppendMaterializedWireSpans(ctx, hangerModelCache, assembler);
 
     rs::render::Mesh merged = assembler.Build();
+    spdlog::debug("[local_light] 線路の押し出しと架線の自己発光の光源 {}件", trackLights.extruded.emissive.size());
     const double compressionRatio = assembler.SourceSubmeshCount() == 0
         ? 1.0
         : static_cast<double>(merged.submeshes.size()) /
               static_cast<double>(assembler.SourceSubmeshCount());
-    spdlog::debug("[TrackPlugin] assembled rawSubmeshes={} mergedSubmeshes={} "
-                 "compressionRatio={:.4f}",
+    spdlog::debug("[track_plugin] 組み立てました: rawSubmeshes={} mergedSubmeshes={} compressionRatio={:.4f}",
                  assembler.SourceSubmeshCount(), merged.submeshes.size(), compressionRatio);
     // 空で、消すべき直前のメッシュも無いとき(敷設前の起動直後)は、空メッシュの警告を避けて上げない。
     if (merged.vertices.empty() && !ctx.app.HasModel()) return;

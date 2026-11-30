@@ -7,20 +7,20 @@ namespace rs::render {
 bool PostProcessChain::Init(const rs::rhi::Device& device, const rs::rhi::SrvHeap& srvHeap,
                             std::uint32_t firstSrvIndex) {
     const bool bloomOk = bloom_.Init(device, srvHeap, firstSrvIndex);
-    if (!bloomOk) spdlog::warn("[postprocess] ブルームを初期化できませんでした。ブルームは掛かりません");
+    if (!bloomOk) spdlog::warn("[postprocess] ブルームの初期化に失敗したため、ブルームを無効にします");
     const float clear[3] = {0.0f, 0.0f, 0.0f};
     const bool fxaaOk = fxaa_.Init(device) &&
                         ldr_.Init(device, srvHeap, firstSrvIndex + BloomPass::kSrvCount, clear,
                                   HdrTargetFormat::Srgb8);
-    if (!fxaaOk) spdlog::warn("[postprocess] FXAAを初期化できませんでした。FXAAは掛かりません");
+    if (!fxaaOk) spdlog::warn("[postprocess] FXAAの初期化に失敗したため、FXAAを無効にします");
     return bloomOk || fxaaOk;
 }
 
 bool PostProcessChain::Resize(std::uint32_t width, std::uint32_t height) {
     const bool bloomOk = bloom_.Resize(width, height);
-    if (!bloomOk) spdlog::warn("[postprocess] ブルームの作業用RTを作れませんでした。ブルームは掛かりません");
+    if (!bloomOk) spdlog::warn("[postprocess] ブルームの作業用RTの作成に失敗したため、ブルームを無効にします");
     const bool fxaaOk = ldr_.Resize(width, height);
-    if (!fxaaOk) spdlog::warn("[postprocess] FXAAの作業用RTを作れませんでした。FXAAは掛かりません");
+    if (!fxaaOk) spdlog::warn("[postprocess] FXAAの作業用RTの作成に失敗したため、FXAAを無効にします");
     return bloomOk && fxaaOk;
 }
 
@@ -46,7 +46,8 @@ void PostProcessChain::Record(const rs::rhi::CommandList& commandList, SceneHdrT
     // 最後の段が出力へ書くときだけ矩形へ縮める。トーンマップが最後なら今、FXAAが最後ならトーンマップの後。
     const auto setFinalRect = [&] {
         if (finalRect != nullptr) {
-            commandList.SetViewportAndScissor(finalRect->x, finalRect->y, finalRect->width, finalRect->height);
+            commandList.SetViewport(finalRect->x, finalRect->y, finalRect->width, finalRect->height);
+            commandList.SetScissor(finalRect->x, finalRect->y, finalRect->width, finalRect->height);
         }
     };
     if (!runFxaa) setFinalRect();
@@ -61,7 +62,9 @@ void PostProcessChain::Record(const rs::rhi::CommandList& commandList, SceneHdrT
         if (timer) timer->End(PostProcessStage::Fxaa);
     }
     if (finalRect != nullptr) {
-        commandList.SetViewportAndScissor(0.0f, 0.0f, static_cast<float>(scene.Width()),
+        commandList.SetViewport(0.0f, 0.0f, static_cast<float>(scene.Width()),
+                               static_cast<float>(scene.Height()));
+        commandList.SetScissor(0.0f, 0.0f, static_cast<float>(scene.Width()),
                                           static_cast<float>(scene.Height()));
     }
 }

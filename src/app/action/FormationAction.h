@@ -10,6 +10,7 @@
 
 #include "../../core/Math.h"
 #include "../../sim/DiaRuntime.h"
+#include "../workspace/TrainInfoCardCatalog.h"
 
 namespace rs::world {
 class SceneRegistry;
@@ -154,7 +155,10 @@ public:
     void SetFormationTagAssigned(const rs::world::Guid& formationId, int tagId, bool assigned);
 
     void SetGroupTargetSpeedKmh(rs::world::TrainId trainId, float targetKmh);
-    // 目標速度を、微調整ボタンのsteps回ぶん(符号つき)動かす。刻みと範囲は workspace::StepTargetSpeedKmh。
+    // 速度ボタン(後退・停止・前進)の目標速度にする。後退・前進は、その列車の最高速(編成内の車両の最大値)。
+    // 最高速が分からない列車(車両が未読込など)は、後退・前進では何も変えない。
+    void SetGroupSpeedPreset(rs::world::TrainId trainId, const workspace::SpeedPreset& preset);
+    // 目標速度を、微調整ボタンのsteps回ぶん(符号つき)動かす。刻みは workspace::StepTargetSpeedKmh、範囲はその列車の最高速。最高速が分からない列車は何もしない。
     void StepGroupTargetSpeedKmh(rs::world::TrainId trainId, int steps);
     void SetGroupStopDistance(rs::world::TrainId trainId, float distanceM);
     void ClearGroupStopTarget(rs::world::TrainId trainId);
@@ -166,8 +170,8 @@ public:
     // 追従中の編成の運転台視点をやめる(「戻る」ボタンとEscの共通の経路)。追従先の編成は残す。
     void LeaveCabinView();
     CabinHudViewModel CabinHud() const;
-    // 列車の先頭車へカメラの基準点を寄せ、そのまま毎フレーム先頭車の位置へ合わせ続ける(追跡)。運転台視点には入らず、
-    // 向きと距離は変えない。WASDなど基準点を動かす操作でやめる。先頭車の位置が無ければ何もしない。
+    // 開始時の先頭車へ寄せ、その車両を固定して追跡する。回転の連動は設定に従う。
+    // WASDなど基準点を動かす操作でやめる。車両の姿勢が取れなければ何もしない。
     void FollowTrain(rs::world::TrainId trainId);
     // 配置済みの編成(定義のguid)の先頭の列車を追跡する(列車一覧の配置済みカード)。
     void FollowFormation(const rs::world::Guid& formationId);

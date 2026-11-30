@@ -5,6 +5,7 @@
 #include "../../editor/tool/Editor.h"
 #include "../../world/scene/SceneRegistry.h"
 #include "../action/EditToolScope.h"
+#include "../action/EdgePropertyAction.h"
 #include "../action/TrackLayingAction.h"
 #include "../gpu/CameraMath.h"
 #include "../plugin_session/PluginSelector.h"
@@ -21,6 +22,7 @@
 #include "ViewportOverlay.h"
 #include "ViewportPlacementInstances.h"
 #include "ViewportSceneryInstances.h"
+#include "ViewportPointer.h"
 
 namespace rs::app {
 void HandleStationDiaInput(const EditorViewportContext& ctx, const rs::app::ViewProjResult& vpr,
@@ -41,7 +43,7 @@ SignalModelSources MakeSignalModelSources(const EditorViewportContext& ctx) {
         return ctx.sceneRenderer.TryGetStationSidecar(folderUtf8);
     };
     sources.switchDefs = [&ctx](const std::string& folderUtf8) {
-        return ctx.sceneRenderer.TryGetSwitchDefs(folderUtf8, ctx.log);
+        return ctx.sceneRenderer.TryGetSwitchDefs(folderUtf8);
     };
     sources.displayStage = [&ctx](const rs::world::SpeedSignal& signal) {
         return rs::sim::ResolveSignalDisplay(&ctx.sceneRenderer.SignalAspects(), signal).stage;
@@ -86,13 +88,24 @@ void RebuildViewportMeshes(const EditorViewportContext& ctx) {
     }
     std::vector<rs::world::SceneRegistry::SwitchChange> signalChanges =
         signalModels.TakePendingSwitchChanges();
-    if (railDirty || sceneDirty || !signalChanges.empty()) {
+    // 前のフレームで止まった離散配置のバッチ登録は、ほかに変更が無ければ集め直さずに続きをやり、
+    // 全部載ったフレームで配置を反映する。
+    const bool placementDirty = railDirty || sceneDirty || !signalChanges.empty();
+    if (!placementDirty && ctx.state.placementRebuildPending && !ctx.state.placementUploadSpent) {
+        ctx.state.placementUploadSpent = true;
+        if (ContinuePlacementUpload(ctx)) {
+            ctx.state.placementRebuildPending = !RebuildDiscretePlacementInstances(ctx);
+        }
+        return;
+    }
+    if (placementDirty) {
         // 構造(配置の増減・置換)かレールが変わったときは全再構築。スイッチ値だけが変わった
         // ときは、変わった個体が属するバッチだけを差分で積み直す。差分更新が受け付けない
         // 条件(バンド管理のバリアント等)に当たったら全再構築へ戻す。
         const uint64_t curStructureRevision = ctx.sceneRegistry.StructureRevision();
         const bool structureChanged =
-            railDirty || curStructureRevision != ctx.lastSceneStructureRevision;
+            railDirty || ctx.state.placementRebuildPending ||
+            curStructureRevision != ctx.lastSceneStructureRevision;
         std::vector<rs::world::SceneRegistry::SwitchChange> switchChanges =
             ctx.sceneRegistry.TakePendingSwitchChanges();
         const std::vector<rs::world::SceneRegistry::PlacementChange> placementChanges =
@@ -103,7 +116,10 @@ void RebuildViewportMeshes(const EditorViewportContext& ctx) {
         ctx.lastSceneStructureRevision = curStructureRevision;
         if (structureChanged || !ApplySwitchChangesToSceneryInstances(ctx, switchChanges) ||
             !ApplyPlacementChangesToSceneryInstances(ctx, placementChanges)) {
-            RebuildDiscretePlacementInstances(ctx);
+            ctx.state.placementUploadSpent = true;
+            ctx.state.placementRebuildPending = !RebuildDiscretePlacementInstances(ctx);
+        } else {
+            ctx.state.placementRebuildPending = false;
         }
     }
 }
@@ -112,6 +128,7 @@ void RebuildViewportMeshes(const EditorViewportContext& ctx) {
 
 void TickEditorViewport(const EditorViewportContext& ctx) {
     rs::editor::Editor& gEditor = ctx.editor;
+    ctx.state.placementUploadSpent = false;
     gEditor.BindSceneRegistry(ctx.sceneRegistry);
     const UINT gCurWidth = ctx.width;
     const UINT gCurHeight = ctx.height;
@@ -121,15 +138,6 @@ void TickEditorViewport(const EditorViewportContext& ctx) {
     // ここでビューポート内にクランプしてから各ホバー/ピック処理へ渡す。ここが
     // 唯一のmouse生成箇所で以降は全てこの値を使い回すため、他のクランプは不要。
     const rs::app::input::PointerPos mouse = ctx.input.Pointer();
-    // 新規ノードの標高 = 基準面(Y=0)+手動調整分。
-    // 敷設面の高さ: 基準(カメラ中心高(現モードのtarget高)に追従 or 0)+手動調整分。
-    {
-        const rs::editor::TrackLayingSettings& laying = gEditor.layingSettings;
-        // 水平位置を決める基準面は常にY=0(カメラ中心高には追従させない)。
-        gEditor.layingSettings.placeHeight = laying.placeHeightOffset;
-        gEditor.layingSettings.placeRailTopLift =
-            ComputeRailTieHeights(laying.defaultTrackPlugins, ctx.selector).TopLift();
-    }
     // Surfaceの範囲(あれば、新規ノードと情景の配置位置をこの内側へ押し戻す)。
     gEditor.surfaceBounds = ctx.sceneRenderer.CurrentSurfaceBounds(ctx.sceneRegistry);
 
@@ -157,12 +165,35 @@ void TickEditorViewport(const EditorViewportContext& ctx) {
     };
     ctx.state.Synchronize(gEditor.SceneGeneration(), GetParsedPluginCache().Generation());
     if (ctx.state.UpdateMode(curModeSignature)) {
-        gEditor.ClearSelectionAndHover();
+        gEditor.ResetInteractionState();
     }
 
     // 前フレーム以降の変更を反映してから、描画と同じ一覧で選択する。
+    if (editingEnabled && ctx.input.AllowsPointer(input::InputContext::Edit) &&
+        IsMouseInViewport(mouse, gCurWidth, gCurHeight) &&
+        GetLayingPointerMode(gEditor.mode, ctx.viewOperation, gEditor.layingArrowMode) == LayingPointerMode::Preparing &&
+        ctx.input.ButtonTapped(ctx.input.ButtonFor(input::PointerAction::Select))) {
+        gEditor.layingArrowMode = true;
+    }
+    const ViewportPointer pointer = SelectViewportPointer(
+        gEditor.mode, ctx.viewOperation, gEditor.layingArrowMode, mouse, gCurWidth, gCurHeight);
+    {
+        const rs::editor::TrackLayingSettings& laying = gEditor.layingSettings;
+        // 矢印モードの敷設面は、描画中の注目点の高さに合わせる。
+        gEditor.layingSettings.centeredPointerTarget.reset();
+        if (pointer.centered) {
+            gEditor.layingSettings.centeredPointerTarget =
+                rs::core::Vec3(ctx.view.target[0], ctx.view.target[1], ctx.view.target[2]);
+        }
+        const double centerHeight = pointer.centered ? static_cast<double>(ctx.view.target[1]) : 0.0;
+        gEditor.layingSettings.placeHeight = static_cast<float>(centerHeight + laying.placeHeightOffset);
+        gEditor.layingSettings.placeRailTopLift =
+            ComputeRailTieHeights(laying.ActiveTrackPlugins(), ctx.selector).TopLift();
+        gEditor.layingSettings.defaultCantAutoMax = rs::editor::TrackLayingSettings::kDefaultCantMm /
+            ResolveCantGaugeMm(laying.ActiveTrackPlugins(), ctx.selector);
+    }
     RebuildViewportMeshes(ctx);
-    HandleEditorInput(ctx, vpr, mouse, editingEnabled);
+    HandleEditorInput(ctx, vpr, pointer, editingEnabled);
     // Undo/Redoは敷設・配置系と信号・閉塞のモードで共通(受け付けるモードはIsUndoRedoEnabledの1か所)。
     if (IsUndoRedoEnabled(ctx.viewMode, gEditor)) {
         if (ctx.input.Triggered(rs::app::input::InputAction::EditorUndo)) gEditor.Undo();
@@ -174,13 +205,13 @@ void TickEditorViewport(const EditorViewportContext& ctx) {
     // 表示モードを分離し、Railモードのnode/edge/配置物選択とは
     // 排他的に扱う。
     HandleSceneEntitySelectionInput(
-        ctx, vpr, mouse, GetViewModeTraits(ctx.viewMode).scenery && !gEditor.sceneryPlacementMode);
+        ctx, vpr, mouse, GetViewModeTraits(ctx.viewMode).scenery, gEditor.sceneryPlacementMode);
     const bool trainHovered =
         HandleTrainHoverInput(ctx, vpr, mouse, GetViewModeTraits(ctx.viewMode).train);
     HandleTrainPlacementInput(ctx, vpr, mouse, GetViewModeTraits(ctx.viewMode).train, trainHovered);
     SyncTrainPlacementPreview(ctx);
     RebuildViewportMeshes(ctx);
-    DrawEditorOverlay(ctx, vpr, mouse.x, mouse.y);
+    DrawEditorOverlay(ctx, vpr, pointer);
     DrawStationDiaOverlay(ctx);
     DrawSignalBlockOverlay(ctx, vpr, mouse);
     DrawSceneEntityOverlay(ctx, vpr);

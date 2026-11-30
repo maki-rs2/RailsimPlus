@@ -14,7 +14,8 @@ struct TrackNode;
 
 namespace rs::app::dia_builder {
 
-// 層の見出しの名前。編成が定義に無ければ「(削除された編成)」、タグが定義に無ければ「タグ:#番号」。
+// 層の見出しの名前。編成が定義に無ければ「(削除された編成)」、タグが定義に無ければ「(削除されたタグ)」。
+// タグの名前に「タグ:」は付けない(画面ではタグのチップで見分ける)。
 std::string FormationName(const DiaPanelBuildInput& input, const rs::world::Guid& id);
 std::string TagLabel(const DiaPanelBuildInput& input, int tagId);
 

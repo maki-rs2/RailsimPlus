@@ -18,7 +18,8 @@ void RmlUiBrowserSelected::Update(const plugin_browser::PluginCatalog& catalog,
     case plugin_browser::BrowserSelectedFolder::None:
         break;
     case plugin_browser::BrowserSelectedFolder::SceneryPlacement:
-        if (editor.sceneryPlacementMode) activeFolder = &editor.sceneryPlacementFolder;
+        if (editor.IsPlacingSceneryTemplate()) activeFolder = &editor.sceneryTemplateKey;
+        else if (editor.sceneryPlacementMode) activeFolder = &editor.sceneryPlacementFolder;
         break;
     case plugin_browser::BrowserSelectedFolder::SignalPlugin:
         activeFolder = &editor.signalPluginFolder;

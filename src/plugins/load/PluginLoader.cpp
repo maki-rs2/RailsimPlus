@@ -17,7 +17,10 @@ namespace rs::legacy_plugin {
 
 namespace {
 
-// 定義ファイル選択(*2k.txt/*2.txt の優先順位付け)。見つからなければ
+// 押し出しレール・区間モデルを、表示用に並べる直線区間の長さ[m]。
+constexpr float kExtrudedDisplayLengthM = 25.0f;
+
+// 定義ファイル選択(標準版・拡張版・初代の優先順位付け)。見つからなければ
 // lp.log/lp.noDefinition をセットして false を返す。
 bool SelectDefinitionFile(const std::wstring& folder, const LoadOptions& opt, LoadedPlugin& lp,
                           std::wstring& outDefFile) {
@@ -25,7 +28,7 @@ bool SelectDefinitionFile(const std::wstring& folder, const LoadOptions& opt, Lo
     if (defFile.empty()) {
         defFile = PickDefinitionFile(folder, opt.preferKBuild);
         if (defFile.empty()) {
-            lp.log.push_back("[plugin][error] no definition (*2.txt) found");
+            lp.log.push_back("[plugin][error] 定義ファイルが見つかりません");
             lp.noDefinition = true;
             return false;
         }
@@ -48,7 +51,7 @@ bool ParseDefinitionInto(const std::wstring& defFile, LoadedPlugin& lp) {
         ++lp.warnCount;
     }
     if (!parsed.ok) {
-        lp.log.push_back("[plugin][error] empty document");
+        lp.log.push_back("[plugin][error] ドキュメントが空です");
         return false;
     }
 
@@ -77,7 +80,7 @@ void ResolveAnimationTexturePaths(LoadedPlugin& lp, const std::wstring& baseDir)
             if (FileExists(wp)) {
                 out[fi].base = rs::platform_text::WideToUtf8(wp);
             } else {
-                lp.log.push_back("[plugin][warn] missing animation tex: " + f.texturePath);
+                lp.log.push_back("[plugin][warn] アニメーションのテクスチャが見つかりません: " + f.texturePath);
                 ++lp.missingFiles;
             }
         }
@@ -88,9 +91,8 @@ void ResolveAnimationTexturePaths(LoadedPlugin& lp, const std::wstring& baseDir)
 // Pier は断面がX-Z水平面でY方向(高さ)へ押し出すため対象外(BuildPierShaftMesh側で処理)。
 void AppendRailProfileModel(LoadedPlugin& lp, const std::wstring& baseDir, const LoadOptions& opt) {
     if (lp.def.header.type != rs::legacy_pi::PluginType::Pier && !lp.def.railProfiles.empty()) {
-        const float kRailDisplayLength = 25.0f; // 表示用の直線区間長[m]
         rs::render::Mesh railMesh = BuildRailMesh(lp.def, baseDir,
-                                                  kRailDisplayLength, opt.curveRadiusM,
+                                                  kExtrudedDisplayLengthM, opt.curveRadiusM,
                                                   lp.log, lp.missingFiles);
         if (!railMesh.Empty()) {
             LoadedModel lm;
@@ -98,10 +100,10 @@ void AppendRailProfileModel(LoadedPlugin& lp, const std::wstring& baseDir, const
             lm.kind = "Rail";
             lm.mesh = std::move(railMesh);
             lm.meshOk = true;
-            lp.log.push_back("[plugin] rail extruded: " +
+            lp.log.push_back("[plugin] レールを押し出しました: プロファイル" +
                              std::to_string(lm.mesh.submeshes.size()) +
-                             " profiles, " +
-                             std::to_string(lm.mesh.indices.size() / 3) + " tris");
+                             "個、三角形" +
+                             std::to_string(lm.mesh.indices.size() / 3) + "個");
             lp.models.push_back(std::move(lm));
         }
     }
@@ -112,19 +114,18 @@ void AppendIntervalModels(LoadedPlugin& lp, const std::wstring& baseDir, const L
     for (const auto& iv : lp.def.intervals) {
         std::wstring modelPath = ResolvePath(baseDir, iv.modelFile);
         if (!FileExists(modelPath)) {
-            lp.log.push_back("[plugin][warn] missing interval model: " + iv.modelFile);
+            lp.log.push_back("[plugin][warn] 区間モデルが見つかりません: " + iv.modelFile);
             ++lp.missingFiles;
             continue;
         }
         rs::legacy_x::LoadResult r = rs::legacy_x::LoadXFileAssimp(modelPath);
         if (!r.ok) {
-            lp.log.push_back("[plugin][warn] failed to load interval model: " + iv.modelFile);
+            lp.log.push_back("[plugin][warn] 区間モデルの読込に失敗しました: " + iv.modelFile);
             continue;
         }
-        const float kIntervalDisplayLength = 25.0f; // 押し出しレールと同じ表示長[m]
         rs::render::Mesh intervalSourceMesh = r.mesh; // UIリビルド用に反復前を保持
         rs::render::Mesh im = BuildIntervalMesh(r.mesh, iv.modelScale, iv.interval,
-                                                kIntervalDisplayLength,
+                                                kExtrudedDisplayLengthM,
                                                 opt.curveRadiusM, 0.0f, lp.def.gauge,
                                                 iv.ignoreCant);
         if (!im.Empty()) {
@@ -132,7 +133,7 @@ void AppendIntervalModels(LoadedPlugin& lp, const std::wstring& baseDir, const L
             // interval が極小(≒0)だと除算が発散するので count は1に丸める
             // （BuildIntervalMesh 側も、間隔が最小値以下なら1個扱い）。
             int repeatCount = (iv.interval > rs::core::kMinRepeatIntervalM)
-                                  ? static_cast<int>(kIntervalDisplayLength / iv.interval) + 1
+                                  ? static_cast<int>(kExtrudedDisplayLengthM / iv.interval) + 1
                                   : 1;
             lm.name = "Interval models (x" +
                       std::to_string(im.submeshes.size() ? repeatCount : 0) + ")";
@@ -144,8 +145,8 @@ void AppendIntervalModels(LoadedPlugin& lp, const std::wstring& baseDir, const L
             lm.intervalScale = iv.modelScale;
             lm.intervalStep = iv.interval;
             lm.intervalIgnoreCant = iv.ignoreCant;
-            lp.log.push_back("[plugin] interval extruded: " + iv.modelFile + ", " +
-                             std::to_string(lm.mesh.indices.size() / 3) + " tris");
+            lp.log.push_back("[plugin] 区間を押し出しました: " + iv.modelFile + "(三角形" +
+                             std::to_string(lm.mesh.indices.size() / 3) + "個)");
             lp.models.push_back(std::move(lm));
         }
     }
@@ -190,15 +191,15 @@ void AppendPierAssembly(LoadedPlugin& lp, const std::wstring& baseDir, const Loa
             if (ref.modelFile.empty()) return;
             std::wstring modelPath = ResolvePath(baseDir, ref.modelFile);
             if (!FileExists(modelPath)) {
-                lp.log.push_back(std::string("[plugin][warn] missing pier ") + what +
-                                 ": " + ref.modelFile);
+                lp.log.push_back(std::string("[plugin][warn] ピアの") + what +
+                                 "モデルが見つかりません: " + ref.modelFile);
                 ++lp.missingFiles;
                 return;
             }
             rs::legacy_x::LoadResult r = rs::legacy_x::LoadXFileAssimp(modelPath);
             if (!r.ok) {
-                lp.log.push_back(std::string("[plugin][warn] failed to load pier ") +
-                                 what + ": " + ref.modelFile);
+                lp.log.push_back(std::string("[plugin][warn] ピアの") +
+                                 what + "モデルの読込に失敗しました: " + ref.modelFile);
                 return;
             }
             AppendOffsetMesh(assembly, r.mesh, ref.modelScale, offsetY);
@@ -209,10 +210,10 @@ void AppendPierAssembly(LoadedPlugin& lp, const std::wstring& baseDir, const Loa
         if (lp.def.pier.hasJoint) loadPart(lp.def.pier.joint, jointHeightM, "joint");
 
         if (!assembly.Empty()) {
-            lp.log.push_back("[plugin] pier assembly: " +
+            lp.log.push_back("[plugin] ピアを組み立てました: サブメッシュ" +
                              std::to_string(assembly.submeshes.size()) +
-                             " submeshes, " +
-                             std::to_string(assembly.indices.size() / 3) + " tris");
+                             "個、三角形" +
+                             std::to_string(assembly.indices.size() / 3) + "個");
 
             LoadedModel lm;
             lm.name = "Pier assembly";

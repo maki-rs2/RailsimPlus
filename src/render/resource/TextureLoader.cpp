@@ -13,6 +13,7 @@
 #include "RenderTuning.h"
 #include "../../platform/text/AsciiCase.h"
 #include "../../platform/text/Encoding.h"
+#include "../../platform/file/FileRead.h"
 
 namespace rs::render {
 
@@ -34,14 +35,14 @@ std::string LowerExtension(const std::string& path) {
 }
 
 // 拡張子に応じて DirectXTex のローダを選択する。DDS/TGA は WIC を経由しない。
-HRESULT LoadScratch(const std::wstring& wpath, const std::string& ext,
+HRESULT LoadScratch(const std::uint8_t* data, size_t size, const std::string& ext,
                     DirectX::ScratchImage& image) {
     if (ext == "dds") {
-        return DirectX::LoadFromDDSFile(wpath.c_str(), DirectX::DDS_FLAGS_NONE,
+        return DirectX::LoadFromDDSMemory(data, size, DirectX::DDS_FLAGS_NONE,
                                         nullptr, image);
     }
     if (ext == "tga") {
-        return DirectX::LoadFromTGAFile(wpath.c_str(), DirectX::TGA_FLAGS_NONE,
+        return DirectX::LoadFromTGAMemory(data, size, DirectX::TGA_FLAGS_NONE,
                                         nullptr, image);
     }
     // PNG/JPEG等の色空間メタデータ(sRGB/gAMA/iCCPチャンク)は無視して生テクセルを
@@ -50,7 +51,7 @@ HRESULT LoadScratch(const std::wstring& wpath, const std::string& ext,
     // sRGB→リニアのガンマ逆変換が掛かって暗くなる。CPUデコード段では生テクセルを
     // 保ち、ガンマの解釈はbase colorの_UNORM_SRGB SRVへ一元化する。これにより
     // 法線マップ・ORMを含め、ファイルのメタデータ有無でテクセル値が変化しない。
-    return DirectX::LoadFromWICFile(wpath.c_str(), DirectX::WIC_FLAGS_IGNORE_SRGB,
+    return DirectX::LoadFromWICMemory(data, size, DirectX::WIC_FLAGS_IGNORE_SRGB,
                                     nullptr, image);
 }
 // 読み込んだ画像を R8G8B8A8 に展開する。
@@ -59,24 +60,18 @@ ImageData ToRgbaImage(const DirectX::ScratchImage& loaded);
 // 実デコード本体(キャッシュ無し)。DirectXTex で読み R8G8B8A8 に展開する。
 ImageData DecodeImageRGBA(const std::string& utf8Path) {
     ImageData out;
-    // COMアパートメントはスレッドごとに初期化が必要。ワーカースレッドからも呼ばれるので thread_local にする。
-    thread_local WicInit sWic;
-    (void)sWic;
-
     const std::wstring wpath = rs::platform_text::Utf8ToWide(utf8Path);
-    const std::string  ext = LowerExtension(utf8Path);
 
-    // LoadFromDDSFile等はファイル未存在も破損ファイルも同じ失敗HRESULTを返すため、
-    // 先にファイル存在有無を判定して呼び出し側が原因を区別できるようにする。
+    // 未存在とデコード失敗を呼び出し側が区別できるよう、読み込む前に存在を調べる。
     std::error_code ec;
     if (!std::filesystem::exists(wpath, ec)) {
         out.notFound = true;
         return out;
     }
 
-    DirectX::ScratchImage loaded;
-    if (FAILED(LoadScratch(wpath, ext, loaded))) return out;
-    return ToRgbaImage(loaded);
+    const std::optional<std::vector<std::uint8_t>> bytes = rs::platform_file::ReadFileBytes(wpath);
+    if (!bytes) return out;
+    return DecodeImageBytesRGBA(bytes->data(), bytes->size(), utf8Path);
 }
 
 ImageData ToRgbaImage(const DirectX::ScratchImage& loaded) {
@@ -162,8 +157,9 @@ private:
 };
 
 ImageCache& Cache() {
-    static ImageCache sCache;
-    return sCache;
+    // 常駐ワーカーが終了処理の間も読むので、壊さずに残す。
+    static ImageCache& cache = *new ImageCache();
+    return cache;
 }
 
 // ImageHasZeroAlphaTexel の判定結果を パス(+更新時刻) で覚える表。
@@ -206,11 +202,13 @@ ZeroAlphaCache& ZeroAlphaResults() {
 
 } // namespace
 
-ImageData DecodeImageBytesRGBA(const void* data, size_t size) {
+ImageData DecodeImageBytesRGBA(const void* data, size_t size, std::string_view sourceName) {
+    if (data == nullptr || size == 0) return {};
+    // WIC の COM アパートメントはデコードするスレッドごとに初期化する。
     thread_local WicInit sWic;
     (void)sWic;
     DirectX::ScratchImage loaded;
-    if (FAILED(DirectX::LoadFromWICMemory(static_cast<const uint8_t*>(data), size, DirectX::WIC_FLAGS_IGNORE_SRGB, nullptr, loaded))) return {};
+    if (FAILED(LoadScratch(static_cast<const std::uint8_t*>(data), size, LowerExtension(std::string(sourceName)), loaded))) return {};
     return ToRgbaImage(loaded);
 }
 

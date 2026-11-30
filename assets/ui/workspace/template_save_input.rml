@@ -1,0 +1,9 @@
+<template name="template-save-input">
+<head></head>
+<body>
+    <input type="text" class="formation-card-name-input" data-class-form-field="templateSave.target == 'scenery'"
+           data-attr-title="templateSave.target == 'laying' ? 'テンプレート名' : ''" data-attr-value="templateSave.draft"
+           data-event-change="template_save_edit" data-event-blur="template_save_edit"
+           data-event-keydown="template_save_edit" />
+</body>
+</template>

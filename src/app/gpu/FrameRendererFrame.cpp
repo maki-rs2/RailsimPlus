@@ -2,7 +2,6 @@
 
 #include <spdlog/spdlog.h>
 
-#include "../../platform/EnvironmentVariable.h"
 #include "../../render/pipeline/MeshConstantsEnvironment.h"
 #include "../../render/sky/EnvironmentState.h"
 #include "../../render/resource/RenderTuning.h"
@@ -37,6 +36,7 @@ void FrameRenderer::PrepareFrame(const CameraView& cam, rs::rhi::CpuDescriptor r
     // 空は、メッシュの有無に関係なく毎フレーム描く。skyEnabled_=false(プラグインビューワーモード)、
     // またはskipMeshPass=true(読込ジョブ進行中、半端な読込状態のままUIだけ描く画面)の間は描かない。
     flags.Set(FramePassFlag::DrawSky, ShouldDrawSky(skipMeshPass));
+    flags.Set(FramePassFlag::Cloud, cloudPass_.Ready() && cloudTextures_.Ready() && CloudsActive());
     flags.Set(FramePassFlag::LensFlare, ShouldDrawLensFlare(skipMeshPass));
     flags.Set(FramePassFlag::Particle, particlesEnabled_ && !particleBatch_.Instances().empty());
     // ISO オートの測光は、HDR のシーンだけを読む。空だけのシーンも測るので、メッシュの有無には依らない。
@@ -84,6 +84,7 @@ void FrameRenderer::PrepareMeshFrame(FramePassFlags& flags) {
     PrepareTaaView(cam, viewProj, width, height, frame_.mainView);
     ApplyAerialPerspectiveConstants(frame_.constants, frame_.mainView);
     ApplyHeightFogConstants(frame_.constants);
+    ApplyLocalLightConstants(frame_.constants);
     rs::render::ApplyViewToMeshConstants(frame_.constants, viewConstants_.Write(fc, kViewSlotMain, frame_.mainView), cam.eye);
     {
         const ScopedAccumulate syncScope(cpuBreakdown_.batchSyncMs);
@@ -92,12 +93,13 @@ void FrameRenderer::PrepareMeshFrame(FramePassFlags& flags) {
         if (frame_.anyTrainInstanceBatch) trainInstanceBatches_.Sync(fc);
     }
 
-    // 深度プリパス: AO を掛ける、または速度を使うときに描く。速度パスはプリパスが走るときだけ走る
-    // (速度は、プリパスの深度に沿って書くため)。
+    // 深度プリパス: AO を掛ける、速度を使う、またはローカルライトの遮蔽を掛けるときに描く(遮蔽は光源が1件以上あるときだけ)。
+    // 速度パスはプリパスが走るときだけ走る(速度は、プリパスの深度に沿って書くため)。
     const bool depthReady =
         prepassDepth_.Ready() && prepassDepth_.Width() == width && prepassDepth_.Height() == height;
     const bool aoOn = aoQuality_ != rs::render::AoQuality::None && ambientOcclusion_.Ready(width, height) && depthReady;
-    const bool prepass = depthReady && (aoOn || VelocityWanted());
+    const bool occlusionOn = depthReady && LocalLightOcclusionConfigured() && frame_.constants.localLights[1] > 0;
+    const bool prepass = depthReady && (aoOn || VelocityWanted() || occlusionOn);
     const bool velocity = prepass && VelocityWanted() && velocity_.Ready() && velocity_.Width() == width &&
                           velocity_.Height() == height;
     flags.Set(FramePassFlag::Prepass, prepass);
@@ -109,21 +111,36 @@ void FrameRenderer::PrepareMeshFrame(FramePassFlags& flags) {
     {
         const ScopedAccumulate shadowScope(cpuBreakdown_.shadowCpuMs);
         shadow = PrepareShadow(cam, viewProj, width, height, frame_.constants, fc);
+        if (!shadow) WriteCloudOnlyShadowConstants(frame_.constants, fc);
     }
     flags.Set(FramePassFlag::Shadow, shadow);
-    // フォグの格子は、影のマップを引いて作る。
-    flags.Set(FramePassFlag::VolumetricFog, shadow && VolumetricFogReady(width, height));
+    // フォグの格子は、影のマップを引いて作る。影のパスが走らない夜も、ローカルライトの光の筋のために作る
+    // (影の定数は WriteCloudOnlyShadowConstants が書き、太陽は日なた扱いだが、夜の太陽の光はほぼ0)。
+    flags.Set(FramePassFlag::VolumetricFog, VolumetricFogReady(width, height) && frame_.constants.shadowConstantsAddress != 0);
 
     // TAA・モーションブラーは、速度とプリパスの深度が今フレームに書かれたときだけ走る。
     flags.Set(FramePassFlag::TemporalAa, prepass && velocity && TemporalAaReady());
     flags.Set(FramePassFlag::MotionBlur, prepass && velocity && MotionBlurReady());
+    ApplyLocalLightOcclusionConstants(frame_.constants, prepass, flags.Test(FramePassFlag::TemporalAa));
     // 被写界深度は本編の深度だけを読むので、プリパス・速度には依存しない(メッシュを描いたフレームで走る)。
     flags.Set(FramePassFlag::DepthOfField, DepthOfFieldReady());
 
-    static const bool kProfileFrame = rs::platform::ReadEnvironmentVariable("RS_PROFILE_FRAME") != nullptr;
-    if (kProfileFrame && frameCounter_ % 60 == 0)
-        spdlog::info("[cull] slots={}/{}", sceneSlotState_.LastCullStats().drawn,
-                     sceneSlotState_.LastCullStats().total);
+    cpuBreakdown_.cullDrawnSlots = static_cast<double>(sceneSlotState_.LastCullStats().drawn);
+    cpuBreakdown_.cullTotalSlots = static_cast<double>(sceneSlotState_.LastCullStats().total);
+}
+
+void FrameRenderer::RecordCloudWeather(const rs::rhi::CommandList& commandList, GpuFrameTimer* timer) {
+    const rs::render::RenderTuning& tuning = rs::render::RenderTuning::Embedded();
+    // 降水で持ち上げた量はノイズで揺らさずに下限として全面へ敷き、見る向きで雲の量が変わらないようにする。
+    const double floor = rs::render::cloud_noise::PrecipitationCoverageFloor(
+        tuning.cloudPrecipitation, tuning.cloudPrecipitationOvercast, tuning.cloudPrecipitationOvercastAt);
+    cloudTextures_.RecordWeather(commandList, {tuning.cloudCoverage, tuning.cloudType, tuning.cloudTypeVariation,
+                                                tuning.cloudPrecipitation, floor,
+                                                rs::render::cloud_noise::CoverageContrast(tuning.cloudPrecipitation, tuning.cloudPrecipitationEvenAt)});
+    if (!CloudsActive()) return;
+    if (timer) timer->Begin(commandList.Native(), kGpuRegionCloudShadow);
+    cloudPass_.RecordShadow(commandList, cloudTextures_, MakeCloudFrameParams());
+    if (timer) timer->End(commandList.Native(), kGpuRegionCloudShadow);
 }
 
 void FrameRenderer::RecordSky(const rs::rhi::CommandList& commandList) {

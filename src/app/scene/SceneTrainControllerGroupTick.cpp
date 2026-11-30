@@ -12,6 +12,7 @@
 #include "SceneStopConstraintPhase.h"
 #include "SceneRouteReservationPhase.h"
 #include "SceneTrainFade.h"
+#include "../../plugins/schema/SystemSwitchAxes.h"
 #include "../../world/alignment/TrackForwardScan.h"
 #include "../../world/scene/ScenePlacement.h"
 #include "../../sim/SimTuning.h"
@@ -21,6 +22,9 @@ namespace rs::app {
 namespace {
 // 駅停車目標は設定済みの間は再探索しないため、発車直後も次の停車目標を見失わない距離を確保する。
 constexpr int kThrottleIntervalTicks = 4;
+// 前の tick の span を再生するとき、新しい先端を探す、span の先頭からの要素数の上限。1 tick(止まっている
+// 編成は間引きの間)で先端が進む edge の数より、十分大きくする。見つからなければ全走査する。
+constexpr size_t kMaxReplayHeadSearch = 256;
 } // namespace
 
 SceneTrainController::GroupForwardScan SceneTrainController::ResolveGroupForwardSpan(
@@ -30,7 +34,7 @@ SceneTrainController::GroupForwardScan SceneTrainController::ResolveGroupForward
     const rs::world::WarpLinkTable& warpTable,
     const std::unordered_set<rs::world::Guid, rs::world::GuidHash>& occupiedBlocks,
     const std::unordered_set<rs::world::Guid, rs::world::GuidHash>& previousOccupiedBlocks,
-    double nowAbsSeconds) {
+    double nowAbsSeconds, const SceneStructureKey& structureKey) {
     const TrainId trainId = group.trainId;
     const double speedKmh = std::abs(runtime_.GroupCurrentSpeedKmh(trainId));
     const int throttleSlot = static_cast<int>(rs::world::GuidHash{}(trainId) %
@@ -51,23 +55,25 @@ SceneTrainController::GroupForwardScan SceneTrainController::ResolveGroupForward
     if (result.runFullSearch) {
         rs::sim::LeadingEnd leadingEnd;
         runtime_.GetGroupForwardScanStart(constGraphForScene, warpTable, trainId, leadingEnd);
-        // seek集合: 遠方span構築より前に、通りがかる
-        // 未決定の分岐をその場で解決し固定する。物理通過時(TrainRuntime::TickGroup→
-        // ApplyPointRoutinesAheadAcrossScenes)は既に決定済みのものを再Dequeueしない
-        // ため、ここで決めた経路がそのまま実走行に使われる。
-        runtime_.ResolveGroupSeekAheadPointRoutines(
-            graphForScene, warpTable, trainId, dia_.TagRegistry().FormationOfTrain(trainId),
-            leadingEnd.sceneIndex, leadingEnd.position,
-            result.dynamicSeekAheadM, occupiedBlocks, dia_.TagRegistry().TrainTags(trainId),
-            nowAbsSeconds, previousOccupiedBlocks);
-        // 直前に解決した列車ごとの分岐決定(共有activeSlotへは未反映)を、このtickの
+        CachedForwardConstraints& cached = cachedForwardConstraints_[trainId];
+        // 前の tick の span を使い回せるのは、シーンの構造が変わっていないときだけ。
+        const bool sameStructure = cached.structureKey == structureKey;
+        if (!sameStructure) cached.structureKey = structureKey;
+        {
+            // seek集合: 通りがかる未決定の分岐をその場で解決し固定しながら、同じ1回の走査で
+            // 遠方spanを作る。物理通過時(TrainRuntime::TickGroup→ApplyPointRoutinesAheadAcrossScenes)は
+            // 既に決定済みのものを再Dequeueしないため、ここで決めた経路がそのまま実走行に使われる。
+            const ScopedPhase<TrainTickPhase> scanPhase(lastTickStats_.phases, TrainTickPhase::ForwardScan);
+            runtime_.ResolveGroupSeekAheadSpanReusing(
+                constGraphForScene, warpTable, trainId, dia_.TagRegistry().FormationOfTrain(trainId),
+                leadingEnd.sceneIndex, leadingEnd.position, result.dynamicSeekAheadM, occupiedBlocks,
+                dia_.TagRegistry().TrainTags(trainId), nowAbsSeconds, previousOccupiedBlocks,
+                cached.forwardSpan, sameStructure ? kMaxReplayHeadSearch : 0);
+        }
+        // 解決した列車ごとの分岐決定(共有activeSlotへは未反映)を、このtickの
         // 以降の全ての読み取り専用先読みへ一貫して見せる(複数列車が同じ未決定の分岐へ
         // 先読みで到達しても、互いの決定を上書きしないようにするため)。
         const rs::world::NodeSlotOverride* slotOverride = runtime_.GroupSeekDecisions(trainId);
-        CachedForwardConstraints& cached = cachedForwardConstraints_[trainId];
-        cached.forwardSpan = rs::world::ScanForwardSpanAcrossScenes(
-            constGraphForScene, warpTable, leadingEnd.sceneIndex, leadingEnd.position,
-            result.dynamicSeekAheadM, slotOverride);
         result.forwardSpan = &cached.forwardSpan;
         // 読込直後、この編成の車両がまだGPU常駐スロットもキャッシュ済みテンプレートも
         // 持たない一瞬だけtrainLengthM<=0になりうる(SceneTrainGroupCollector.cpp、
@@ -76,6 +82,7 @@ SceneTrainController::GroupForwardScan SceneTrainController::ResolveGroupForward
         // 位置になり本来の中央基準からずれる)、次に停止目標を破棄するまで(到着/発車まで)
         // 固定され続ける。trainLengthMが有効になるまで探索自体を見送る。
         if (group.trainLengthM > 0.0) {
+            const ScopedPhase<TrainTickPhase> stationPhase(lastTickStats_.phases, TrainTickPhase::StationStop);
             runtime_.SeekStationStop(constGraphForScene, warpTable, trainId,
                                      result.dynamicSeekAheadM, group.trainLengthM, result.forwardSpan,
                                      [this, trainId](const rs::world::PlatformStopInfo& platform) {
@@ -85,10 +92,12 @@ SceneTrainController::GroupForwardScan SceneTrainController::ResolveGroupForward
                                      }, slotOverride);
         }
         // 駅の停止目標が決まった後で、前方のポイントを予約する。
+        const ScopedPhase<TrainTickPhase> reservationPhase(lastTickStats_.phases,
+                                                           TrainTickPhase::RouteReservation);
         deniedSignals_[trainId] = RunRouteReservationPhase(
             routeReservation_, runtime_, graphForScene, warpTable, trainId, cached.forwardSpan,
             result.dynamicSeekAheadM, slotOverride, occupiedBlocks, group.trainLengthM,
-            nowAbsSeconds);
+            nowAbsSeconds, &sectionCache_);
     } else {
         result.forwardSpan = &cachedConstraints->second.forwardSpan;
         result.effectiveMaxVelocityKmh = cachedConstraints->second.effectiveMaxVelocityKmh;
@@ -175,15 +184,17 @@ rs::sim::DiaTickResult SceneTrainController::TickGroupDia(
     return diaResult;
 }
 
-double SceneTrainController::ComputeGroupEffectiveMaxVelocity(
+double SceneTrainController::EffectiveGroupMaxVelocity(
     const TrainGroupSnapshot& group,
     const std::function<const rs::world::TrackGraph*(size_t)>& constGraphForScene,
     const rs::world::WarpLinkTable& warpTable, const GroupForwardScan& forwardScan,
-    const std::vector<rs::sim::OccupancyTrain>& occupancyTrains,
+    const rs::sim::OccupancyFootprintIndex& occupancy,
     const std::unordered_set<rs::world::Guid, rs::world::GuidHash>& blocksOccupiedByOthers,
     double dt) {
     const TrainId trainId = group.trainId;
     const rs::world::NodeSlotOverride* slotOverride = runtime_.GroupSeekDecisions(trainId);
+    std::optional<ScopedPhase<TrainTickPhase>> speedPhase(std::in_place, lastTickStats_.phases,
+                                                          TrainTickPhase::SpeedLimits);
     const rs::sim::SpeedLimitLookahead speedLimits = runtime_.ForwardSpeedLimits(
         constGraphForScene, warpTable, trainId, forwardScan.dynamicSeekAheadM,
         forwardScan.forwardSpan, slotOverride,
@@ -193,8 +204,10 @@ double SceneTrainController::ComputeGroupEffectiveMaxVelocity(
                                                : nullptr));
     // 前方で下がる制限は、停止と同じ制動パターンで手前から減速する制約として渡す。
     runtime_.SetGroupSpeedLimitConstraints(trainId, speedLimits.ahead);
-    // Currentはフェーズ①の移動前位置なので、全グループで同一tickの入口状態を共有する。
-    RunStopConstraintPhase(constGraphForScene, warpTable, trainId, runtime_, occupancyTrains,
+    // 在線の索引は、先に処理した編成が動いたあとの占有範囲を持つ(Tickが編成ごとに作り直す)。
+    speedPhase.reset();
+    const ScopedPhase<TrainTickPhase> stopPhase(lastTickStats_.phases, TrainTickPhase::StopConstraint);
+    RunStopConstraintPhase(constGraphForScene, warpTable, trainId, runtime_, occupancy,
                            blocksOccupiedByOthers, forwardScan.dynamicSeekAheadM,
                            forwardScan.forwardSpan, slotOverride, dt);
     // 信号の速度制限は、この列車に適用される現示の速度として閉塞のedge区間の速度制限へ重なっている。
@@ -215,7 +228,7 @@ void SceneTrainController::TickGroupKinematics(const TrainGroupSnapshot& group,
         group.maxDecelerationKmhPerS, result.head, result.dsMeters, result.trainSceneIndex,
         *input.blocksOccupiedByOthers, dia_.TagRegistry().TrainTags(group.trainId),
         dia_.TagRegistry().FormationOfTrain(group.trainId),
-        input.nowAbsSeconds, input.signalPhase->previousOccupiedBlockGuids, input.forwardSpan);
+        input.nowAbsSeconds, input.signalPhase->previousOccupiedBlockGuids);
     if (running) {
         rs::world::TrackPlacement updated = *group.leadPlacement;
         updated.position = result.head;
@@ -266,8 +279,10 @@ SceneTrainController::GroupDoorBase SceneTrainController::ResolveGroupDoorBase(
         }
     }
     for (const rs::world::SwitchChange& change : diaResult.activeSwitchChanges) {
-        if (change.switchName == "_DOOR1") result.base1 = change.value != 0;
-        if (change.switchName == "_DOOR2") result.base2 = change.value != 0;
+        if (change.switchName == rs::legacy_pi::SystemSwitchName(rs::legacy_pi::SystemSwitchId::Door1))
+            result.base1 = change.value != 0;
+        if (change.switchName == rs::legacy_pi::SystemSwitchName(rs::legacy_pi::SystemSwitchId::Door2))
+            result.base2 = change.value != 0;
     }
     return result;
 }
@@ -326,19 +341,21 @@ bool SceneTrainController::UpdateCarSlotSnapshot(
             // 編成内の全車両が同じ物理側を開くことが、この構成の不変条件である。
             const bool doorSideFlipped =
         IsDoorSideFlipped(activeGraph, doorBase.sideReference, pose.head, reversed);
-    routineSwitchOverrides["_DOOR1"] =
-        (doorSideFlipped ? doorBase.base2 : doorBase.base1) ? 1 : 0;
-    routineSwitchOverrides["_DOOR2"] =
-        (doorSideFlipped ? doorBase.base1 : doorBase.base2) ? 1 : 0;
+    using rs::legacy_pi::SystemSwitchId;
+    using rs::legacy_pi::SystemSwitchName;
+    const std::string door1Name = SystemSwitchName(SystemSwitchId::Door1);
+    const std::string door2Name = SystemSwitchName(SystemSwitchId::Door2);
+    routineSwitchOverrides[door1Name] = (doorSideFlipped ? doorBase.base2 : doorBase.base1) ? 1 : 0;
+    routineSwitchOverrides[door2Name] = (doorSideFlipped ? doorBase.base1 : doorBase.base2) ? 1 : 0;
     // RailSim IIのCModelSwitch.cpp:559/CTrainGroup.cpp:780。運転台視点の対象車両
     // (先頭/後尾どちらか1両のみ)だけが1、同一編成の他車両・非アクティブなら0。
-    routineSwitchOverrides["_CABINVIEW"] =
+    routineSwitchOverrides[SystemSwitchName(SystemSwitchId::CabinView)] =
         (cabinLeadCarEntityId.has_value() && entity != nullptr &&
          entity->guid == *cabinLeadCarEntityId)
             ? 1
             : 0;
     for (const rs::world::SwitchChange& change : diaResult.activeSwitchChanges) {
-        if (change.switchName != "_DOOR1" && change.switchName != "_DOOR2") {
+        if (change.switchName != door1Name && change.switchName != door2Name) {
             routineSwitchOverrides[change.switchName] = change.value;
         }
     }

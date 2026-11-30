@@ -25,6 +25,10 @@ std::optional<rs::render::RenderTuning> PollRenderTuningReload(rs::platform_file
 // 公開はしない(テストできる)。
 std::optional<rs::render::RenderTuning> ReadRenderTuningFile(const std::filesystem::path& path);
 
+// 再起動が必要な用途を持つ項目が変わったとき、そのキー名を警告へ出す。値の公開はしない。
+void WarnRenderTuningRestartChanges(const rs::render::RenderTuning& previous,
+                                  const rs::render::RenderTuning& next);
+
 // ソースツリーの render_tuning.json を読んで公開する(読めなければ埋め込みの値のまま)。
 // 起動時に1回だけ読む項目(シェーダの定義値・大気LUTなど)にも新しい値が届くよう、描画の初期化より前に呼ぶ。
 void LoadRenderTuningFromSource();

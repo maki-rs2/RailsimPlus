@@ -9,7 +9,6 @@
 #include <d3d12.h>
 #include <wrl/client.h>
 
-#include <ResourceUploadBatch.h>
 
 #include <cstdint>
 #include <memory>
@@ -33,6 +32,7 @@
 #include "MeshPipelineTypes.h"
 #include "MeshTexturePool.h"
 #include "MeshTransparency.h"
+#include "../rhi/NativeTypes.h"
 
 namespace rs::render {
 
@@ -49,8 +49,8 @@ public:
     // を渡す。共有のものはアップロード完了前の資源をキャッシュへ入れるため、別キューで
     // 動くワーカー(サムネイル撮影)は専用のものを渡す(メインが完了前の資源を読まないように)。
     // こちらも生存期間中ずっと有効であること。
-    bool Init(ID3D12Device* device, const MeshPipelineSharedState& shared,
-              ID3D12DescriptorHeap* srvHeap, UINT srvDescriptorSize,
+    bool Init(rs::rhi::GpuDevice* device, const MeshPipelineSharedState& shared,
+              rs::rhi::GpuDescriptorHeap* srvHeap, UINT srvDescriptorSize,
               UINT firstTextureDescriptorIndex, UINT maxTextures,
               UINT firstTransBufDescriptorIndex,
               UINT firstPartWorldDescriptorIndex, UINT firstInstanceMatOverrideDescriptorIndex,
@@ -62,15 +62,15 @@ public:
     // geometryKey が非空の場合: GeometryManager 経由で basePath(=geometryKey)単位に
     // dedup された DEFAULT ヒープの共有頂点/インデックスバッファを使う(同一
     // geometryKey が複数の MeshPipeline から渡されると GPU バッファを共有する)。
-    // マテリアルテクスチャは upload(ResourceUploadBatch)側へ積む(呼び出し側が
+    // マテリアルテクスチャは upload(アップロード用バッチ)側へ積む(呼び出し側が
     // Begin() 済みで、UploadMesh() の後に End() を呼ぶこと)。
-    bool UploadMesh(ID3D12Device* device, DirectX::ResourceUploadBatch& upload,
+    bool UploadMesh(rs::rhi::GpuDevice* device, rs::rhi::GpuUploadBatch& upload,
                     const Mesh& mesh,
-                    std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>>& keepAlive,
+                    std::vector<Microsoft::WRL::ComPtr<rs::rhi::GpuResource>>& keepAlive,
                     const std::string& geometryKey = std::string());
 
     // 深度バッファ（RTV サイズ変更時に再生成）
-    bool CreateDepthBuffer(ID3D12Device* device, UINT width, UINT height);
+    bool CreateDepthBuffer(rs::rhi::GpuDevice* device, UINT width, UINT height);
     // 深度バッファのSRV(R32_FLOAT)を書く。作り直した(CreateDepthBuffer)あとに呼び直す。
     bool WriteDepthSrv(const rs::rhi::SrvHeap& srvHeap, std::uint32_t srvIndex) const;
     // 深度を読み取り用(DEPTH_READ|SRV)と書き込み用(DEPTH_WRITE)の間で遷移させる。
@@ -99,28 +99,28 @@ public:
     // インスタンス描画の半透明三角形パス。wboit=trueならWBOIT(2RT出力の
     // PSMainTransWBOIT)、falseならソート版フォールバック(奥→手前distanceソート)を使う。
     // 全半透明三角形をDrawIndexedInstanced 1回で描く。半透明三角形が無ければ何もしない。
-    void RecordInstancedMultiPart(ID3D12GraphicsCommandList* cmdList,
+    void RecordInstancedMultiPart(rs::rhi::GpuCommandList* cmdList,
                                   const MeshConstants& baseConstants, UINT frameIndex,
                                   UINT instanceCount, UINT partsPerInstance);
     // Blended(材質色Diffuse.a<1の窓ガラスなど)submeshを、submesh順に1パスで描く。フレーム内の
     // 全パイプラインのRecordInstancedMultiPartを積んだ後、LateOpaqueより前に呼ぶ。
     // 同フレームで本パイプラインのRecordInstancedMultiPartを呼んでいなければ何もしない。
-    void RecordBlendedInstancedMultiPart(ID3D12GraphicsCommandList* cmdList,
+    void RecordBlendedInstancedMultiPart(rs::rhi::GpuCommandList* cmdList,
                                          const MeshConstants& baseConstants,
                                          UINT frameIndex, UINT instanceCount, UINT partsPerInstance);
     // LateOpaque(PI`Transparent`指定)submeshを深度専用→カラーの2段で描く。フレーム内の
     // 全パイプラインのRecordInstancedMultiPartを積んだ後に呼ぶ(RailSim II の全物体描画後の
     // まとめ描きに相当)。同フレームで本パイプラインのRecordInstancedMultiPartを
     // 呼んでいなければ(フェード描画のみの場合を含む)何もしない。
-    void RecordLateOpaqueInstancedMultiPart(ID3D12GraphicsCommandList* cmdList,
+    void RecordLateOpaqueInstancedMultiPart(rs::rhi::GpuCommandList* cmdList,
                                             const MeshConstants& baseConstants,
                                             UINT frameIndex, UINT instanceCount,
                                             UINT partsPerInstance);
-    void RecordTransparentInstancedMultiPart(ID3D12GraphicsCommandList* cmdList,
+    void RecordTransparentInstancedMultiPart(rs::rhi::GpuCommandList* cmdList,
                                              const MeshConstants& baseConstants,
                                              UINT frameIndex, UINT instanceCount,
                                              UINT partsPerInstance, bool wboit);
-    void RecordFadeInstancedMultiPart(ID3D12GraphicsCommandList* cmdList,
+    void RecordFadeInstancedMultiPart(rs::rhi::GpuCommandList* cmdList,
                                       const MeshConstants& baseConstants,
                                       UINT frameIndex, UINT instanceCount,
                                       UINT partsPerInstance);
@@ -133,7 +133,7 @@ public:
     // (同一VSブロブ+同一頂点データ+同一ワールド行列なら深度値は
     // ビット単位で一致するため、共面Zファイティングは起きない)。半透明submesh
     // は対象外。indexCount_==0なら何もしない。
-    void RecordHighlightInstanced(ID3D12GraphicsCommandList* cmdList,
+    void RecordHighlightInstanced(rs::rhi::GpuCommandList* cmdList,
                                   const MeshConstants& baseConstants, UINT frameIndex,
                                   const float tintColor[4]);
 
@@ -146,7 +146,7 @@ public:
     // 同一gPartWorldで深度値がビット単位で一致するため、通常描画の直後に
     // 重ね描きしても共面Zファイティングは起きない)。半透明submeshは対象外。
     // indexCount_==0なら何もしない。
-    void RecordHighlightSelf(ID3D12GraphicsCommandList* cmdList,
+    void RecordHighlightSelf(rs::rhi::GpuCommandList* cmdList,
                              const MeshConstants& baseConstants, UINT frameIndex,
                              const float tintColor[4]);
 
@@ -179,7 +179,7 @@ public:
     // continuityKey は xforms の並びが前回と対応しているかを決めるキー(MeshDynamicBuffers 参照)。
     void UpdatePartWorlds(const std::vector<PartXform>& xforms, UINT frameIndex,
                           uint64_t continuityKey = 0);
-    bool EnsureInstanceMatOverrideCapacity(ID3D12Device* device, UINT requiredOverrides,
+    bool EnsureInstanceMatOverrideCapacity(rs::rhi::GpuDevice* device, UINT requiredOverrides,
                                            UINT frameIndex);
     void UpdateInstanceMatOverrides(const std::vector<InstanceMatOverride>& overrides,
                                     UINT frameIndex);
@@ -191,7 +191,7 @@ public:
     // フレーム開始後)が前提。UpdatePartWorlds の直前に呼ぶこと。
     // インスタンス描画で配置数が初期容量を超えても取りこぼさないためのもので、
     // 逆に初期容量を小さく取れるので大量バッチ時のUPLOADヒープ消費も下がる。
-    bool EnsurePartWorldCapacity(ID3D12Device* device, UINT requiredParts, UINT frameIndex);
+    bool EnsurePartWorldCapacity(rs::rhi::GpuDevice* device, UINT requiredParts, UINT frameIndex);
 
     // --- ChangeTexture/ChangeMaterial の実行時反映 ---
 
@@ -201,7 +201,7 @@ public:
     // パス文字列から独自に決めないこと)。同一 base パスは再ロードせずキャッシュ
     // 済みの値を返す。失敗時は false（呼び出し側はテクスチャ無し扱いにできる）。
     // maxTextures_ 上限に達した場合も false を返し infoOut は変更しない。
-    bool PreloadTexture(ID3D12Device* device, DirectX::ResourceUploadBatch& upload,
+    bool PreloadTexture(rs::rhi::GpuDevice* device, rs::rhi::GpuUploadBatch& upload,
                         const std::string& basePath, const std::string& normalPath,
                         const std::string& pbrPath, PreloadedTexInfo& infoOut);
 
@@ -269,13 +269,13 @@ public:
 
     const std::vector<MatData>& MaterialData() const { return transparency_.MatDataCpu(); }
 
-    D3D12_CPU_DESCRIPTOR_HANDLE DepthDsv() const {
+    rs::rhi::GpuCpuDescriptorHandle DepthDsv() const {
         return dsvHeap_ ? dsvHeap_->GetCPUDescriptorHandleForHeapStart()
-                        : D3D12_CPU_DESCRIPTOR_HANDLE{};
+                        : rs::rhi::GpuCpuDescriptorHandle{};
     }
-    D3D12_CPU_DESCRIPTOR_HANDLE DepthDsvReadOnly() const {
-        if (!dsvHeap_) return D3D12_CPU_DESCRIPTOR_HANDLE{};
-        D3D12_CPU_DESCRIPTOR_HANDLE handle = dsvHeap_->GetCPUDescriptorHandleForHeapStart();
+    rs::rhi::GpuCpuDescriptorHandle DepthDsvReadOnly() const {
+        if (!dsvHeap_) return rs::rhi::GpuCpuDescriptorHandle{};
+        rs::rhi::GpuCpuDescriptorHandle handle = dsvHeap_->GetCPUDescriptorHandleForHeapStart();
         handle.ptr += dsvDescriptorSize_;
         return handle;
     }
@@ -347,7 +347,7 @@ private:
     // RecordTransparent が同一フレーム内で別スロットを使うために slot を明示する
     // （両者が同じスロットへ書くと、先に記録した Draw が参照する定数を後で上書き
     //   してしまう torn read になるため）。
-    D3D12_GPU_VIRTUAL_ADDRESS WriteMeshConstants(const MeshConstants& base, UINT f,
+    rs::rhi::GpuAddress WriteMeshConstants(const MeshConstants& base, UINT f,
                                                  UINT cbSlot, uint32_t materialIndex,
                                                  bool alphaTest);
     // WriteMeshConstants の書き込み先を選べる版(GPU仮想アドレスを返す)。通常の描画は constantBuffer_、
@@ -357,11 +357,11 @@ private:
                                   AlphaSplit alphaSplit = AlphaSplit::None);
     // Record*InstancedMultiPart共通のroot signature/VB/IB/記述子テーブル設定。
     // partsPerInstance等を埋めたMeshConstantsを返す。
-    MeshConstants BindInstancedMultiPart(ID3D12GraphicsCommandList* cmdList,
+    MeshConstants BindInstancedMultiPart(rs::rhi::GpuCommandList* cmdList,
                                          const MeshConstants& baseConstants, UINT f,
                                          UINT partsPerInstance);
     // submesh1個分の定数をconstantBufferのcbIndexのスロットへ書いて描く(スロット枯渇時は警告して飛ばす)。
-    void DrawInstancedSubmesh(ID3D12GraphicsCommandList* cmdList, MeshConstants& base, UINT f,
+    void DrawInstancedSubmesh(rs::rhi::GpuCommandList* cmdList, MeshConstants& base, UINT f,
                               const SubMesh& submesh, UINT instanceCount, UINT& cbIndex,
                               MeshConstantBuffer& constantBuffer);
 
@@ -381,7 +381,7 @@ private:
 
     // 共有root signature/PSO一式への参照(所有はFrameRenderer側、MeshPipelineSharedState.h)。
     const MeshPipelineSharedState* shared_ = nullptr;
-    ID3D12Device* device_ = nullptr;
+    rs::rhi::GpuDevice* device_ = nullptr;
 
     MeshGeometry geometry_;
     // UploadMesh()に渡されたgeometryKey(診断ログでの対象プラグイン特定用)。
@@ -410,15 +410,16 @@ private:
 
     // 全マテリアルの(base,normal,orm)をテクスチャプールへ登録/参照し、materialSet_を埋める。
     // profTexMsOutへ計測時間(ms)を書く(プロファイル出力用)。
-    void UploadMaterialTextures(ID3D12Device* device, DirectX::ResourceUploadBatch& upload,
+    void UploadMaterialTextures(rs::rhi::GpuDevice* device, rs::rhi::GpuUploadBatch& upload,
                                 double& profTexMsOut);
 
     // submeshes_の各サブメッシュへalphaClassとalphaTestClipを設定する
     // (materialSet_を参照)。
     void ClassifySubmeshTransparency();
 
-    // submeshes_各要素のcenterと、半透明サブメッシュのtransparentTris_を計算する。
-    void ComputeSubmeshCentersAndTransparentTris(const Mesh& mesh);
+    // サブメッシュごとに中心を求めてから半透明三角形を収集する。
+    void ComputeSubmeshCenter(const Mesh& mesh, SubMesh& sm);
+    void CollectTransparentTris(const Mesh& mesh, const SubMesh& sm);
 
     // 全マテリアルのMatData(CPU配列)を構築する。半透明の有無に関わらず必ず呼ぶ
     // (MaterialData()経由でTrainInstanceBatchの個体差オーバーライドが参照する)。
@@ -428,15 +429,15 @@ private:
     bool UploadTransparentBuffers();
 
     // 深度
-    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> dsvHeap_;
+    Microsoft::WRL::ComPtr<rs::rhi::GpuDescriptorHeap> dsvHeap_;
     UINT dsvDescriptorSize_ = 0;
-    Microsoft::WRL::ComPtr<ID3D12Resource>       depthBuffer_;
+    Microsoft::WRL::ComPtr<rs::rhi::GpuResource>       depthBuffer_;
     DepthProbe                                   depthProbe_;
 
     // テクスチャ SRV 配置情報。srvHeap_/srvSize_ は深度バッファやgPartWorld等
     // 他用途のSRV書き込みでも使うため、テクスチャプール用と同じ値を Init() で
     // texturePool_ 側にも渡した上で、こちらにも保持する(値のコピー、共有はしない)。
-    ID3D12DescriptorHeap* srvHeap_ = nullptr;
+    rs::rhi::GpuDescriptorHeap* srvHeap_ = nullptr;
     UINT                  srvSize_ = 0;
 
     // 永続テクスチャプール(MeshTexturePool.h参照)。UploadMesh(ベースメッシュ)と

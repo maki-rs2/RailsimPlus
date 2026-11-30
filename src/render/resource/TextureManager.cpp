@@ -12,7 +12,8 @@ namespace rs::render {
 
 namespace {
 // 色はすべて0xAABBGGRR順。
-constexpr uint32_t kPlaceholderRGBA = 0xFFFF00FFu; // マゼンタ(A=FF,B=FF,G=00,R=FF)
+constexpr uint32_t kPinkPlaceholderRGBA = 0xFFFF00FFu; // マゼンタ(A=FF,B=FF,G=00,R=FF)
+constexpr uint32_t kGrayPlaceholderRGBA = 0xFF909090u; // 周りになじむ灰色
 constexpr uint32_t kDefaultBaseRGBA = 0xFFFFFFFFu;   // 白
 constexpr uint32_t kDefaultNormalRGBA = 0xFFFF8080u; // 平らな法線(0,0,1)
 
@@ -32,7 +33,10 @@ std::shared_ptr<TextureResource> CreateSolidTextureSet(ID3D12Device* device, Dir
 
 std::shared_ptr<TextureResource> TextureManager::CreatePlaceholder(
     ID3D12Device* device, DirectX::ResourceUploadBatch& upload) {
-    if (!placeholder_) placeholder_ = CreateSolidTextureSet(device, upload, kPlaceholderRGBA, LoadState::kFailed);
+    if (!placeholder_) {
+        placeholder_ = CreateSolidTextureSet(device, upload, placeholderPink_ ? kPinkPlaceholderRGBA : kGrayPlaceholderRGBA,
+                                             LoadState::kFailed);
+    }
     return placeholder_;
 }
 
@@ -62,9 +66,9 @@ std::shared_ptr<TextureResource> TextureManager::Acquire(
     ImageData baseImg = LoadImageRGBA(basePath);
     if (!baseImg.ok) {
         if (baseImg.notFound) {
-            spdlog::warn("[texture] base image not found: {}", basePath);
+            spdlog::warn("[texture] ベース画像が見つかりません: {}", basePath);
         } else {
-            spdlog::warn("[texture] base image decode failed (存在するが読込不可): {}", basePath);
+            spdlog::warn("[texture] ベース画像のデコードに失敗しました(ファイルはあるが読めません): {}", basePath);
         }
         failed_.insert(basePath);
         return CreatePlaceholder(device, upload);
@@ -75,7 +79,7 @@ std::shared_ptr<TextureResource> TextureManager::Acquire(
                                       &resource->hasAlpha, &resource->hasZeroAlpha, false,
                                       &resource->semiAlphaFraction);
     if (!resource->base) {
-        spdlog::warn("[texture] GPU resource creation failed: {} ({}x{})", basePath,
+        spdlog::warn("[texture] GPUリソースの作成に失敗しました: {}({}x{})", basePath,
                      baseImg.width, baseImg.height);
         failed_.insert(basePath);
         return CreatePlaceholder(device, upload);
@@ -100,6 +104,13 @@ std::shared_ptr<TextureResource> TextureManager::Acquire(
     resource->state = LoadState::kReady;
     cache_.Insert(key, resource);
     return resource;
+}
+
+void TextureManager::SetPlaceholderPink(bool pink) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (placeholderPink_ == pink) return;
+    placeholderPink_ = pink;
+    placeholder_.reset();
 }
 
 bool TextureManager::IsKnownFailed(const std::string& basePath) const {

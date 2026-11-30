@@ -21,25 +21,23 @@ bool GpuContext::CreateDevice() {
         adapter->GetDesc1(&desc);
         const std::string adapterName = rs::platform_text::WideToUtf8(desc.Description);
         if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) {
-            spdlog::info("adapter[{}] {}: ソフトウェアアダプタのため使いません", i, adapterName);
+            spdlog::info("[d3d12] adapter[{}] {}: ソフトウェアアダプタのため除外しました", i, adapterName);
             continue;
         }
         const HRESULT createHr = D3D12CreateDevice(adapter.Get(), D3D_FEATURE_LEVEL_11_0,
                                                    IID_PPV_ARGS(&device_));
         if (SUCCEEDED(createHr)) {
-            spdlog::info("adapter: {} (VRAM {:.0f} MB)", adapterName,
+            spdlog::info("[d3d12] 使用するアダプタ: {}(VRAM {:.0f} MB)", adapterName,
                          desc.DedicatedVideoMemory / (1024.0 * 1024.0));
             usedName = adapterName;
             failure.adapterName = adapterName;
             break;
         }
-        spdlog::warn("adapter[{}] {}: D3D12デバイス(Feature Level 11_0)を作れませんでした"
-                     "(HRESULT 0x{:08X})",
+        spdlog::warn("[d3d12] adapter[{}] {}: D3D12デバイス(Feature Level 11_0)を作れませんでした(HRESULT 0x{:08X})",
                      i, adapterName, static_cast<unsigned>(createHr));
     }
     if (!device_) {
-        spdlog::error("no D3D12 device: 使えるGPUが見つかりませんでした"
-                      "(D3D12 Feature Level 11_0 に対応するハードウェアGPUが必要です)");
+        spdlog::error("[d3d12] 使えるGPUが見つかりませんでした(D3D12 Feature Level 11_0 に対応するハードウェアGPUが必要です)");
         failure.kind = GpuInitFailure::Kind::NoDevice;
         return false;
     }
@@ -51,9 +49,7 @@ bool GpuContext::CreateDevice() {
         failure.shaderModelMajor = (sm.HighestShaderModel >> 4) & 0xF;
         failure.shaderModelMinor = sm.HighestShaderModel & 0xF;
         failure.hr = smHr;
-        spdlog::error("{}: このGPU/ドライバはShader Model 6.0に対応していません。検出: {}.{}、"
-                      "問い合わせ結果 HRESULT 0x{:08X}。GPUドライバを更新するか、"
-                      "Shader Model 6.0対応GPUでお試しください。",
+        spdlog::error("[d3d12] {}: このGPU/ドライバはShader Model 6.0に対応していません(検出: {}.{}、問い合わせ結果 HRESULT 0x{:08X})",
                       usedName, failure.shaderModelMajor, failure.shaderModelMinor,
                       static_cast<unsigned>(smHr));
         return false;
@@ -64,9 +60,8 @@ bool GpuContext::CreateDevice() {
         failure.kind = GpuInitFailure::Kind::ResourceBindingTier;
         failure.resourceBindingTier = static_cast<unsigned>(options.ResourceBindingTier);
         failure.hr = optionsHr;
-        spdlog::error("{}: このGPU/ドライバはResource Binding Tier 3に対応していません。検出: Tier {}、"
-                      "問い合わせ結果 HRESULT 0x{:08X}。GPUドライバを更新するか、"
-                      "Resource Binding Tier 3対応GPUでお試しください。",
+        spdlog::error("[d3d12] {}: このGPU/ドライバはResource Binding Tier 3に対応していません(検出: Tier {}、問い合わせ結果 HRESULT "
+                      "0x{:08X})",
                       usedName, failure.resourceBindingTier, static_cast<unsigned>(optionsHr));
         return false;
     }

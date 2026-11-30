@@ -17,8 +17,8 @@ namespace rs::app {
 
 struct EdgePickEvent {
     // Click: 修飾なしのクリック(押した瞬間)。ShiftTap: Shift+クリック(ほとんど動かさずに離した時点)。
-    // Box: 四角を描いて離した時点。
-    enum class Kind { None, Click, ShiftTap, Box };
+    // Box: 四角を描いて離した時点。EmptyTap: 空き地を押して、四角を描かずに離した時点(選択を外す合図)。
+    enum class Kind { None, Click, ShiftTap, Box, EmptyTap };
     Kind kind = Kind::None;
     // Click・ShiftTapは1本、Boxは四角にかかった実体のレール。
     std::vector<rs::world::Guid> edges;

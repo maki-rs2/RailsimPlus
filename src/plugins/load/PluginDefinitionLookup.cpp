@@ -2,6 +2,7 @@
 
 #include "PluginPaths.h"
 #include "../schema/PluginSchema.h"
+#include "../schema/Rs1PluginConvert.h"
 #include "../schema/parser/Parser.h"
 #include "../../platform/text/Encoding.h"
 
@@ -10,7 +11,17 @@ rs::legacy_pi::ParsedDefinitionResult ParsePluginDefinitionFile(const std::wstri
     return rs::legacy_pi::GetPluginDefinitionCache().Get(defFile, [&defFile]() {
         rs::legacy_pi::ParsedDefinitionResult result;
         rs::legacy_pi::Diagnostics diagnostics;
-        rs::legacy_pi::PiDocument doc = rs::legacy_pi::ParseFile(defFile, diagnostics);
+        bool readOk = false;
+        std::string text = rs::platform_text::ReadFileAsUtf8(defFile, readOk);
+        if (!readOk) {
+            diagnostics.Error(0, 0, "ファイルを開けません");
+        } else {
+            const rs::legacy_pi::PluginType type =
+                rs::legacy_pi::Rs1PluginTypeFromPath(rs::platform_text::WideToUtf8(defFile));
+            if (type != rs::legacy_pi::PluginType::Unknown)
+                text = rs::legacy_pi::ConvertRs1Plugin(text, type, diagnostics);
+        }
+        rs::legacy_pi::PiDocument doc = rs::legacy_pi::Parse(text, diagnostics);
         result.diagItems = diagnostics.Items();
         if (doc.nodes.empty()) return result;
         result.def = rs::legacy_pi::BuildPluginDefinition(std::move(doc));

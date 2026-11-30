@@ -80,7 +80,22 @@ bool EntryMatchesKind(const PluginCatalogEntry& entry, BrowserKind tabKind) {
 }
 
 const char* PluginBrowserState::TabLabel(BrowserTab tab) {
-    return tab.favorites ? kFavoritesTabLabel : GetBrowserKind(tab.kind).displayName;
+    if (tab.all) return "すべて";
+    if (tab.templates) {
+        for (const BrowserProfileTraits& profile : kBrowserProfiles) {
+            for (std::size_t i = 0; i < profile.templateTabCount; ++i) {
+                if (profile.templateTabs[i].kind == tab.kind) return profile.templateTabs[i].label;
+            }
+        }
+        return "";
+    }
+    if (tab.favorites) return kFavoritesTabLabel;
+    for (const BrowserProfileTraits& profile : kBrowserProfiles) {
+        for (std::size_t i = 0; i < profile.tabCount; ++i) {
+            if (profile.tabs[i] == tab.kind && profile.tabLabels[i] != nullptr) return profile.tabLabels[i];
+        }
+    }
+    return GetBrowserKind(tab.kind).displayName;
 }
 
 std::vector<BrowserTab> PluginBrowserState::Tabs() const {
@@ -88,7 +103,12 @@ std::vector<BrowserTab> PluginBrowserState::Tabs() const {
     const BrowserProfileTraits& traits = GetBrowserProfile(profile_);
     if (traits.tabCount == 0) return tabs;
     tabs.push_back(BrowserTab::Favorites());
+    if (traits.allTrains) tabs.push_back(BrowserTab::AllTrains());
     for (std::size_t i = 0; i < traits.tabCount; ++i) tabs.push_back(BrowserTab::OfKind(traits.tabs[i]));
+    for (std::size_t i = 0; i < traits.templateTabCount; ++i) {
+        const BrowserTemplateTab& tab = traits.templateTabs[i];
+        tabs.insert(tabs.begin() + tab.position, BrowserTab::Templates(tab.kind));
+    }
     return tabs;
 }
 
@@ -101,7 +121,8 @@ void PluginBrowserState::SetProfile(BrowserProfile profile) {
     if (remembered.has_value()) {
         tab_ = *remembered;
     } else {
-        tab_ = traits.tabCount > 0 ? BrowserTab::OfKind(traits.tabs[0]) : BrowserTab::Favorites();
+        tab_ = traits.allTrains ? BrowserTab::AllTrains()
+             : traits.tabCount > 0 ? BrowserTab::OfKind(traits.tabs[0]) : BrowserTab::Favorites();
     }
     dirty_ = true;
 }
@@ -118,6 +139,23 @@ void PluginBrowserState::SetSearch(std::string search) {
     if (search == search_) return;
     search_ = std::move(search);
     dirty_ = true;
+}
+
+void PluginBrowserState::SetTemplates(const std::vector<BrowserTemplateCard>& cards, std::uint64_t revision) {
+    if (templatesRevision_ == revision) return;
+    templates_ = cards;
+    templatesRevision_ = revision;
+    dirty_ = true;
+}
+
+const BrowserTemplateCard* PluginBrowserState::TemplateCard(EntryId item) const {
+    if (!IsTemplateItem(item) || TemplateIndexOf(item) >= templates_.size()) return nullptr;
+    return &templates_[TemplateIndexOf(item)];
+}
+
+const PluginCatalogEntry& PluginBrowserState::Entry(const PluginCatalog& catalog, EntryId item) const {
+    const BrowserTemplateCard* card = TemplateCard(item);
+    return card != nullptr ? card->entry : catalog.Entries()[item];
 }
 
 void PluginBrowserState::SetSortOrder(BrowserSortOrder order) {
@@ -187,16 +225,26 @@ void PluginBrowserState::UpdateTreeIndex(const PluginCatalog& catalog, const rs:
     key.generation = catalog.Generation();
     key.treesRevision = treesRevision;
     key.hasTrees = trees != nullptr;
+    key.all = tab_.all;
+    key.templates = tab_.templates;
+    key.templatesRevision = templatesRevision_;
     if (key == indexKey_) return;
     indexKey_ = key;
     const rs::legacy_layout::PluginTreeDir* tree = trees != nullptr ? trees->Find(GetBrowserKind(tab_.kind).folderName) : nullptr;
-    index_.Build(tree, tab_.kind, catalog);
+    const bool showTemplates = tab_.IncludesTemplates();
+    index_.Build(tree, tab_.kind, catalog,
+                 showTemplates ? std::span<const BrowserTemplateCard>(templates_) : std::span<const BrowserTemplateCard>(),
+                 !tab_.templates);
 }
 
 void PluginBrowserState::CollectFlatResults(const PluginCatalog& catalog, const std::vector<std::string>& terms) {
     const std::vector<PluginCatalogEntry>& entries = catalog.Entries();
-    for (EntryId id = 0; id < entries.size(); ++id) {
-        const PluginCatalogEntry& entry = entries[id];
+    const bool showTemplates = tab_.IncludesTemplates();
+    const std::size_t total = entries.size() + (showTemplates ? templates_.size() : 0);
+    for (std::size_t i = 0; i < total; ++i) {
+        const EntryId id = i < entries.size() ? i : TemplateItem(i - entries.size());
+        if (tab_.templates && !IsTemplateItem(id)) continue;
+        const PluginCatalogEntry& entry = Entry(catalog, id);
         const bool inTab = tab_.favorites
                                ? (EntryInProfile(entry) && favoriteKeys_.count(ToAsciiLower(entry.relativeKey)) > 0)
                                : EntryMatchesKind(entry, tab_.kind);
@@ -244,17 +292,16 @@ bool PluginBrowserState::Refilter(const PluginCatalog& catalog, const std::vecto
         CollectFlatResults(catalog, terms);
     }
 
-    const std::vector<PluginCatalogEntry>& entries = catalog.Entries();
     // 絞り込み。セットを扱わないプロファイルでは、セットの項目は無いものとして扱う。
     const BrowserFilterSet activeFilters = UsableFilters(filters_, static_cast<bool>(filterContext.inSet));
     if (activeFilters != 0) {
         std::erase_if(results_, [&](EntryId id) {
-            return !EntryMeetsFilters(activeFilters, id, entries[id], filterContext);
+            return !EntryMeetsFilters(activeFilters, id, Entry(catalog, id), filterContext);
         });
     }
     const BrowserSortTraits& sort = GetBrowserSort(sortOrder_);
     std::sort(results_.begin(), results_.end(),
-              [&entries, &sort](EntryId a, EntryId b) { return EntryLess(entries[a], entries[b], sort); });
+              [this, &catalog, &sort](EntryId a, EntryId b) { return EntryLess(Entry(catalog, a), Entry(catalog, b), sort); });
     for (std::size_t i = 0; i < folders_.size(); ++i) items_.push_back(FolderItem(i));
     items_.insert(items_.end(), results_.begin(), results_.end());
     return true;

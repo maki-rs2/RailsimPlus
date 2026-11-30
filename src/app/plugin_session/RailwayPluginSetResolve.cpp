@@ -33,15 +33,16 @@ RailwayPluginSetResolveResult ResolveRailwayPluginSetFile(const std::string& set
     rs::legacy_pi::Diagnostics diag;
     rs::legacy_pi::PiDocument doc = rs::legacy_pi::ParseFile(path, diag);
     if (diag.HasErrors()) {
-        result.warnings.push_back("PIパース失敗: " + setPathUtf8);
+        result.warnings.push_back({"ファイルを読み取れません", setPathUtf8, true});
         return result;
     }
 
-    std::vector<std::string> schemaWarnings;
+    std::vector<rs::core::LayoutWarning> schemaWarnings;
     const rs::legacy_layout::RailwayPluginSetDef def = rs::legacy_layout::ParseRailwayPluginSet(doc, schemaWarnings);
     result.warnings.insert(result.warnings.end(), schemaWarnings.begin(), schemaWarnings.end());
     if (!def.found) return result;  // 別の形式のファイル。okにしない
     result.settingName = def.settingName;
+    result.track = {def.multiTrack, def.trackNum, def.trackInterval};
 
     const std::string installRootUtf8 = pluginRootUtf8.empty()
         ? rs::platform_text::WideToUtf8(ResolveInstallRootFromFilePath(path).wstring())

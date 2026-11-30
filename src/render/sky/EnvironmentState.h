@@ -135,6 +135,7 @@ struct EnvironmentState {
     // (星明かりと月明かりが受け持つ)。
     // 真になる条件は MakeEnvironmentState の1か所(IBL有効 かつ プラグインの空でない)。偽(RS_IBL=off・プラグインの空)のときは暗順応を使わない。
     bool adaptation = false;
+    bool photoExposure = false; // 撮影カメラの露出。暗順応の倍率と夜の環境光の下限を使わない
 };
 
 // skyMode の値からプラグインの空の要求を決める(大文字小文字を区別しない)。
@@ -145,7 +146,7 @@ bool PluginSkyRequestedFromEnvValue(const char* value, bool fallback);
 bool IblEnabledFromEnvValue(const char* value);
 
 // atmosphericPerspective の値から大気遠近を使うかを解釈する("off"のときだけ偽)。
-bool AerialPerspectiveEnabledFromEnvValue(const char* value);
+bool AerialPerspectiveEnabledFromEnv(const char* value);
 
 
 // heightFog の値から高さフォグを使うかを解釈する("off"のときだけ偽)。
@@ -161,7 +162,7 @@ bool StandardSkyPhotoFromEnvValue(const char* value);
 
 // RS_STANDARD_SKY_PHOTO の値から、写真を全方向に使うか。"sky"(大文字小文字を区別しない)のときだけ偽
 // (地平線より上の空の層だけ)。nullptr・それ以外は真(既定)。
-bool StandardSkyPhotoFullSphereFromEnvValue(const char* value);
+bool StandardSkyPhotoFullSphereFromEnv(const char* value);
 
 // 実際の太陽の方向(観測者から見た向き。Y-up)。写真の太陽との方位合わせに使う。
 struct SunToSunInput {
@@ -187,7 +188,7 @@ EnvironmentState MakeEnvironmentState(const RenderTuning& tuning, const Environm
                                       bool pluginSkyRequested = false,
                                       const char* standardSkyPhotoEnvValue = nullptr,
                                       const SunToSunInput& sunToSun = SunToSunInput{},
-                                      const MoonInput& moon = MoonInput{});
+                                      const MoonInput& moon = MoonInput{}, bool photoExposure = false);
 
 // 開発用環境変数(RS_IBL・RS_DEBUG_IBL・RS_STANDARD_SKY_PHOTO。初回の呼び出しで1回だけ読む)を使って組み立てる。
 // pluginSkyPreferred は --setting skyMode の指定(既定は真。偽は開発用に標準の空へ固定する)。
@@ -196,6 +197,6 @@ EnvironmentState BuildEnvironmentState(const RenderTuning& tuning, const Environ
                                        bool iblReady, const PluginSkyInput& pluginSky = PluginSkyInput{},
                                        bool pluginSkyPreferred = false,
                                        const SunToSunInput& sunToSun = SunToSunInput{},
-                                       const MoonInput& moon = MoonInput{});
+                                       const MoonInput& moon = MoonInput{}, bool photoExposure = false);
 
 } // namespace rs::render

@@ -77,7 +77,7 @@ PlacedIndividual PlacedIndividualFromJson(const nlohmann::json& json) {
             const float worldPosZ = json.at("worldAnchor").at("pos")[2].get<float>();
             result.worldPos = rs::core::Vec3(worldPosX, worldPosY, worldPosZ);
         } catch (const nlohmann::json::exception&) {
-            spdlog::warn("[manual_placement_overlay_serialize] 'worldPos' is invalid; using the default value.");
+            spdlog::warn("[manual_placement_overlay_serialize] 'worldPos'が不正なため、既定値を使います");
         }
     }
     if (result.hasWorldAnchor) result.worldYawDeg = JsonReadValue(json.at("worldAnchor"), "yaw", result.worldYawDeg, kLogTag);

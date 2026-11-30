@@ -94,6 +94,19 @@ struct BoxSelectUiState {
     float startX = 0.0f, startY = 0.0f;
     float endX = 0.0f, endY = 0.0f;
     void Clear() { *this = BoxSelectUiState{}; }
+    // 空所を押した位置から範囲選択の待機を始める。
+    void Arm(float x, float y) {
+        Clear();
+        armed = true;
+        startX = endX = x;
+        startY = endY = y;
+    }
+    // ドラッグが始まった。終点をいまの位置へ追従させる。
+    void Extend(float x, float y) {
+        active = true;
+        endX = x;
+        endY = y;
+    }
 };
 
 // ---- 配置物のedge沿い移動
@@ -114,9 +127,8 @@ struct PlacementDragUiState {
     float originLateralOffsetM = 0.0f;
     float previewLateralOffsetM = 0.0f;
     // ドラッグ開始時、選択中placementの現在のkeepUpright/verticalOffsetMを
-    // app層(EditorViewport.cpp)がplacementCacheから引き継いでおく(auto配置を
-    // 移動先の個体へそのまま渡すため、AddManualPlacement
-    // と同じ理由)。
+    // app層がplacementCacheから引き継いでおく。ドラッグ中のプレビュー描画にだけ使い、
+    // 移動の確定では個体の値を変えない。
     bool keepUpright = false;
     float verticalOffsetM = 0.0f;
 

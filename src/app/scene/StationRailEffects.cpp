@@ -41,9 +41,7 @@ bool ApplyStationRailEffects(rs::world::TrackGraph& graph, const rs::world::Scen
         if (effectors.empty()) continue;
         const rs::world::SceneEntity* entity = registry.FindEntity(slot.entityId);
         if (entity == nullptr || entity->sourceAddress.empty()) continue;
-        const rs::legacy_pi::SwitchResolver resolver = [&slot](const std::string& name) -> int32_t {
-            return slot.session.ResolveSwitch(name);
-        };
+        const rs::legacy_pi::SwitchResolver resolver = slot.session.Resolver();
         for (const RailEffectorDef& effector : effectors) {
             if (!rs::legacy_pi::IsTriggerActive(effector.trig, resolver)) continue;
             changed = ApplyOne(graph, entity->sourceAddress, effector, inUse) || changed;

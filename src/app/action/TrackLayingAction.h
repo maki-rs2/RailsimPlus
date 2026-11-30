@@ -36,7 +36,10 @@ struct TrackLayingViewModel {
     std::size_t nodeCount = 0;
     std::size_t edgeCount = 0;
     bool angleSnapEnabled = false;
+    bool cantEnabled = true;
     float angleSnapDegrees = 0.0f;
+    bool heightSnapEnabled = false;
+    float heightSnapMeters = 0.0f;
     int trackCount = 1;
     float trackSpacing = 0.0f;
     bool transitionEnabled = false;
@@ -68,7 +71,10 @@ public:
     void Undo();
     void Redo();
     void SetAngleSnapEnabled(bool enabled);
+    void SetCantEnabled(bool enabled);
     void SetAngleSnapDegrees(float degrees);
+    void SetHeightSnapEnabled(bool enabled);
+    void SetHeightSnapMeters(float meters);
     void SetTrackCount(int count);
     void SetTrackSpacing(float spacing);
     void SetTransition(bool enabled, rs::world::AlignmentSegment::TransitionShape shape);

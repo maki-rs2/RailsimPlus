@@ -61,8 +61,7 @@ void FrameRenderer::RecordLensFlare(const rs::rhi::CommandList& commandList, rs:
             headlights_, eye, input.cameraForward, input.frameIndex, frame);
         if (dropped > 0 && !headlightOverflowWarned_) {
             headlightOverflowWarned_ = true;
-            spdlog::warn("[lens_flare] headlight flares exceed the limits (lights {}, elements {}); "
-                         "the farther ones are not drawn",
+            spdlog::warn("[lens_flare] ヘッドライトのフレアが上限を超えたため、遠いものを切り捨てます(光源{}、要素{})",
                          rs::render::kMaxFlareLights, rs::render::kMaxFlareInstances);
         }
     }
@@ -79,6 +78,9 @@ void FrameRenderer::RecordLensFlare(const rs::rhi::CommandList& commandList, rs:
     // プラグインの空は固定の直射光の色を使うので、透過率は掛けない(メッシュの直射光と同じ扱い)。
     frame.sunAtmosphere = atmosphere_.Ready() && !environmentState_.pluginSky;
     frame.transmittanceSrvIndex = atmosphere_.TransmittanceSrvIndex();
+    // 雲が太陽を隠すと、フレアと白飛びも弱くなる。雲を描かない空(プラグインの空・品質なし)では掛けない。
+    frame.cloudSunSrvIndex = cloudPass_.SunTransmittanceSrvIndex();
+    frame.sunCloud = CloudsActive() && cloudTextures_.Ready() && frame.cloudSunSrvIndex != 0;
     // 光源の可視度がシーンの深度を読むので、描いている間だけ深度を読み取り用の状態にする。
     meshPipeline_.TransitionDepth(commandList, true);
     lensFlare_.Record(commandList, rtv, frame);

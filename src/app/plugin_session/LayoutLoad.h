@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../../core/LayoutWarning.h"
+
 #include <functional>
 #include <string>
 #include <unordered_set>
@@ -48,7 +50,7 @@ struct NormalizedLayout {
     rs::world::SolarOverrides solarOverrides;
     nlohmann::json formationDefsJson = nlohmann::json::array();
     nlohmann::json selectedFormationJson;
-    std::vector<std::string> warnings;
+    std::vector<rs::core::LayoutWarning> warnings;
     // 取り込み(.rs2)の時点で読めないと警告済みのレール系プラグインのフォルダ。
     // ApplyNormalizedLayoutは読み直さず、同じ警告を重ねて出さない。
     std::unordered_set<std::string> reportedTrackPluginFailures;

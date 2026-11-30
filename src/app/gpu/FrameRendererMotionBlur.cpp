@@ -32,7 +32,7 @@ std::optional<float> ShutterOverride() {
 
 bool FrameRenderer::InitMotionBlur(const rs::rhi::Device& device, const rs::rhi::SrvHeap& srvHeap) {
     if (!motionBlur_.Init(device, srvHeap, kSrvLayout.motionBlur)) {
-        spdlog::warn("[motion_blur] モーションブラーを初期化できなかったため、使えません");
+        spdlog::warn("[motion_blur] モーションブラーの初期化に失敗したため、無効にします");
         return false;
     }
     return true;
@@ -47,7 +47,7 @@ void FrameRenderer::UpdateMotionBlurResources() {
 
 void FrameRenderer::UpdateMotionBlurClock() {
     // 前回の呼び出しからの時間。ぼかさないフレームも含めて毎回更新し、初回(時刻が未設定)は基準のフレーム時間とみなす。
-    const auto now = std::chrono::steady_clock::now();
+    const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
     frame_.motionBlurFrameSeconds =
         lastMotionBlurTime_.time_since_epoch().count() == 0
             ? rs::render::kMotionBlurReferenceFrameSeconds

@@ -22,6 +22,25 @@
 #include "ViewportInput.h"
 
 namespace rs::app {
+namespace {
+
+// 編成を置くときに辿るScene群。アクティブSceneは編集中の最新のgraph(editor.graph)を、ほかは
+// セッションが持つgraphを引き、warpの端点では相手のSceneへ渡る。
+TrainPlacementScenes MakePlacementScenes(const EditorViewportContext& ctx) {
+    TrainPlacementScenes scenes;
+    const EditorViewportContext* const context = &ctx;
+    scenes.graphForScene = [context](size_t sceneIndex) -> const rs::world::TrackGraph* {
+        const LayoutSession& session = context->layoutSession;
+        if (sceneIndex == session.activeIndex) return &context->editor.graph;
+        if (sceneIndex < session.scenes.size()) return &session.scenes[sceneIndex].graph;
+        return nullptr;
+    };
+    scenes.warpLinks = &ctx.layoutSession.warpLinks;
+    scenes.headSceneIndex = ctx.layoutSession.activeIndex;
+    return scenes;
+}
+
+} // namespace
 
 void HandleTrainPlacementInput(const EditorViewportContext& ctx,
                                  const rs::app::ViewProjResult& vpr, rs::app::input::PointerPos mouse,
@@ -38,7 +57,7 @@ void HandleTrainPlacementInput(const EditorViewportContext& ctx,
     gEditor.hoveredEdge = rs::world::NilGuid();
 
     // 選択中の配置済み編成をDeleteキーで撤去する。テキスト入力中(編成名の
-    // InputText等)はキーボードがImGuiに取られているので反応させない。
+    // 入力欄等)はキーボードがUIに取られているので反応させない。
     if (ctx.input.Triggered(rs::app::input::InputAction::EditorDelete) &&
         gEditor.HasSelectedSceneEntity()) {
         const rs::world::SceneEntity* entity =
@@ -49,7 +68,6 @@ void HandleTrainPlacementInput(const EditorViewportContext& ctx,
             ctx.formationAction.RemoveGroup(trainId);
             gEditor.ClearSelectedSceneEntity();
             gEditor.hoveredSceneEntityId = rs::world::NilGuid();
-            ctx.log.push_back("[scene] 編成撤去");
         }
     }
 
@@ -72,6 +90,13 @@ void HandleTrainPlacementInput(const EditorViewportContext& ctx,
             if (entity != nullptr && !rs::world::GuidIsNil(entity->trainId)) ctx.trainPlacementUi.focusedTrainId = entity->trainId;
         }
         return;
+    }
+
+    // 列車に当たらない所をクリックしたら、選択中の列車と編成情報カードを外す。
+    // このあとレールへ編成を置くときは、置いた列車がカードの対象になる。
+    if (selectConfirmed) {
+        gEditor.ClearSelectedSceneEntity();
+        ctx.trainPlacementUi.focusedTrainId = rs::world::NilGuid();
     }
 
     const std::vector<FormationCar>& cars = ctx.selector.SelectedFormationCars();
@@ -108,7 +133,8 @@ void HandleTrainPlacementInput(const EditorViewportContext& ctx,
         preview.lengthM += car.frontLimit - car.tailLimit;
     }
     // 編成が軌道の終端にはみ出す位置、または他の編成と重なる位置は置けない。
-    const bool fitsOnTrack = CarsFitOnTrack(cars, preview.head, gEditor.graph);
+    const TrainPlacementScenes scenes = MakePlacementScenes(ctx);
+    const bool fitsOnTrack = CarsFitOnTrackInScenes(cars, preview.head, scenes);
     preview.blocked = !fitsOnTrack || ctx.sceneRenderer.WouldTrainOverlap(
         ctx.sceneRegistry, gEditor.graph, preview.head, preview.lengthM,
         ctx.layoutSession.activeIndex);
@@ -117,13 +143,11 @@ void HandleTrainPlacementInput(const EditorViewportContext& ctx,
     if (selectConfirmed) {
         const rs::world::TrackPosition head = preview.head;
         if (preview.blocked) {
-            ctx.log.push_back(fitsOnTrack ? "[scene] 編成配置: 0両(衝突のため配置できません)"
-                                          : "[scene] 編成配置: 0両(軌道の終端に収まらないため配置できません)");
+            gEditor.NoteOperationRejected();
             return;
         }
         TrainId trainId = rs::world::NilGuid();
-        const int placed = PlaceTrainRepeating(ctx.sceneRegistry, cars, head, gEditor.graph,
-                                                 ctx.layoutSession.activeIndex, &trainId);
+        const int placed = PlaceTrainInScenes(ctx.sceneRegistry, cars, head, scenes, &trainId);
         if (placed > 0) {
             ctx.trainPlacementUi.placedTrainIds.push_back(trainId);
             ctx.trainPlacementUi.focusedTrainId = trainId;
@@ -136,7 +160,6 @@ void HandleTrainPlacementInput(const EditorViewportContext& ctx,
                     ctx.sceneRenderer.DiaRuntime().TagRegistry());
             }
         }
-        ctx.log.push_back("[scene] 編成配置: " + std::to_string(placed) + "両");
     }
 }
 
@@ -148,14 +171,16 @@ void SyncTrainPlacementPreview(const EditorViewportContext& ctx) {
     // 置けない位置(他の編成との重なり・終端にはみ出し)では車両モデルを出さない。
     // 先頭の横棒(赤)だけが置けないことを示す。
     if (!preview.valid || preview.blocked || cars.empty()) {
-        ctx.sceneRenderer.SetTrainPlacementPreview(ctx.app, std::nullopt, ctx.log);
+        ctx.sceneRenderer.SetTrainPlacementPreview(ctx.app, std::nullopt);
         return;
     }
     SceneRenderer::TrainPreviewSpec spec;
     spec.cars = &cars;
     spec.graph = &ctx.editor.graph;
     spec.head = preview.head;
-    ctx.sceneRenderer.SetTrainPlacementPreview(ctx.app, spec, ctx.log);
+    const TrainPlacementScenes scenes = MakePlacementScenes(ctx);
+    spec.scenes = &scenes;
+    ctx.sceneRenderer.SetTrainPlacementPreview(ctx.app, spec);
 }
 
 } // namespace rs::app

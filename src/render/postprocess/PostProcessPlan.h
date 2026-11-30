@@ -91,9 +91,8 @@ struct PostProcessPlan {
 };
 
 // bloom は、設定がオンで、強さが0より大きく、トーンマップが素通し(TonemapMode::Off)でないときだけ走る。
-// 素通しは、プラグインの空が有効なときと、パススルー指定(--setting tonemap=off・スモークテスト)のとき。
-// RailSim II の見た目に合わせる経路に、新しい滲みを足さないための条件。
-// fxaa は、設定が FXAA なら素通しのときも走る(輪郭のギザギザは空の種類に関係なく出るため)。
+// 素通しは、パススルー指定(--setting tonemap=off・スモークテスト)のとき。出力の色をバイト値で判定するので、滲みを足さない。
+// fxaa は、設定が FXAA なら素通しのときも走る。
 PostProcessPlan PlanStages(const PostProcessSettings& settings, const PostProcessTuning& tuning,
                            const TonemapParams& tonemapParams);
 

@@ -174,7 +174,7 @@ bool EditorSectionEdit::EditFoldersOnEdges(Editor& editor,
     // 先に全edgeを確かめ、1本でも拒否なら何も変えない。
     for (const Guid& guid : edges) {
         const auto it = graph.edges.find(guid);
-        if (it == graph.edges.end() || it->second.centerlineOnly) continue;
+        if (it == graph.edges.end() || rs::world::IsCenterlineOnlyEdge(it->second)) continue;
         for (const auto& span : it->second.pluginSections.Spans()) {
             for (const std::string& folder : add) {
                 if (!has(span.value.plugins, folder) &&
@@ -188,7 +188,7 @@ bool EditorSectionEdit::EditFoldersOnEdges(Editor& editor,
     return edgeProps.SetEdgesProperty(
         editor, edges,
         [&](const TrackEdge& edge) -> std::optional<EdgePropertyDelta> {
-            if (edge.centerlineOnly) return std::nullopt;
+            if (rs::world::IsCenterlineOnlyEdge(edge)) return std::nullopt;
             rs::world::IntervalList<PluginSet> sections = edge.pluginSections;
             bool changed = false;
             for (std::size_t i = 0; i < sections.SpanCount(); ++i) {

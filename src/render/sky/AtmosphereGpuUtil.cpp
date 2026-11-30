@@ -87,7 +87,7 @@ ComPtr<ID3D12RootSignature> CreateAtmosphereRootSignatureTables(ID3D12Device* de
 
     ComPtr<ID3DBlob> signature, error;
     if (FAILED(D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &signature, &error))) {
-        if (error) spdlog::error("[atmosphere] rootsig: {}", static_cast<const char*>(error->GetBufferPointer()));
+        if (error) spdlog::error("[atmosphere] ルートシグネチャのシリアライズに失敗しました: {}", static_cast<const char*>(error->GetBufferPointer()));
         return nullptr;
     }
     ComPtr<ID3D12RootSignature> rootSig;

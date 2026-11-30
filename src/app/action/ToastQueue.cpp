@@ -23,9 +23,10 @@ bool IsValid(const ToastTuning& tuning) {
 
 ToastTuning ReadTuning(const nlohmann::json& root) {
     ToastTuning tuning;
-    tuning.infoSeconds = root.value("infoSeconds", tuning.infoSeconds);
-    tuning.warningSeconds = root.value("warningSeconds", tuning.warningSeconds);
-    tuning.errorSeconds = root.value("errorSeconds", tuning.errorSeconds);
+    rs::core::ReadFields(root, tuning,
+        "infoSeconds", &ToastTuning::infoSeconds,
+        "warningSeconds", &ToastTuning::warningSeconds,
+        "errorSeconds", &ToastTuning::errorSeconds);
     const int maxVisible = root.value("maxVisible", static_cast<int>(tuning.maxVisible));
     if (maxVisible <= 0) throw std::invalid_argument("maxVisible must be positive");
     tuning.maxVisible = static_cast<std::size_t>(maxVisible);
@@ -46,8 +47,8 @@ ToastTuning ToastTuning::FromJson(std::string_view json) {
 }
 
 const ToastTuning& ToastTuning::Embedded() {
-    static const ToastTuning tuning = ParseEmbedded();
-    return tuning;
+    static const ToastTuning kTuning = ParseEmbedded();
+    return kTuning;
 }
 
 ToastQueue::ToastQueue(ToastTuning tuning) : tuning_(std::move(tuning)) {

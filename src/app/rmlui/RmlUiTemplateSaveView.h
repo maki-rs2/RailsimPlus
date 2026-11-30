@@ -7,9 +7,11 @@
 
 #include "../workspace/ContextMenuCatalog.h"
 #include "../workspace/TemplateSavePresentation.h"
+#include "../workspace/WorkspaceShell.h"
 
 namespace Rml { class Context; class Event; }
 namespace rs::editor { class Editor; }
+namespace rs::world { class SceneRegistry; }
 namespace rs::app {
 class PluginSelector;
 class ToastQueue;
@@ -23,14 +25,15 @@ class RmlUiTemplateSaveView : public workspace::IContextMenuProvider {
 public:
     explicit RmlUiTemplateSaveView(ToastQueue& queue);
     // 保存が使う参照。呼び出し側が所有し、このビューより長く生きること。pluginRootsは登録順で、先頭の下へ保存する。
-    void Attach(rs::editor::Editor& editor, PluginSelector& selector, const std::vector<std::string>& pluginRoots);
+    void Attach(rs::editor::Editor& editor, PluginSelector& selector, const std::vector<std::string>& pluginRoots,
+                rs::world::SceneRegistry& registry);
     void RegisterModel(Rml::DataModelConstructor& constructor, Rml::Context& context);
     void RegisterPopups(RmlUiContextMenu& menu, RmlUiConfirmDialog& dialog);
     void Begin(workspace::TemplateSaveTarget target, const std::string& targetId);
     void Refresh();
-    void SetActive(bool rail, bool train);
+    void SetActive(std::optional<workspace::WorkMode> mode);
     bool CloseTransient();
-    bool IsEditingFormation() const { return !presentation_.formationId_.empty(); }
+    bool IsUsingNameInput(workspace::ContextMenuKind kind) const;
     void OnEdit(Rml::Event& event);
 
     bool TargetExists(workspace::ContextMenuKind kind, const std::string& targetId) const override;
@@ -40,17 +43,21 @@ public:
                       const std::string& targetId) override;
 
 private:
+    std::string EditingTargetKey();
+    std::string EditingTargetId();
+    std::string EditingDraft();
     void Run(const workspace::TemplateSaveRequest& request);
     void OpenOverwrite();
     ToastQueue& queue_;
     rs::editor::Editor* editor_ = nullptr;
     PluginSelector* selector_ = nullptr;
+    rs::world::SceneRegistry* sceneRegistry_ = nullptr;
     const std::vector<std::string>* pluginRoots_ = nullptr;
     workspace::TemplateSavePresentation presentation_;
     Rml::DataModelHandle modelHandle_;
     Rml::Context* context_ = nullptr;
     RmlUiConfirmDialog* dialog_ = nullptr;
     bool pendingFocus_ = false;
-    bool railActive_ = false;
+    std::optional<workspace::WorkMode> activeMode_;
 };
 } // namespace rs::app::rmlui

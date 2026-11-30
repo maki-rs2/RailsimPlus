@@ -17,17 +17,17 @@ inline constexpr double kAutoIsoMax = 6400.0;
 // 中央が重い。数が合わない・空・非有限の値を含むときは nullopt。
 std::optional<double> MeteredLuminance(std::span<const float> logLuminance, std::size_t width, std::size_t height);
 
-// ISO を求める調整値と固定の倍率(RenderTuning の値とトーンマップの露出から、呼ぶ側が詰める)。
+// ISO を求める調整値と、描画の単位から決まる基準係数。
 struct AutoIsoParams {
-    double targetBrightness = 0.2;   // 画面の目標の明るさ(測光した輝度 x トーンマップの露出 x 撮影カメラの倍率)
-    double tonemapExposure = 1.0;    // トーンマップの固定の露出倍率(撮影カメラの倍率を掛ける前)
+    double targetBrightness = 0.18;  // トーンマップ前の線形の目標値
+    double baseExposure = 1.0;       // PhotoBaseExposure が返す基準係数
     double followSeconds = 0.5;      // ISO が目標へ追いつく時定数[秒]。0 以下なら即座に合わせる
 };
 
-// 画面の明るさ(luminance x tonemapExposure x 撮影カメラの倍率)が targetBrightness になる ISO。
+// 画面の明るさ(luminance x baseExposure x t×ISO/N²)が targetBrightness になる ISO。
 // 撮影カメラの倍率は PhotoExposureMultiplier と同じ式で、絞りとシャッターを固定して ISO だけ動かす。
 // 結果は [kAutoIsoMin, kAutoIsoMax] に収める。luminance が 0 以下なら暗いものとして上限。
-// 引数が非有限、またはトーンマップの露出・目標が 0 以下のときは kDefaultIso。
+// 引数が不正、または基準係数・目標が 0 以下のときは kDefaultIso。
 double AutoIsoForLuminance(double luminance, double aperture, double shutterSeconds, const AutoIsoParams& params);
 
 // 決まった ISO を、対数(段)の空間で目標へなめらかに追わせる。最後に測った輝度を覚えているので、

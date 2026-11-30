@@ -2,17 +2,19 @@
 
 #include "OverlayLineTuning.h"
 
-#include "imgui.h"
+#include <algorithm>
 
+#include "../../core/DebugDraw.h"
 #include "../../editor/tool/Editor.h"
 
 namespace rs::app {
 
 namespace {
 
-// 四角の塗りと枠の色(ABGR)。
-constexpr ImU32 kBoxFillColor = IM_COL32(90, 160, 255, 40);
-constexpr ImU32 kBoxEdgeColor = IM_COL32(90, 160, 255, 200);
+// 四角の塗りと枠の色。
+constexpr uint32_t kBoxFillColor = rs::core::PackRgba(90, 160, 255, 40);
+constexpr uint32_t kBoxEdgeColor = rs::core::PackRgba(90, 160, 255, 200);
+constexpr float kBoxEdgeWidthPx = 1.0f;
 
 } // namespace
 
@@ -27,9 +29,10 @@ EdgePickEvent UpdateEdgePick(const EditorViewportContext& ctx, const rs::app::Vi
 
     bool pressedOnEmpty = pick.pressedOnEmpty;
     if (pick.reportPlainClick) {
-        const bool pressed = ctx.input.ButtonClicked(ctx.input.ButtonFor(rs::app::input::PointerAction::Select)) && !shift;
+        const bool pressed = ctx.input.ButtonClicked(ctx.input.ButtonFor(rs::app::input::PointerAction::Select)) &&
+                             (!shift || pick.shiftBoxSelect);
         pressedOnEmpty = pressed && !hasHovered;
-        if (pressed && hasHovered) {
+        if (pressed && hasHovered && !shift) {
             event.kind = EdgePickEvent::Kind::Click;
             event.edges.push_back(pick.hoveredEdge);
         }
@@ -40,26 +43,29 @@ EdgePickEvent UpdateEdgePick(const EditorViewportContext& ctx, const rs::app::Vi
     }
 
     if (pressedOnEmpty) {
-        box.Clear();
-        box.armed = true;
-        box.startX = box.endX = mouse.x;
-        box.startY = box.endY = mouse.y;
+        box.Arm(mouse.x, mouse.y);
     }
     if (!box.armed) return event;
 
     if (ctx.input.ButtonReleased(ctx.input.ButtonFor(rs::app::input::PointerAction::Select))) {
         if (box.active) {
             event.kind = EdgePickEvent::Kind::Box;
-            event.edges = editor.PickEdgesInRect(box.startX, box.startY, mouse.x, mouse.y, vpr.viewProj,
-                                                 ctx.width, ctx.height);
+            if (pick.selectInBox) pick.selectInBox(box.startX, box.startY, mouse.x, mouse.y);
+            else event.edges = editor.PickEdgesInRect(box.startX, box.startY, mouse.x, mouse.y, vpr.viewProj,
+                                                      ctx.width, ctx.height);
+        } else {
+            event.kind = EdgePickEvent::Kind::EmptyTap;
         }
         box.Clear();
         return event;
     }
     if (ctx.input.ButtonDragging(ctx.input.ButtonFor(rs::app::input::PointerAction::Select), OverlayLineTuning::Embedded().dragStartDistancePx)) {
-        box.active = true;
-        box.endX = mouse.x;
-        box.endY = mouse.y;
+        // 四角を描かないときは、ドラッグになった時点で待ちをやめる(離したときに空き地のクリックとして扱わない)。
+        if (!pick.boxSelect) {
+            box.Clear();
+            return event;
+        }
+        box.Extend(mouse.x, mouse.y);
     }
     return event;
 }
@@ -68,14 +74,19 @@ void CancelEdgePickIfReleased(const EditorViewportContext& ctx) {
     if (ctx.input.ButtonReleased(ctx.input.ButtonFor(rs::app::input::PointerAction::Select))) ctx.editor.boxSelectUi.Clear();
 }
 
-void DrawBoxSelect(const rs::editor::Editor& editor) {
+void DrawBoxSelect(const rs::editor::Editor& editor, rs::core::DebugDrawList& list) {
     const rs::editor::BoxSelectUiState& box = editor.boxSelectUi;
     if (!box.active) return;
-    ImDrawList* drawList = ImGui::GetForegroundDrawList();
-    const ImVec2 a(box.startX, box.startY);
-    const ImVec2 b(box.endX, box.endY);
-    drawList->AddRectFilled(a, b, kBoxFillColor);
-    drawList->AddRect(a, b, kBoxEdgeColor);
+    const rs::core::Vec2 min(std::min(box.startX, box.endX), std::min(box.startY, box.endY));
+    const rs::core::Vec2 max(std::max(box.startX, box.endX), std::max(box.startY, box.endY));
+    rs::core::DebugStyle fill;
+    fill.color = kBoxFillColor;
+    fill.widthPx = 0.0f;
+    list.AddScreenRect(min, max, fill);
+    rs::core::DebugStyle edge;
+    edge.color = kBoxEdgeColor;
+    edge.widthPx = kBoxEdgeWidthPx;
+    list.AddScreenRect(min, max, edge);
 }
 
 } // namespace rs::app

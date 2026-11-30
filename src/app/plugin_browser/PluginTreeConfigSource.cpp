@@ -29,13 +29,14 @@ std::optional<rs::legacy_layout::PluginTreeSet> LoadPluginTreeSet(const std::vec
     const std::optional<fs::path> path = SelectPluginTreeConfigPath(rootsUtf8);
     if (!path.has_value()) return std::nullopt;
 
-    std::vector<std::string> warnings;
+    std::vector<rs::core::LayoutWarning> warnings;
     std::optional<rs::legacy_layout::PluginTreeSet> trees = rs::legacy_layout::ParsePluginTreeFile(*path, warnings);
     if (!trees.has_value()) {
-        spdlog::warn("[plugin_browser] ディレクトリ分けのファイルを読めません: {}", path->string());
+        spdlog::warn("[plugin_browser] ディレクトリ分けのファイルを読めませんでした: {}", path->string());
         return std::nullopt;
     }
-    for (const std::string& warning : warnings) spdlog::warn("[plugin_browser] ディレクトリ分け: {}", warning);
+    for (const rs::core::LayoutWarning& warning : warnings)
+        spdlog::warn("[plugin_browser] ディレクトリ分け: {}: {}", warning.summary, warning.detail);
     return trees;
 }
 
@@ -46,7 +47,7 @@ std::map<std::string, std::string> LoadConfigSelectedPlugins(const std::vector<s
     const std::optional<std::vector<std::pair<std::string, std::string>>> parsed =
         rs::legacy_layout::ParseSelectedPluginFile(*path);
     if (!parsed.has_value()) {
-        spdlog::warn("[plugin_browser] 選択中プラグインの設定を読めません: {}", path->string());
+        spdlog::warn("[plugin_browser] 選択中プラグインの設定を読めませんでした: {}", path->string());
         return selected;
     }
     for (const auto& [kind, name] : *parsed) {

@@ -41,7 +41,6 @@ void RmlUiRenderSettingsView::RegisterModel(Rml::DataModelConstructor& construct
         handle.RegisterMember("key", &RenderSettingRowView::key);
         handle.RegisterMember("kind", &RenderSettingRowView::kind);
         handle.RegisterMember("tab", &RenderSettingRowView::tab);
-        handle.RegisterMember("section", &RenderSettingRowView::section);
         handle.RegisterMember("label", &RenderSettingRowView::label);
         handle.RegisterMember("note", &RenderSettingRowView::note);
         handle.RegisterMember("disabled", &RenderSettingRowView::disabled);
@@ -115,7 +114,7 @@ void RmlUiRenderSettingsView::OnToggle(Rml::Event& event, const Rml::VariantList
     const RenderSettingRow* const row = FindRenderSettingRow(FirstEventArgument<Rml::String>(arguments, Rml::String()));
     if (element == nullptr || row == nullptr || row->kind != RenderSettingKind::Toggle) return;
     RenderSettingsAction action(*refs_);
-    const bool enabled = element->HasAttribute("checked");
+    const bool enabled = IsChecked(element);
     // 画面の値を書き戻しただけのchangeでは書き込まない。
     if ((row->get(action.ViewModel()) != 0) == enabled) return;
     ApplyRenderSettingToggle(row->key, enabled, action);

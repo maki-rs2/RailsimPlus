@@ -12,7 +12,7 @@ constexpr const char* kLogTag = "platform_stop_info_serialize";
 DiaAction DiaActionFromJson(const nlohmann::json& json) {
     const std::string value = JsonReadValue(json, "action", std::string("stop"), kLogTag);
     if (const std::optional<DiaAction> action = DiaActionFromKey(value)) return *action;
-    spdlog::warn("[platform_stop_info_serialize] unknown action '{}'; using Stop.", value);
+    spdlog::warn("[platform_stop_info_serialize] 未知のaction '{}'のため、Stopを使います", value);
     return DiaAction::Stop;
 }
 
@@ -32,7 +32,7 @@ DiaTimeType DiaTimeTypeFromJson(const nlohmann::json& json) {
         return DiaTimeType::AbsoluteTimeOfDay;
     }
     if (value != "elapsedFromArrival") {
-        spdlog::warn("[platform_stop_info_serialize] unknown timeType '{}'; using ElapsedFromArrival.", value);
+        spdlog::warn("[platform_stop_info_serialize] 未知のtimeType '{}'のため、ElapsedFromArrivalを使います", value);
     }
     return DiaTimeType::ElapsedFromArrival;
 }
@@ -104,7 +104,7 @@ RunInfoChange::Field RunInfoChangeFieldFromJson(const nlohmann::json& json) {
         return RunInfoChange::Field::DutyNumber;
     }
     if (value != "type") {
-        spdlog::warn("[platform_stop_info_serialize] unknown runInfoChange field '{}'; using type.", value);
+        spdlog::warn("[platform_stop_info_serialize] 未知のrunInfoChangeフィールド'{}'のため、typeを使います", value);
     }
     return RunInfoChange::Field::Type;
 }

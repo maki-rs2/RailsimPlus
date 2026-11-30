@@ -8,6 +8,8 @@
 //
 #pragma once
 
+#include "../../core/LayoutWarning.h"
+
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -35,6 +37,6 @@ struct TrainGroupTemplateDef {
 // warnings には DatafileHeader/TrainGroupTemplate ブロック不在等の診断メッセージを
 // 追記する(エラーにはしない)。
 TrainGroupTemplateDef ParseTrainGroupTemplate(const rs::legacy_pi::PiDocument& doc,
-                                              std::vector<std::string>& warnings);
+                                              std::vector<rs::core::LayoutWarning>& warnings);
 
 } // namespace rs::legacy_layout

@@ -58,7 +58,7 @@ bool ParticlePass::Init(const rs::rhi::Device& device, const rs::rhi::SrvHeap& s
     for (std::uint32_t ring = 0; ring < kRingSize; ++ring) {
         if (!CreatePooledUploadBuffer(impl->device, bytes, impl->buffers[ring]) ||
             FAILED(impl->buffers[ring]->Map(0, nullptr, &impl->mapped[ring]))) {
-            spdlog::error("[particle] instance upload buffer creation or mapping failed");
+            spdlog::error("[particle] インスタンスのアップロードバッファの作成またはMapに失敗しました");
             return false;
         }
         impl->buffers[ring]->SetName(L"ParticleInstances");
@@ -95,7 +95,7 @@ bool ParticlePass::UploadTexture(std::uint32_t slot, const ImageData& image) {
                          impl_->firstTextureSrvIndex + slot, true);
         return true;
     } catch (const std::exception& error) {
-        spdlog::warn("[particle] texture upload failed: {}", error.what());
+        spdlog::warn("[particle] テクスチャのアップロードに失敗しました: {}", error.what());
         return false;
     }
 }
@@ -129,6 +129,9 @@ void ParticlePass::Record(const rs::rhi::CommandList& commandList, rs::rhi::CpuD
     constants.indices[2] = frame.iblEnabled ? 1u : 0u;
     constants.indices[3] = DepthSrvIndex();
     std::memcpy(constants.adaptation, frame.adaptation, sizeof(frame.adaptation));
+    constants.cameraHeightM = frame.cameraHeightM;
+    std::memcpy(constants.cloudShadowArea, frame.cloudShadowArea, sizeof(frame.cloudShadowArea));
+    std::memcpy(constants.cloudShadowIndex, frame.cloudShadowIndex, sizeof(frame.cloudShadowIndex));
     ID3D12GraphicsCommandList* list = commandList.Native();
     const D3D12_CPU_DESCRIPTOR_HANDLE rtvHandle = {rtv.ptr};
     const D3D12_CPU_DESCRIPTOR_HANDLE depthHandle = {depthDsv.ptr};

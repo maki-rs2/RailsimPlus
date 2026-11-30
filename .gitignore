@@ -13,8 +13,6 @@ build-lint/
 # ビルド・スモークテスト・診断実行の出力ログ(調査中に量産される作業ファイル)
 *.log
 
-# ImGuiが実行時に自動保存するUIレイアウト(意味のある差分にならない)
-imgui.ini
 
 # 手元の権限設定(個人のパスが入る)
 .claude/settings.local.json
@@ -23,6 +21,11 @@ imgui.ini
 crashlog.txt
 *.pdb
 verify_*.obj
+
+# 公開リポジトリに含めないアセット(cmake/LocalOnlyAssets.txt と合わせる)。
+# 開発用では追跡済みなので影響せず、書き出し先の公開用で無視される。
+assets/sounds/ui/focus.wav
+assets/sounds/ui/shutter.wav
 
 # Pythonの実行キャッシュ
 __pycache__/

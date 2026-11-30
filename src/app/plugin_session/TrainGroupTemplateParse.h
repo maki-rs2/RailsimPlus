@@ -7,6 +7,8 @@
 //
 #pragma once
 
+#include "../../core/LayoutWarning.h"
+
 #include <cstddef>
 #include <string>
 #include <vector>
@@ -20,7 +22,7 @@ struct TrainGroupTemplateParseResult {
     std::string formationName;            // テンプレートのファイル名(拡張子なし)
     std::string installRootUtf8;          // Train/<プラグイン名>を探すルート
     std::vector<FormationCarSpec> cars;   // テンプレートの記載順(プラグイン名は未解決)
-    std::vector<std::string> warnings;
+    std::vector<rs::core::LayoutWarning> warnings;
 };
 
 // pluginRootUtf8が空なら、templatePathUtf8の親の親をinstallRootとする。

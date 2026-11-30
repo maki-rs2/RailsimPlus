@@ -6,6 +6,7 @@
 #include <d3d12.h>
 #include <dxcapi.h>
 #include <wrl/client.h>
+#include "../rhi/NativeTypes.h"
 
 namespace rs::render {
 
@@ -27,7 +28,7 @@ struct MeshShaderBlobs {
 };
 
 bool CompileMeshShaders(MeshShaderBlobs& out);
-D3D12_SHADER_BYTECODE Bytecode(const Microsoft::WRL::ComPtr<IDxcBlob>& blob);
+rs::rhi::GpuShaderBytecode Bytecode(const Microsoft::WRL::ComPtr<IDxcBlob>& blob);
 
 } // namespace rs::render
 

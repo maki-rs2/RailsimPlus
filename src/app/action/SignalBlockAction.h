@@ -29,7 +29,7 @@ namespace rs::app {
 // 置けない理由の日本語の文。Noneは空文字を返す。
 const char* SpeedSignalPlacementText(rs::world::SpeedSignalPlacementError error);
 
-// 信号の現示の表示文(例「現示: 段2(45 km/h)」)。ImGui版とRmlUi版で共用する。
+// 信号の現示の表示文(例「現示: 段2(45 km/h)」)。RmlUiの表示に使う。
 // 状態がある(走行中に計算済み)信号は、強制R・在線中・段kのいずれかと速度。
 // 状態が無い信号は最上段の速度、stagesが空なら制限なし。
 std::string SignalAspectDisplayText(const rs::sim::SignalAspectRuntime& runtime,
@@ -38,42 +38,42 @@ std::string SignalAspectDisplayText(const rs::sim::SignalAspectRuntime& runtime,
 // 信号の種別の日本語名(主信号・中継信号・遠方信号・入換信号)。
 const char* SpeedSignalKindText(rs::world::SpeedSignalKind kind);
 
-struct SignalBlockStageViewModel {
-    int speedKmh = 0;
-    int sidecarIndex = 0;
-};
-
-struct SignalBlockSignalRowViewModel {
-    rs::world::Guid guid = rs::world::NilGuid();
-    int direction = +1;  // edgeのs軸に対する向き(+1=順、-1=逆)
-    rs::world::SpeedSignalKind kind = rs::world::SpeedSignalKind::Main;
-    std::string pluginName;  // 信号プラグインのフォルダ末尾(未設定なら空)
-    std::vector<SignalBlockStageViewModel> stages;  // 信号の段(速度の昇順。先頭の0は外せない)
-    std::vector<int> addableSpeeds;  // 足せる段の速度[km/h]。プラグインが無い/読めない信号は空
-    bool forcedRed = false;          // 手動の強制R(実行時だけの状態)
-    bool entryPermitted = false;     // 手動の進入許可(実行時だけの状態)
-    std::string aspectText;          // 現示の表示文(SignalAspectDisplayText)
-};
-
-struct SignalBlockSelectedBlockViewModel {
-    bool visible = false;
-    std::size_t edgeCount = 0;
-    std::vector<SignalBlockSignalRowViewModel> signals;
-};
-
 struct SignalBlockViewModel {
+    struct Stage {
+        int speedKmh = 0;
+        int sidecarIndex = 0;
+    };
+
+    struct SignalRow {
+        rs::world::Guid guid = rs::world::NilGuid();
+        int direction = +1;  // edgeのs軸に対する向き(+1=順、-1=逆)
+        rs::world::SpeedSignalKind kind = rs::world::SpeedSignalKind::Main;
+        std::string pluginName;  // 信号プラグインのフォルダ末尾(未設定なら空)
+        std::vector<Stage> stages;  // 信号の段(速度の昇順。先頭の0は外せない)
+        std::vector<int> addableSpeeds;  // 足せる段の速度[km/h]。プラグインが無い/読めない信号は空
+        bool forcedRed = false;          // 手動の強制R(実行時だけの状態)
+        bool entryPermitted = false;     // 手動の進入許可(実行時だけの状態)
+        std::string aspectText;          // 現示の表示文(SignalAspectDisplayText)
+    };
+
+    struct SelectedBlock {
+        bool visible = false;
+        std::size_t edgeCount = 0;
+        std::vector<SignalRow> signals;
+    };
+
     std::optional<workspace::RailLabelAnchor> candidateAnchor;
     std::vector<workspace::RailLabelCandidate> ownerCandidates;
     rs::editor::SignalBlockArmedAction armedAction = rs::editor::SignalBlockArmedAction::None;
     // 「閉塞にする」を押せるか(どの閉塞も選んでおらず、レールを選んでいる)と、選んでいるレールの本数。
     bool canCreateBlockFromSelection = false;
     size_t selectedEdgeCount = 0;
-    SignalBlockSelectedBlockViewModel selectedBlock;
+    SelectedBlock selectedBlock;
     // 閉塞に属さない表示専用の信号(中継・遠方・入換)。
-    std::vector<SignalBlockSignalRowViewModel> displayOnlySignals;
+    std::vector<SignalRow> displayOnlySignals;
     // 信号の配置待ち中に、ホバー位置へ置けない理由。置ける/対象なしのときは空。
     std::string placeBlockedMessage;
-    // 選択中の信号プラグイン(未選択なら空)とその表示名、直前の選択が拒否された理由(無ければ空)。
+    // 選択中の信号プラグイン(未選択なら空)とその表示名、直前の選択が拒否された理由の翻訳キー(無ければ空)。
     std::string signalPluginFolder;
     std::string signalPluginName;
     std::string signalPluginError;
@@ -108,7 +108,7 @@ public:
     void Disarm();
 
     // 信号プラグイン(editor.signalPluginFolderの唯一の書き込み口)を選ぶ。station.jsonの速度表を
-    // 検証し、通ったときだけフォルダを入れてエラーを消す。落ちたら理由を日本語で返し、
+    // 検証し、通ったときだけフォルダを入れてエラーを消す。落ちたら理由の翻訳キーを返し、
     // フォルダは変えない(理由はeditor.signalPluginErrorにも残す)。通れば空文字を返す。
     std::string SelectSignalPlugin(const std::string& folderUtf8);
 
@@ -154,7 +154,7 @@ public:
     void SetSpeedSignalEntryPermit(const rs::world::Guid& signalGuid, bool permitted);
     SignalBlockViewModel ViewModel() const;
     // 信号1本の行(種別・向き・段・足せる速度・手動の強制R・現示の文)。閉塞に属すかによらず作れる。
-    SignalBlockSignalRowViewModel SignalRow(const rs::world::SpeedSignal& signal) const;
+    SignalBlockViewModel::SignalRow SignalRow(const rs::world::SpeedSignal& signal) const;
 
 private:
 

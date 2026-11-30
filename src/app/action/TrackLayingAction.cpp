@@ -21,6 +21,7 @@ void TrackLayingAction::SelectTool(bool placeMode) {
     const rs::editor::ToolMode mode =
         placeMode ? rs::editor::ToolMode::PlaceArc : rs::editor::ToolMode::Select;
     if (editor_.mode == mode) return;
+    editor_.layingArrowMode = false;
     // ツール切替時は敷設途中の状態を完全に解除する。
     editor_.CancelPlacement();
     editor_.mode = mode;
@@ -40,9 +41,22 @@ void TrackLayingAction::SetAngleSnapEnabled(bool enabled) {
     editor_.SetLayingSetting(&rs::editor::TrackLayingSettings::angleSnapEnabled, enabled);
 }
 
+void TrackLayingAction::SetCantEnabled(bool enabled) {
+    editor_.SetLayingSetting(&rs::editor::TrackLayingSettings::cantEnabled, enabled);
+}
+
 void TrackLayingAction::SetAngleSnapDegrees(float degrees) {
     editor_.SetLayingSetting(&rs::editor::TrackLayingSettings::angleSnapDeg,
                              rs::editor::TrackLayingSettings::ClampAngleSnapDegrees(degrees));
+}
+
+void TrackLayingAction::SetHeightSnapEnabled(bool enabled) {
+    editor_.SetLayingSetting(&rs::editor::TrackLayingSettings::heightSnapEnabled, enabled);
+}
+
+void TrackLayingAction::SetHeightSnapMeters(float meters) {
+    editor_.SetLayingSetting(&rs::editor::TrackLayingSettings::heightSnapM,
+                             rs::editor::TrackLayingSettings::ClampHeightSnapM(meters));
 }
 
 void TrackLayingAction::SetTrackCount(int count) {
@@ -87,7 +101,10 @@ TrackLayingViewModel TrackLayingAction::ViewModel() const {
     viewModel.edgeCount = editor_.graph.edges.size();
 
     viewModel.angleSnapEnabled = editor_.layingSettings.angleSnapEnabled;
+    viewModel.cantEnabled = editor_.layingSettings.cantEnabled;
     viewModel.angleSnapDegrees = editor_.layingSettings.angleSnapDeg;
+    viewModel.heightSnapEnabled = editor_.layingSettings.heightSnapEnabled;
+    viewModel.heightSnapMeters = editor_.layingSettings.heightSnapM;
     viewModel.trackCount = editor_.layingSettings.trackCount;
     viewModel.trackSpacing = editor_.layingSettings.trackSpacing;
     viewModel.transitionEnabled = editor_.layingSettings.transEnabled;

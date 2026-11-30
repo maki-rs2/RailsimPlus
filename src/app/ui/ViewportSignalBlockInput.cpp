@@ -1,4 +1,5 @@
 #include "EditorViewport.h"
+#include "../plugin_session/LayoutSession.h"
 
 #include <memory>
 
@@ -73,9 +74,16 @@ void HandleSignalBlockInput(const EditorViewportContext& ctx, const rs::app::Vie
 
     EdgePickInput pick;
     pick.reportPlainClick = true;
+    pick.boxSelect = false;
     pick.hoveredEdge = edge;
     const EdgePickEvent event = UpdateEdgePick(ctx, vpr, mouse, pick);
     if (!event.Any()) return;
+    // 空き地を動かさずにクリックしたら、選択中の閉塞とレールの選択を外す。
+    if (event.kind == EdgePickEvent::Kind::EmptyTap) {
+        editor.ClearSelectedBlock();
+        editor.ClearSelectedEdge();
+        return;
+    }
 
     const rs::world::Block* block = rs::world::FindBlock(editor.graph, editor.selectedBlock);
     if (block == nullptr) {

@@ -172,7 +172,7 @@ void PluginCatalogScanner::Tick(PluginCatalog& catalog, const FrameBudget& budge
         const long long elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
                                         std::chrono::steady_clock::now() - startTime_)
                                         .count();
-        spdlog::info("[catalog] scanned {} entries in {} ms (roots={})", catalog.Entries().size(), elapsedMs,
+        spdlog::info("[catalog] {}件を{}msで走査しました(roots={})", catalog.Entries().size(), elapsedMs,
                      rootCount_);
     }
 }

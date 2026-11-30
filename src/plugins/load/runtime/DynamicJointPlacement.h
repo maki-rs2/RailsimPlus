@@ -42,17 +42,22 @@ std::vector<rs::core::Mat4> UpdatePartMoverLocals(
 
 namespace rs::app {
 
+struct SystemJointFrames;
+
 // plugin.def.parts と同じ並びで、各パーツの「今フレームのワールド行列
 // (自身のmover適用 × Joint3D階層合成)」を返す。moverRuntimes は
 // plugin.def.parts と同じ並びの配列(PluginSession::moverRuntimes)を想定し、
 // GroupCount()>0 のパーツについて UpdateActivation/Update/ComposeLocal を
-// 呼ぶ副作用を持つ(アニメ位相を進める。1フレームにつき1回だけ呼ぶこと)。
+// 呼ぶ副作用を持つ(アニメ位相を進めるため、同じ更新の中で重複して呼ばないこと)。
+// partSystemFrames は parts と同じ並びの基準姿勢。指定があれば systemFrames より優先する。
 std::vector<rs::core::Mat4> ResolveDynamicPartWorlds(
     const rs::legacy_pi::PluginDefinition& def,
     std::vector<rs::legacy_plugin::PartMoverRuntime>& moverRuntimes,
     const rs::legacy_pi::SwitchResolver& resolve, uint64_t switchGeneration, float dt,
     float dynamicRotateSpeedScale, double clockSecondsOfDay,
-    const rs::legacy_plugin::TrackingMoveContext* tracking = nullptr);
+    const rs::legacy_plugin::TrackingMoveContext* tracking = nullptr,
+    const SystemJointFrames* systemFrames = nullptr,
+    const std::vector<SystemJointFrames>* partSystemFrames = nullptr);
 
 // 静的インスタンス化の焼き込み用。moverRuntimesをBuildし直し(前回の位相を引き継がない)、
 // 発動判定(UpdateActivation)の後、Pre/ReverseDelayと位相をすべて目標まで進め切ってから

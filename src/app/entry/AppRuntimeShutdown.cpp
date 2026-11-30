@@ -15,18 +15,16 @@ namespace rs::app {
 void ShutdownAppRuntime(AppRuntimeGlobals& globals, AppRuntimeState& state) {
     GetParsedPluginCache().CancelPrefetch();
     if (state.tracksCrashMarker && !state.deviceLostExit && !ClearCrashMarker(state.autoRecoveryRoot)) {
-        spdlog::warn("[autorecover] could not clear crash marker");
+        spdlog::warn("[autorecover] クラッシュマーカーの削除に失敗しました");
     }
-    if (UsesRmlUi(state.cli)) {
-        // RmlUiIntegration::Shutdown()はGPUがアイドルなことが前提なので、解放の前に完了を待つ。
-        globals.app.WaitForGpu();
-        globals.app.SetRmlUiIntegration(nullptr);
-        state.mainWindow.SetRmlUiIntegration(nullptr);
-        state.rmlUiIntegration.Shutdown();
-    }
-    ShutdownGraphicsAndImGui(globals.app);
+    // RmlUiIntegration::Shutdown()はGPUがアイドルなことが前提なので、解放の前に完了を待つ。
+    globals.app.WaitForGpu();
+    globals.app.SetRmlUiIntegration(nullptr);
+    state.mainWindow.SetRmlUiIntegration(nullptr);
+    state.rmlUiIntegration.Shutdown();
+    ShutdownGraphics(globals.app);
     state.mainWindow.Destroy();
-    spdlog::info("clean exit");
+    spdlog::info("[app] 正常に終了しました");
 }
 
 } // namespace rs::app

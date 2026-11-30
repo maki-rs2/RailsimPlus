@@ -1,4 +1,5 @@
 #include "LayoutDocumentController.h"
+#include "../action/LayoutActionErrorText.h"
 
 #include <filesystem>
 #include <format>
@@ -13,7 +14,6 @@
 #include "../rmlui/RmlUiIntegration.h"
 #include "../settings/UserSettings.h"
 #include "../ui/LoadProgressText.h"
-#include "../ui/UiPanels.h"
 #include "../workspace/WorkspaceShell.h"
 #include "../../platform/text/Encoding.h"
 
@@ -59,7 +59,7 @@ void LayoutDocumentController::Tick(const LayoutDocumentServices& services) {
     const std::string recentToAdd = std::exchange(recentToAddUtf8_, {});
     if (!recentToAdd.empty()) {
         AddRecentLayout(services.userSettings.recentLayouts, recentToAdd);
-        SaveUserSettingsOrWarn(services.userSettings, "Failed to save user settings after updating recent layouts.");
+        SaveUserSettingsOrWarn(services.userSettings, "ユーザー設定の保存に失敗しました(最近使ったレイアウトの更新後)");
     }
     if (std::optional<bool> ok = std::exchange(saveFinished_, std::nullopt)) {
         Apply(flow_.OnSaveFinished(*ok), services);
@@ -122,7 +122,8 @@ void LayoutDocumentController::OnLayoutFinished(const FinishedLayoutResult& fini
 
 void LayoutDocumentController::UpdateLoadingDisplay(const LayoutDocumentServices& services) {
     rmlui::RmlUiLoadingView& loading = services.rmlUi.WorkspaceView()->Loading();
-    const bool busy = IsBusy(services);
+    // 列車の配置やスイッチの変更で動く読込ジョブは、画面に出さない(鑑賞へも戻さない)。
+    const bool busy = deferredLoad_.has_value() || services.action.IsLayoutLoading();
     if (!busy) {
         loading.Set(false, {}, 0.0f, {});
         loadingDisplayed_ = false;
@@ -226,7 +227,7 @@ void LayoutDocumentController::OpenFilesScreen(bool saveAs, const LayoutDocument
     } else {
         // 名前を付けて保存は保存先のフォルダへ保存するので、別の場所も混ざる上の段はロードのときだけ出す。
         if (RemoveMissingRecentLayouts(services.userSettings.recentLayouts)) {
-            SaveUserSettingsOrWarn(services.userSettings, "Failed to save user settings after pruning recent layouts.");
+            SaveUserSettingsOrWarn(services.userSettings, "ユーザー設定の保存に失敗しました(最近使ったレイアウトの整理後)");
         }
         view.LayoutFiles().SetContent(rmlui::LayoutFilesMode::Load,
                                       ListExistingLayouts(services.userSettings.recentLayouts), std::move(folder), {},

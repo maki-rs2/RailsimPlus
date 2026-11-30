@@ -13,7 +13,11 @@
 namespace rs::legacy_plugin {
 
 // キャッシュと比較に使う絶対パス。区切り・末尾の区切り・大文字小文字を揃える。
+// 絶対パスの結果は覚えておく。どのスレッドから呼んでもよい。
 std::string NormalizePluginFolderKey(const std::string& folderUtf8);
+
+// 覚えている結果を捨てる。フォルダの実体が変わりうる再走査のときに呼ぶ。
+void ClearPluginFolderKeyCache();
 
 // 大文字小文字を区別しない文字列比較(0で一致)。
 int CompareNoCase(const wchar_t* a, const wchar_t* b);

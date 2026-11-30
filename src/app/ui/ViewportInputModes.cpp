@@ -1,6 +1,5 @@
 #include "ViewportInputInternal.h"
-
-#include "imgui.h"
+#include "../plugin_session/LayoutSession.h"
 
 #include <algorithm>
 #include <cmath>
@@ -24,6 +23,7 @@
 #include "NodeDragInput.h"
 #include "PlacementDragInput.h"
 #include "ViewportSectionOverlay.h"
+#include "ViewportPointer.h"
 
 namespace rs::app {
 
@@ -32,12 +32,9 @@ namespace {
 // folderUtf8の複線一括本数(RailSim II の TrackNum、TrackPluginPlacement.hのMultiTrackNumと
 // 同じ規約)。手動追加時にtrackNum>1なら中心線edgeへretargetするか判定するために
 // 使う(ResolveCenterlineEdgeForと組み合わせ)。
-int ResolveFolderTrackNum(const std::string& folderUtf8,
-                         const std::vector<rs::app::TrackPluginEntry>& entries) {
-    for (const rs::app::TrackPluginEntry& e : entries) {
-        if (e.folderUtf8 == folderUtf8) return rs::app::MultiTrackNum(e.def, e.type);
-    }
-    return 1;
+int ResolveFolderTrackNum(const std::string& folderUtf8, const rs::app::PluginSelector& selector) {
+    const rs::app::TrackPluginEntry* entry = selector.FindTrackPluginEntry(folderUtf8);
+    return entry ? rs::app::MultiTrackNum(entry->def, entry->type) : 1;
 }
 
 } // namespace
@@ -52,7 +49,13 @@ void HandlePlaceArcModeInput(const EditorViewportContext& ctx, const rs::app::Vi
         gEditor.OnClickScreen(mouse.x, mouse.y, vpr.viewProj, gCurWidth, gCurHeight);
     }
     // 取り消しは、右ボタンを短く押して離したときだけ。長押し・ドラッグ(視点操作)では解除しない。
-    if (ctx.input.ButtonTapped(ctx.input.ButtonFor(rs::app::input::PointerAction::Cancel))) {
+    const bool arrowMode = UsesCenteredLayingPointer(gEditor.mode, ctx.viewOperation, gEditor.layingArrowMode);
+    const bool backKey = arrowMode && ctx.input.Triggered(rs::app::input::InputAction::EditorLayingBack);
+    const bool cancelTapped = ctx.input.ButtonTapped(ctx.input.ButtonFor(rs::app::input::PointerAction::Cancel));
+    // 矢印モードでは、戻すものが無い(敷設の途中でない)ときの右クリックで矢印モードを抜ける。
+    if (cancelTapped && arrowMode && !gEditor.IsPlacingArc()) {
+        gEditor.layingArrowMode = false;
+    } else if (cancelTapped || backKey) {
         gEditor.CancelPlacement();
     }
 }
@@ -71,12 +74,11 @@ bool HandleSectionSplitModeInput(const EditorViewportContext& ctx,
     gEditor.sectionEditUi.splitHoverValid = false;
     if (gEditor.SectionTargetEdge() != rs::world::NilGuid()) {
         double hoverS = 0.0;
-        if (gEditor.ProjectSOnEdge(gEditor.SectionTargetEdge(), ray, mouse.x, mouse.y, vpr.viewProj,
-                                    gCurWidth, gCurHeight, hoverS)) {
+        if (gEditor.ProjectSOnEdge(gEditor.SectionTargetEdge(), ray, hoverS)) {
             const auto edgeIt = gEditor.graph.edges.find(gEditor.SectionTargetEdge());
             if (edgeIt != gEditor.graph.edges.end() && !edgeIt->second.spline.empty()) {
                 const double edgeLen =
-                    static_cast<double>(edgeIt->second.spline.back().s);
+                    rs::world::EdgeLength(edgeIt->second);
                 hoverS = std::clamp(hoverS, 0.0, edgeLen);
                 if (gEditor.sectionEditUi.boundaryDragActive) {
                     // 掴んでいる間はゲート無しでedgeへ追従させ続ける。
@@ -86,7 +88,6 @@ bool HandleSectionSplitModeInput(const EditorViewportContext& ctx,
                         rs::world::EvaluateAt(edgeIt->second, hoverS, +1);
                     const rs::core::Vec3 hoverWorld =
                         frame.pos + frame.up * edgeIt->second.railTopLift;
-                    ImVec2 hoverScreen;
                     const rs::core::ProjectedPoint pp = rs::core::ProjectToScreen(
                         hoverWorld, vpr.viewProj, gCurWidth, gCurHeight);
                     if (pp.Visible()) {
@@ -182,8 +183,7 @@ void HandlePlacementAddModeInput(const EditorViewportContext& ctx,
     // 掴んでしまわないようにするため)。
     // 配置物ヒット時は選択/ドラッグを優先し(Sceneryモードの「配置物ヒット
     // 優先」規約と統一)、ヒットしなかった場合のみedgeクリックで新規追加する。
-    const bool placementConsumed =
-        HandlePlacementPickAndDrag(ctx, vpr, mouse, leftClickForEditor);
+    const bool placementConsumed = UpdatePlacementInteraction(ctx, vpr, mouse, leftClickForEditor);
     if (leftClickForEditor && !placementConsumed && !gEditor.placementDragUi.active &&
         !gEditor.placementAddFolder.empty()) {
         double s = 0.0;
@@ -194,15 +194,13 @@ void HandlePlacementAddModeInput(const EditorViewportContext& ctx,
             // retargetする。実レールへそのままアンカーすると
             // 配線(WalkPoleRuns)や複線ルーティングに乗らない
             // (複線用架線柱=PoleInfo.TrackNum=2が該当する)。
-            const int trackNum = ResolveFolderTrackNum(gEditor.placementAddFolder,
-                                                       ctx.selector.TrackPluginEntries());
+            const int trackNum = ResolveFolderTrackNum(gEditor.placementAddFolder, ctx.selector);
             if (trackNum > 1) {
                 const rs::world::Guid centerline = rs::app::ResolveCenterlineEdgeFor(
                     gEditor.graph, edge, trackNum);
                 double centerS = 0.0;
                 if (centerline != rs::world::NilGuid() &&
-                    gEditor.ProjectSOnEdge(centerline, ray, mouse.x, mouse.y, vpr.viewProj,
-                                            gCurWidth, gCurHeight, centerS)) {
+                    gEditor.ProjectSOnEdge(centerline, ray, centerS)) {
                     edge = centerline;
                     s = centerS;
                 } else {
@@ -215,12 +213,12 @@ void HandlePlacementAddModeInput(const EditorViewportContext& ctx,
         if (edge != rs::world::NilGuid()) {
             const PlacementAttrs attrs = ResolvePlacementAttrs(
                 gEditor.placementAddFolder, edge, gEditor.graph,
-                ctx.selector.TrackPluginEntries());
+                ctx.selector);
             const std::vector<rs::world::MaterializeSnapshot> snapshots =
                 BuildMaterializeSnapshotsForEdit(gEditor.graph, ctx.selector.TrackPluginEntries(),
                                                  {edge}, gEditor.placementAddFolder);
             gEditor.AddManualPlacement(edge, s, gEditor.placementAddFolder,
-                                        attrs.keepUpright, attrs.verticalOffsetM, snapshots);
+                                        attrs.verticalOffsetM, snapshots);
         }
     }
 }
@@ -257,7 +255,7 @@ void HandleStationAnchorModeInput(const EditorViewportContext& ctx,
     rs::world::Guid edge = rs::world::NilGuid();
     double s = 0.0;
     if (gEditor.stationAnchorFolder.empty() || !ResolveStationAnchorTarget(ctx, vpr, mouse, edge, s)) {
-        ctx.sceneRenderer.SetPlacementPreview(ctx.app, std::nullopt, ctx.log);
+        ctx.sceneRenderer.SetPlacementPreview(ctx.app, std::nullopt);
         return;
     }
     // 向きは最後に置いた信号・駅舎に合わせ、Shiftを押している間だけ逆にする。
@@ -266,20 +264,19 @@ void HandleStationAnchorModeInput(const EditorViewportContext& ctx,
     const std::optional<rs::world::FreePlacement> placement =
         gEditor.StationAnchorPlacement(edge, s, direction);
     if (!placement.has_value()) {
-        ctx.sceneRenderer.SetPlacementPreview(ctx.app, std::nullopt, ctx.log);
+        ctx.sceneRenderer.SetPlacementPreview(ctx.app, std::nullopt);
         return;
     }
     const rs::world::ScenePlacement scenePlacement = *placement;
     ctx.sceneRenderer.SetPlacementPreview(
         ctx.app, SceneRenderer::PlacementPreviewSpec{gEditor.stationAnchorFolder,
-                                                      rs::world::ResolveWorldMatrix(scenePlacement, gEditor.graph)},
-        ctx.log);
+                                                      rs::world::ResolveWorldMatrix(scenePlacement, gEditor.graph)});
 
     if (!leftClickForEditor) return;
     if (gEditor.AddStationAnchor(ctx.sceneRegistry, edge, s, direction, gEditor.stationAnchorFolder)) {
         gEditor.stationAnchorMode = false;
         gEditor.stationAnchorFolder.clear();
-        ctx.sceneRenderer.SetPlacementPreview(ctx.app, std::nullopt, ctx.log);
+        ctx.sceneRenderer.SetPlacementPreview(ctx.app, std::nullopt);
     }
 }
 
@@ -308,7 +305,7 @@ void HandleSelectModeInput(const EditorViewportContext& ctx, const rs::app::View
         // 解放させる(でないと掴んだまま操作不能な状態が残ってしまう)。
         bool placementConsumed = false;
         if (gEditor.placementDragUi.active) {
-            placementConsumed = HandlePlacementPickAndDrag(ctx, vpr, mouse, leftClickForEditor);
+            placementConsumed = UpdatePlacementInteraction(ctx, vpr, mouse, leftClickForEditor);
         } else {
             gEditor.hoveredPlacementEdge = rs::world::NilGuid();
             gEditor.hoveredPlacementFolder.clear();

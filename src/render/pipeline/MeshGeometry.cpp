@@ -56,8 +56,7 @@ bool MeshGeometry::Upload(
         mesh.dynamicVertexCount > 0 &&
         size_t(mesh.dynamicVertexFirst) + mesh.dynamicVertexCount == mesh.vertices.size();
     if (mesh.dynamicVertexCount > 0 && !dynamicMode) {
-        spdlog::warn("[mesh] 書き換える頂点の範囲が末尾に収まらないため、書き換えモードにしない: "
-                     "first={} count={} 頂点数={}",
+        spdlog::warn("[mesh] 書き換える頂点の範囲が末尾に収まらないため、書き換えモードにしませんでした: first={} count={} 頂点数={}",
                      mesh.dynamicVertexFirst, mesh.dynamicVertexCount, mesh.vertices.size());
     }
     if (dynamicMode) {
@@ -99,8 +98,8 @@ bool MeshGeometry::Upload(
         const bool sizeMismatch = sharedGeometry_->vertexCount != mesh.vertices.size() ||
                                   sharedGeometry_->indexCount != mesh.indices.size();
         if (sizeMismatch) {
-            spdlog::warn("[mesh] geometryKey={} の共有バッファとメッシュの大きさが違う: "
-                         "バッファ 頂点{}/索引{}、メッシュ 頂点{}/索引{}。バッファの大きさで描く",
+            spdlog::warn("[mesh] 共有バッファとメッシュの大きさが違うため、バッファの大きさで描きます: geometryKey={} バッファ=頂点{}/索引{} "
+                         "メッシュ=頂点{}/索引{}",
                          geometryKey, sharedGeometry_->vertexCount, sharedGeometry_->indexCount,
                          mesh.vertices.size(), mesh.indices.size());
         }

@@ -13,6 +13,7 @@
 #include "../camera/CameraControl.h"
 #include "../camera/CabinViewCamera.h"
 #include "../input/InputSource.h"
+#include "../input/Win32InputRecorder.h"
 
 namespace rs::app::rmlui {
 class RmlUiIntegration;
@@ -38,6 +39,12 @@ public:
     // App::Init成功後に呼ぶ。以降 WM_SIZE で app.OnResize() を呼ぶようになる。
     void SetDeviceReady(App* app) { app_ = app; }
     void SetInputSource(const rs::app::input::InputSource* source) { inputSource_ = source; }
+    // RmlUiに消費されなかったマウス・キーのメッセージから記録した入力。フレームループが毎フレームPumpする。
+    rs::app::input::Win32InputRecorder& InputRecorder() { return inputRecorder_; }
+    void SetLayingPointerHandlers(std::function<bool()> active, std::function<void()> leave);
+    bool IsLayingPointerActive() const { return layingPointerActive_ && layingPointerActive_(); }
+    void SyncLayingPointer();
+    void ExitLayingArrowMode();
     // --rmlui-proto有効時のみ設定される。非nullの間、
     // WndProcThunkがマウス/キーボード/IMEメッセージをこちらへ優先的に転送する。
     void SetRmlUiIntegration(rs::app::rmlui::RmlUiIntegration* integration) { rmlUi_ = integration; }
@@ -90,6 +97,7 @@ private:
     CameraController* camera_ = nullptr;
     CabinViewCamera* cabinCamera_ = nullptr;
     const rs::app::input::InputSource* inputSource_ = nullptr;
+    rs::app::input::Win32InputRecorder inputRecorder_;
     HWND hwnd_ = nullptr;
     DWORD createError_ = 0;
     WNDCLASSEXW wc_{};
@@ -99,6 +107,8 @@ private:
     std::function<bool(float)> ctrlWheelHandler_;
     std::function<bool(float)> fovWheelHandler_;
     std::function<void()> closeRequestHandler_;
+    std::function<bool()> layingPointerActive_;
+    std::function<void()> leaveLayingArrowMode_;
     bool inSizeMove_ = false;   // WM_ENTERSIZEMOVE〜WM_EXITSIZEMOVEの間true
     bool inModalFrame_ = false; // RunModalFrame実行中の再入防止フラグ
     bool fullscreen_ = false;

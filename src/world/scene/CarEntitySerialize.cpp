@@ -16,7 +16,7 @@ TrackPlacement TrackPlacementFromEntity(const SceneEntity& entity) {
     if (placement != nullptr) {
         return *placement;
     }
-    spdlog::warn("[train_entity_serialize] expected TrackPlacement for a train entity.");
+    spdlog::warn("[train_entity_serialize] 列車エンティティにはTrackPlacementが必要です");
     return {};
 }
 

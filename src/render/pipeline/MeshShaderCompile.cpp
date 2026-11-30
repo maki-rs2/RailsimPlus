@@ -78,38 +78,38 @@ bool CompileMeshShaders(MeshShaderBlobs& out) {
     ComPtr<IDxcBlob> vsInstancedMultiPart, ps, psCutoutDepthOnly, psTrans, psTransWboit,
         psSolidFade, psHighlight, vsVelocity, psVelocity, psVelocityAlphaTest;
     if (!compileHlsl(L"VSMainInstancedMultiPart", L"vs_6_0", vsInstancedMultiPart)) {
-        spdlog::error("[mesh] VSMainInstancedMultiPart compile failed");
+        spdlog::error("[mesh] VSMainInstancedMultiPartのコンパイルに失敗しました");
         return false;
     }
     if (!compileHlsl(L"PSMain", L"ps_6_0", ps)) {
-        spdlog::error("[mesh] PS compile failed");
+        spdlog::error("[mesh] PSのコンパイルに失敗しました");
         return false;
     }
     if (!compileHlsl(L"PSMainCutoutDepthOnly", L"ps_6_0", psCutoutDepthOnly)) {
-        spdlog::error("[mesh] PSMainCutoutDepthOnly compile failed");
+        spdlog::error("[mesh] PSMainCutoutDepthOnlyのコンパイルに失敗しました");
         return false;
     }
     // 半透明 PS（ソート版）と WBOIT 版（2RT出力）をそれぞれコンパイルする。
     if (!compileHlsl(L"PSMainTrans", L"ps_6_0", psTrans)) {
-        spdlog::error("[mesh] PSMainTrans compile failed");
+        spdlog::error("[mesh] PSMainTransのコンパイルに失敗しました");
         return false;
     }
     if (!compileHlsl(L"PSMainTransWBOIT", L"ps_6_0", psTransWboit)) {
-        spdlog::error("[mesh] PSMainTransWBOIT compile failed");
+        spdlog::error("[mesh] PSMainTransWBOITのコンパイルに失敗しました");
         return false;
     }
     if (!compileHlsl(L"PSMainSolidFade", L"ps_6_0", psSolidFade)) {
-        spdlog::error("[mesh] PSMainSolidFade compile failed");
+        spdlog::error("[mesh] PSMainSolidFadeのコンパイルに失敗しました");
         return false;
     }
     if (!compileHlsl(L"PSMainHighlight", L"ps_6_0", psHighlight)) {
-        spdlog::error("[mesh] PSMainHighlight compile failed");
+        spdlog::error("[mesh] PSMainHighlightのコンパイルに失敗しました");
         return false;
     }
     if (!compileHlsl(L"VSMainVelocity", L"vs_6_0", vsVelocity) ||
         !compileHlsl(L"PSVelocity", L"ps_6_0", psVelocity) ||
         !compileHlsl(L"PSVelocityAlphaTest", L"ps_6_0", psVelocityAlphaTest)) {
-        spdlog::error("[mesh] velocity shader compile failed");
+        spdlog::error("[mesh] velocity shaderのコンパイルに失敗しました");
         return false;
     }
     out = {vsInstancedMultiPart, vsInstancedMultiPart, vsInstancedMultiPart, ps,

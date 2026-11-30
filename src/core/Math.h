@@ -24,6 +24,7 @@ struct Vec2 {
     float x = 0.0f, y = 0.0f;
     Vec2() = default;
     Vec2(float x, float y) : x(x), y(y) {}
+    bool operator==(const Vec2&) const = default;
 };
 
 // ---- 3成分ベクトル（Y-up 左手系。既存描画コードの流儀に合わせる） ----
@@ -32,6 +33,7 @@ struct Vec3 {
 
     Vec3() = default;
     Vec3(float x, float y, float z) : x(x), y(y), z(z) {}
+    bool operator==(const Vec3&) const = default;
 
     Vec3 operator+(const Vec3& o) const { return {x + o.x, y + o.y, z + o.z}; }
     Vec3 operator-(const Vec3& o) const { return {x - o.x, y - o.y, z - o.z}; }
@@ -51,6 +53,10 @@ struct Vec3 {
     }
     static Vec3 Cross(const Vec3& a, const Vec3& b) {
         return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+    }
+    // 成分ごとの線形補間(t=0 で a、t=1 で b)
+    static Vec3 Lerp(const Vec3& a, const Vec3& b, float t) {
+        return {std::lerp(a.x, b.x, t), std::lerp(a.y, b.y, t), std::lerp(a.z, b.z, t)};
     }
 };
 
@@ -333,17 +339,34 @@ inline bool ScreenToRay(float screenX, float screenY, const Mat4& viewProj, uint
     return true;
 }
 
+// 画面上の pxRadius ピクセルを、点ごとのワールドの半径に直す。レイの計算(逆行列)は画面の位置だけで
+// 決まるので、多くの点を調べるピックでは1回だけ作って RadiusAt を点ごとに呼ぶ。
+struct PixelRadiusScale {
+    Vec3 origin;
+    float radiansPerDistance = 0.0f; // 0 なら半径も0
+
+    PixelRadiusScale(const Mat4& viewProj, uint32_t width, uint32_t height, float screenX, float screenY,
+                     float pxRadius) {
+        if (pxRadius <= 0.0f) return;
+        Ray ray0;
+        Ray ray1;
+        if (!ScreenToRay(screenX, screenY, viewProj, width, height, ray0) ||
+            !ScreenToRay(screenX + pxRadius, screenY, viewProj, width, height, ray1)) {
+            return;
+        }
+        origin = ray0.origin;
+        radiansPerDistance = (ray1.dir - ray0.dir).Length();
+    }
+
+    float RadiusAt(const Vec3& point) const {
+        return radiansPerDistance == 0.0f ? 0.0f : radiansPerDistance * (point - origin).Length();
+    }
+};
+
 inline float WorldRadiusForPixels(const Mat4& viewProj, uint32_t width, uint32_t height,
                                   float screenX, float screenY, const Vec3& point,
                                   float pxRadius) {
-    if (pxRadius <= 0.0f) return 0.0f;
-    Ray ray0;
-    Ray ray1;
-    if (!ScreenToRay(screenX, screenY, viewProj, width, height, ray0) ||
-        !ScreenToRay(screenX + pxRadius, screenY, viewProj, width, height, ray1)) {
-        return 0.0f;
-    }
-    return (ray1.dir - ray0.dir).Length() * (point - ray0.origin).Length();
+    return PixelRadiusScale(viewProj, width, height, screenX, screenY, pxRadius).RadiusAt(point);
 }
 
 // 2つのベクトルのなす角[度]。atan2(外積の長さ, 内積) で求める。acos(内積) だと、ほぼ同じ向きのとき

@@ -31,7 +31,8 @@ void SetButton(Rml::ElementDocument& document, Rml::Element& button, const std::
 
 } // namespace
 
-RmlUiConfirmDialog::RmlUiConfirmDialog(Rml::ElementDocument& document) : document_(document) {
+RmlUiConfirmDialog::RmlUiConfirmDialog(Rml::ElementDocument& document, std::function<void()> onConfirmSound)
+    : document_(document), onConfirmSound_(std::move(onConfirmSound)) {
     root_ = document.GetElementById(kRootId);
     message_ = document.GetElementById(kMessageId);
     cancelButton_ = document.GetElementById(kCancelId);
@@ -97,6 +98,7 @@ void RmlUiConfirmDialog::ProcessEvent(Rml::Event& event) {
 }
 
 void RmlUiConfirmDialog::Finish(ConfirmCallback ConfirmDialogContent::*choice) {
+    if (choice == &ConfirmDialogContent::onConfirm && onConfirmSound_) onConfirmSound_();
     const ConfirmCallback callback = std::move(content_.*choice);
     content_ = ConfirmDialogContent{};
     open_ = false;

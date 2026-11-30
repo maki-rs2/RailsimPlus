@@ -2,10 +2,17 @@
 # 使い方: cmake --build build --config Release --target RailsimPlus
 #         cpack --config build/CPackConfig.cmake -C Release   (build/ に ZIP ができる)
 # または  cmake --install build --config Release --prefix <出力先>  でフォルダだけ作る。
-# アセットのうち assets/config と assets/locale は実行ファイルへ埋め込み済みなので入れない。
+# アセットは実行ファイルへ埋め込み、素材のライセンスと出典を licenses/ に同梱する。
 
 # 配布フォルダの名前。ZIPを展開したときにファイルが散らばらないよう、この1フォルダの下へ入れる。
 set(RS_PORTABLE_DIR RailsimPlus)
+
+# 実行ファイルに入っていないアセットがあれば、何もコピーしないうちに止める。
+if(RS_MISSING_LOCAL_ONLY_ASSETS)
+    list(JOIN RS_MISSING_LOCAL_ONLY_ASSETS ", " _rs_missing)
+    install(CODE "message(FATAL_ERROR \"実行ファイルに入っていないアセットがあります: ${_rs_missing}。assets/sounds/ui/ に置いてビルドし直してください(出典は assets/sounds/ui/CREDITS.md)。\")"
+        COMPONENT portable)
+endif()
 
 # 依存ライブラリ(FetchContent)も install() を持っているので、配布物にはコンポーネント portable だけを入れる。
 install(TARGETS RailsimPlus RUNTIME DESTINATION ${RS_PORTABLE_DIR} COMPONENT portable)
@@ -15,9 +22,10 @@ install(FILES
     "${RS_DXCOMPILER_DLL}"
     "${RS_DXIL_DLL}"
     DESTINATION ${RS_PORTABLE_DIR} COMPONENT portable)
-install(DIRECTORY assets/fonts assets/sky assets/sounds assets/ui DESTINATION ${RS_PORTABLE_DIR}/assets COMPONENT portable)
 install(FILES LICENSE THIRD_PARTY_NOTICES.md DESTINATION ${RS_PORTABLE_DIR} COMPONENT portable)
 install(DIRECTORY licenses DESTINATION ${RS_PORTABLE_DIR} COMPONENT portable)
+install(FILES assets/sounds/ui/CREDITS.md DESTINATION ${RS_PORTABLE_DIR}/licenses
+    RENAME UiSounds-CREDITS.md COMPONENT portable)
 install(FILES cmake/package/README.txt DESTINATION ${RS_PORTABLE_DIR} COMPONENT portable)
 
 # 利用者のPCにVC++再頒布パッケージが無くても動くよう、ランタイムDLLを実行ファイルの隣へ置く。

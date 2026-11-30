@@ -10,10 +10,12 @@
 #include <string>
 #include <chrono>
 #include <functional>
+#include <optional>
 #include <vector>
 
 #include "../../render/mesh/Mesh.h"
 #include "../../render/pipeline/MeshPipeline.h"
+#include "PluginSwitchTable.h"
 
 namespace rs::legacy_plugin {
 struct MaterialApplyResult;
@@ -31,6 +33,10 @@ struct SessionRuntimeSink {
     std::function<void(uint32_t, const rs::legacy_plugin::MaterialApplyResult&)> material;
     std::function<void()> beginAnimations;
     std::function<void(uint32_t, const rs::legacy_plugin::AnimationApplyResult&, bool)> animation;
+    // 書き込み先が前回のアニメの結果を持ち続けるか。持ち続けるなら、時間で動くアニメが無く、
+    // 材質も適用し直していない呼び出しではアニメを書き直さない。呼ぶたびに結果を作り直す
+    // 書き込み先(インスタンスの上書きを組み立てる経路)は偽のままにする。
+    bool retainsAnimation = false;
 };
 
 struct SessionRuntimeTimings {
@@ -38,9 +44,23 @@ struct SessionRuntimeTimings {
     std::chrono::nanoseconds animations{};
 };
 
-bool ApplySessionMaterialAndAnimation(PluginSession& session, uint64_t& appliedGeneration,
-                                      const SessionRuntimeSink& sink, bool force,
-                                      SessionRuntimeTimings* timings = nullptr);
+struct SessionRuntimeEvaluation {
+    // スイッチの評価の入力。引かれたときだけ作る(材質もアニメも持たないスロットでは作らない)。
+    mutable std::optional<SwitchEvaluationInput> input;
+    // この呼び出しで材質を書き込み先へ適用し直したか。
+    bool materialsReapplied = false;
+    std::chrono::steady_clock::time_point materialStart;
+    std::chrono::steady_clock::time_point animationStart;
+};
+
+SessionRuntimeSink CreateSceneRuntimeSink(App& app, rs::render::MeshPipeline& pipeline);
+
+void EvaluateSessionMaterial(PluginSession& session, uint64_t appliedGeneration,
+                             const SessionRuntimeSink& sink, bool force,
+                             SessionRuntimeEvaluation& evaluation, SessionRuntimeTimings* timings = nullptr);
+bool EvaluateSessionAnimation(PluginSession& session, uint64_t& appliedGeneration,
+                              const SessionRuntimeSink& sink, const SessionRuntimeEvaluation& evaluation,
+                              SessionRuntimeTimings* timings = nullptr);
 
 // パイプライン固有のテクスチャ枠への解決は、共通評価の結果を受け取ってから行う。
 bool ApplySceneRuntime(App& app, rs::render::MeshPipeline& pipeline,

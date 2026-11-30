@@ -1,7 +1,8 @@
-// RenderTuning.h - レンダリング資源・シェーダの調整パラメータ(assets/config/render_tuning.json)。
+// RenderTuning.h - レンダリング資源・シェーダの調整パラメータ
 #pragma once
 
 #include <cstddef>
+#include <array>
 #include <cstdint>
 #include <numbers>
 #include <optional>
@@ -16,6 +17,67 @@ constexpr int kAerialMaxTileSize = 128;
 static_assert(kAerialMaxSliceCount * kAerialMaxTileSize <= 16384, "2Dテクスチャの最大幅に収まること");
 
 struct RenderTuning {
+    // 雲の量・種類・種類の揺らぎ(0〜1)。種類は層雲から積雲へ増える。
+    double cloudCoverage = 0.4;
+    double cloudType = 0.7;
+    double cloudTypeVariation = 0.2;
+    // 降水(0〜1)。上がると、その場所の雲を積乱雲へ寄せる。全体が多いと一面の乱層雲になる。
+    double cloudPrecipitation = 0.0;
+    // 球殻の高さ・ノイズの周期[km]と、密度に掛ける消散係数[1/km]。
+    double cloudBottomKm = 1.5;
+    double cloudTopKm = 4.0;
+    double cloudShapeScaleKm = 8.0;
+    double cloudDetailScaleKm = 0.8;
+    double cloudWeatherScaleKm = 40.0;
+    double cloudDensity = 8.0;
+    double cloudDetailStrength = 0.45;
+    double cloudCurlStrength = 0.1;
+    // 層雲・積雲の、立ち上がり・ピーク・終わり(層の中の高さ0〜1)。
+    std::array<std::array<double, 3>, 2> cloudHeightProfiles = {{{0.0, 0.1, 0.35}, {0.0, 0.2, 1.0}}};
+    // 位相関数は前へ散らす HG と後ろへ散らす HG を、前の重みで混ぜる。
+    double cloudPhaseForwardG = 0.8;
+    double cloudPhaseBackG = -0.3;
+    double cloudPhaseForwardWeight = 0.5;
+    // 多重散乱の近似。段 i で散乱を a^i、消散を b^i、位相の異方性を c^i 倍にする。
+    std::array<double, 3> cloudMultiScatter = {0.5, 0.5, 0.5};
+    // 暗い縁の強さ[km]。太陽の光に 1-exp(-強さ×密度) を、太陽と反対を向くほど強く掛ける。
+    double cloudPowderStrength = 2.0;
+    // 環境光の遮り。上下それぞれ、その点の密度×雲の上端・下端までの距離×この係数の光学的厚さで弱める。
+    double cloudAmbientOcclusion = 1.0;
+    // 下から来る光(地面の照り返し)の色を残す割合(0=輝度の灰色、1=そのままの色)。草地の緑で雲の底が色づきすぎないように薄める。
+    double cloudGroundBounceSaturation = 0.3;
+    // 1本の視線で進む長さの上限[km]。地平線すれすれの視線で歩幅が形の周期に近づき、筋に見えるのを防ぐ。
+    double cloudMaxMarchKm = 30.0;
+    // 太陽へ光学的厚さを測る長さの上限[km]。太陽が低いと球殻を抜けるまで数十kmになり、1歩が粗くなりすぎるため。
+    double cloudSunMaxMarchKm = 6.0;
+    // 雲の影マップ: 中心から端までの幅[km]・太陽へ進む長さの上限[km]・影の強さ(0..1)。
+    double cloudShadowExtentKm = 20.0;
+    double cloudShadowMaxMarchKm = 30.0;
+    double cloudShadowStrength = 1.0;
+    // 曇って空が暗くなった割合 r のうち、露出で取り戻す割合 k。露出の倍率に (1/r)^k を掛ける(1で全部取り戻す)。
+    double cloudExposureCompensation = 0.65;
+    // カメラから水平に cloudFarStartKm より遠くでは、cloudFarBlendKm かけて量と種類を遠くの値へ寄せる。
+    // 量の寄せ方は全体の量/遠くの量で弱め、量0の空には雲を出さない。
+    double cloudFarStartKm = 15.0;
+    double cloudFarBlendKm = 10.0;
+    double cloudFarCoverage = 0.5;
+    double cloudFarType = 1.0;
+    // 遠くの雲は、形のノイズを周期×cloudFarShapeScale の粗い模様へ混ぜていく(地平線で細かい模様が縦に潰れて
+    // 細い筋が何段も並ぶのを防ぐ)。混ぜ始める水平距離と、混ぜ終わるまでの幅[km]。
+    double cloudFarShapeScale = 4.0;
+    double cloudFarShapeStartKm = 5.0;
+    double cloudFarShapeBlendKm = 20.0;
+    // 降水の多い場所での、量の下限・雲の上端[km]・消散係数の倍率と、積乱雲の高さの形(立ち上がり・ピーク・終わり)。
+    double cloudPrecipitationCoverage = 0.7;
+    // 降水に合わせて、全体の雲の量を持ち上げる(降水が多い空の反対側だけ晴れないように)。
+    // 全体の降水が cloudPrecipitationOvercastAt で、雲の量が cloudPrecipitationOvercast に届く。
+    double cloudPrecipitationOvercast = 0.9;
+    double cloudPrecipitationOvercastAt = 0.5;
+    // 雲の量の濃淡を、全体の降水がこの値で0になるまで弱める(降水のある空で晴れと曇りが大きく分かれないように)。
+    double cloudPrecipitationEvenAt = 0.5;
+    double cloudPrecipitationTopKm = 10.0;
+    double cloudPrecipitationDensityScale = 2.0;
+    std::array<double, 3> cloudPrecipitationProfile = {0.0, 0.1, 1.0};
     std::uint64_t modelCacheBudgetBytes = 256ull * 1024 * 1024;
     std::uint64_t textureCacheBudgetBytes = 512ull * 1024 * 1024;
     float cutoutOccluderAlphaThreshold = 0.95f;
@@ -129,6 +191,57 @@ struct RenderTuning {
     //   0.8は、白がトーンマップ(ACES)の肩で白に潰れず、RailSim II の白飛びと同程度に見える水準。
     float flareHdrIntensity = 0.8f;
     float whiteoutHdrLevel = 0.8f;
+    // ローカルライト(灯具がまわりの面を照らす光。render/effects/LocalLight)。灯具の光度は物理量に寄せ、ほかは見た目で決める。
+    // 明るさはリニアHDRの値で、発光と同じく暗順応の倍率を掛けない。
+    // localLightIlluminanceAtRange: 届く距離の地点での明るさ。強さ = これ × 距離²(自己発光の面は、強さから距離を逆算する)。
+    // localLightHeadlightIntensity: 灯具の光度。照度 ÷ π の単位(1 = 10万ルクス)で距離1mの値。2.0 は約20万カンデラ(鉄道の前照灯の規則の下限)。
+    //   届く距離はこの強さから逆算する(上限 localLightMaxRange)。
+    // localLightHeadlightConeScale: 灯具の照らす円錐の半角 = レンズフレアの StartAngle × これ。
+    // localLightMinDistance: 光源のすぐ近くで明るさが発散しないよう、これより近い距離はこの値として扱う[m]。
+    // localLightDefaultConeDeg: StartAngle が0の灯具の、照らす円錐の半角[度]。
+    // localLightConeInnerRatio: 円錐の半角のうち、明るさが落ち始めるまでの割合。
+    // 送る距離のうち、端で色を0へ落とす区間の割合。灯具と発光面に共通。
+    double localLightDistanceFadeRatio = 0.15;
+    bool localLightEnabled = true;
+    float localLightHeadlightScale = 1.0f;
+    float localLightIlluminanceAtRange = 0.001f;
+    float localLightHeadlightIntensity = 2.0f;
+    float localLightHeadlightConeScale = 0.85f;
+    float localLightMaxRange = 45.0f;
+    float localLightMinDistance = 1.0f;
+    float localLightDefaultConeDeg = 25.0f;
+    float localLightConeInnerRatio = 0.5f;
+    // 自己発光の面の光(render/effects/EmissiveClusters)。まとまりごとに、片面だけが光る長方形の光源にする。
+    // localLightEmissiveScale: 面の明るさ = 今の Emissive × テクスチャの色 × 発光の割合 × これ
+    // (遠くでは、これ × 面積[m²] の強さの点の光源と同じ照らし方になる)。
+    // localLightEmissiveMaxRange: 届く距離の上限[m]。影が無いので、車内の光が床下や壁の裏へ漏れないよう短めにする。
+    // localLightEmissiveOffset: 光源の長方形を面から法線の向きへ浮かせる距離[m](発光面自身と同じ平面を照らさない)。
+    // localLightEmissiveHeadlightExclusion: 同じ個体の灯具からこの距離[m]以内のまとまりは光源にしない(二重に足さない)。
+    // localLightEmissiveCullDistance: カメラから灯具と発光面を送る距離[m]。
+    // localLightEmissiveClusterSize: まとまりの広さの上限[m]。超えたらこの大きさの格子で割る。
+    // localLightEmissiveWeightExponent: テクスチャの色を平均するときの明るさの重みの指数。
+    // localLightEmissiveLitThreshold: これより明るい画素(リニアの輝度)を発光しているとみなす。
+    bool localLightEmissiveEnabled = true;
+    float localLightEmissiveScale = 1.0f;
+    float localLightEmissiveMaxRange = 9.0f;
+    float localLightEmissiveOffset = 0.05f;
+    float localLightEmissiveHeadlightExclusion = 0.5f;
+    float localLightEmissiveCullDistance = 400.0f;
+    float localLightEmissiveClusterSize = 2.0f;
+    float localLightEmissiveWeightExponent = 2.0f;
+    float localLightEmissiveLitThreshold = 0.1f;
+    // 画面空間の遮蔽(render/pipeline/MeshLocalLightOcclusionShader.h)。ローカルライトの拡散と鏡面だけに掛ける。見た目と負荷で決める。
+    // 光源へ向かって深度プリパスの深度の上を数歩たどり、間に物があれば、その光源の光を弱める(重さは 画素 × 光源 × 歩数)。
+    // localLightOcclusionEnabled: 遮蔽を掛けるか。掛けるときは、AO を切っていても深度プリパスを描く。
+    // localLightOcclusionMaxDistance: 受け側の点から光源までがこの距離[m]以内の光源だけをたどる。
+    // localLightOcclusionMaxLights: マスの番号の一覧(重要度の順)の先頭からこの件数までの光源だけをたどる(1〜32)。
+    // localLightOcclusionSteps: 1つの光源あたりの歩数(1〜32)。
+    // localLightOcclusionThickness: 点が深度より奥にあって、差がこの厚み[m]以内なら遮られたとみなす。光源の手前もこの距離で止める。
+    bool localLightOcclusionEnabled = true;
+    float localLightOcclusionMaxDistance = 4.0f;
+    int localLightOcclusionMaxLights = 8;
+    int localLightOcclusionSteps = 8;
+    float localLightOcclusionThickness = 0.3f;
     // ブルーム(render/postprocess/BloomPass)。露出を掛けるトーンマップの前に、HDRのシーンへ混ぜる。
     // bloomThreshold: 滲ませる明るさのしきい値(露出後のHDR。画素の最大チャンネルがこれを超えた分だけが滲む)。
     //   発光はテクスチャ色×材質の Emissive 色(どちらも1以下)で、露出を掛けても1.3前後までなので、1.0では灯具が滲まない。
@@ -153,12 +266,14 @@ struct RenderTuning {
     // volumetricFogAnisotropy: 位相関数の偏り(-0.9以上、0.9以下)。正で太陽の向きが明るくなる。
     // volumetricFogSunIntensity: 霧に当たる太陽の光の倍率(0以上、100以下)。
     // volumetricFogHistoryWeight: 前フレームの結果を混ぜる割合(0以上、0.98以下)。大きいほどノイズが減り、影の動きへの追従が遅れる。
+    // localLightFogMaxLights: 霧の1セルで計算するローカルライトの件数の上限(0以上、64以下。0で霧にローカルライトの光を入れない)。重要度の高い順に数える。
     float volumetricFogDistance = 200.0f;
     int volumetricFogGridPixelSize = 16;
     int volumetricFogSliceCount = 64;
     float volumetricFogAnisotropy = 0.6f;
     float volumetricFogSunIntensity = 2.0f;
     float volumetricFogHistoryWeight = 0.9f;
+    int localLightFogMaxLights = 16;
 
     // モーションブラー(render/postprocess/MotionBlurPass)。見た目で決める。
     // motionBlurShutter: 1フレームの動きのうち、ぼかしの長さにする割合(0〜2。0でぼかしなし)。0.5がシャッター角 180° 相当、0.65 が約 234° 相当。
@@ -176,11 +291,11 @@ struct RenderTuning {
     // dofSamples: 円盤の中で拾う点の数(8〜64)。多いほどなめらかで、重い。
     float dofMaxRadius = 0.04f;
     int dofSamples = 32;
-    // フォトモードの ISO オート(app/camera/PhotoAutoIso)。見た目で決める。
-    // photoAutoIsoTarget: 画面の目標の明るさ(測光した輝度 x トーンマップの露出 x 撮影カメラの倍率が、この値になる ISO を選ぶ。0.001〜10)。
-    //   大きいほど明るく写る。基準のカメラ(ISO100・F5.6・1/125秒)で昼の標準的なシーンが ISO100 付近になるよう決める。
+    // フォトモードの ISO オート(app/camera/PhotoAutoIso)。
+    // photoAutoIsoTarget: トーンマップ前の線形の目標値(測光した輝度 x PhotoBaseExposure x t×ISO/N²。0.001〜10)。
+    //   0.18は18%グレー。大きいほど明るく写る。
     // photoAutoIsoSeconds: ISO が目標へ追いつく時定数[秒](0〜10。0 で即座に合わせる)。
-    float photoAutoIsoTarget = 0.2f;
+    float photoAutoIsoTarget = 0.18f;
     float photoAutoIsoSeconds = 0.5f;
     // アンビエントオクルージョン(render/postprocess/AmbientOcclusionPass の GTAO)。見た目で決める。
     // aoRadius: 遮蔽を探す半径[m]。大きいほど広い範囲の暗がりを拾い、画面上の半径が大きいぶん重くなる。
@@ -211,7 +326,7 @@ struct RenderTuning {
     float defaultMetallic = 0.1f;
     // 統一モードで、ChangeMaterialのSpecular色(Blinn-Phongのハイライトの強さ)を鏡面の垂直反射率F0へ換算する倍率。
     // 白(1.0)をそのままF0にすると全反射になり、鏡面IBLで白飛びする。
-    float specularF0Scale = 0.3f;
+    float specularF0Scale = 0.1f;
     // 統一モードで、Specular/PowerのPowerから換算した粗さに掛ける倍率。小さいほど鏡面がくっきりする。
     float powerRoughnessScale = 1.0f;
     // 統一モードで、EnvMap指定・ORMなし・Specular/Powerありの材質に使う金属度と粗さ(RailSim II の球マップの映り込みに近づける)。

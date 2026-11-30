@@ -12,7 +12,7 @@
 #include <ResourceUploadBatch.h>
 #include <spdlog/spdlog.h>
 
-#include "../../platform/file/AssetPath.h"
+#include "../../platform/file/AssetData.h"
 #include "../resource/RenderTuning.h"
 #include "LandscapeCubeImpl.h"
 #include "LandscapeMesh.h"
@@ -194,14 +194,14 @@ bool LandscapeCube::Init(const rs::rhi::Device& device, const rs::rhi::SrvHeap& 
     using Clock = std::chrono::steady_clock;
     const Clock::time_point t0 = Clock::now();
 
-    const std::string path = rs::platform_file::ResolveAssetPath(kLandscapeImagePath);
-    if (path.empty()) {
-        spdlog::warn("[landscape] {} が見つかりません。遠景なしで動きます", kLandscapeImagePath);
+    const std::optional<std::vector<std::uint8_t>> bytes = rs::platform_file::ReadAssetBytes(kLandscapeImagePath);
+    if (!bytes) {
+        spdlog::warn("[landscape] {} が見つからないため、遠景なしで続けます", kLandscapeImagePath);
         return false;
     }
-    const rs::render::ImageData pixels = rs::render::LoadImageRGBA(path);
+    const rs::render::ImageData pixels = rs::render::DecodeImageBytesRGBA(bytes->data(), bytes->size(), kLandscapeImagePath);
     if (!pixels.ok || pixels.width == 0 || pixels.height == 0) {
-        spdlog::warn("[landscape] {} を読めません。遠景なしで動きます", path);
+        spdlog::warn("[landscape] {} を読めないため、遠景なしで続けます", kLandscapeImagePath);
         return false;
     }
     const Clock::time_point t1 = Clock::now();
@@ -219,7 +219,7 @@ bool LandscapeCube::Init(const rs::rhi::Device& device, const rs::rhi::SrvHeap& 
     };
     for (const auto& step : steps) {
         if (!step.ok) {
-            spdlog::warn("[landscape] {}に失敗しました。遠景なしで動きます", step.name);
+            spdlog::warn("[landscape] {}に失敗したため、遠景なしで続けます", step.name);
             return false;
         }
     }
@@ -242,7 +242,7 @@ bool LandscapeCube::Bake(const rs::rhi::CommandList& commandList) {
     if (!impl_ || impl_->baked || !commandList.Valid()) return false;
     impl_->RecordBake(commandList.Native());
     impl_->baked = true;
-    spdlog::debug("[landscape] 遠景キューブの焼き込みを記録しました ({}x{}x6 mip{})", kFaceSize, kFaceSize, kMipCount);
+    spdlog::debug("[landscape] 遠景キューブの焼き込みを記録しました({}x{}x6 mip{})", kFaceSize, kFaceSize, kMipCount);
     return true;
 }
 

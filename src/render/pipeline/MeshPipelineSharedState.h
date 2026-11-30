@@ -19,6 +19,7 @@
 #include "../rhi/CommandList.h"
 #include "../rhi/RetirementQueue.h"
 #include "../rhi/SrvHeap.h"
+#include "../rhi/NativeTypes.h"
 
 namespace rs::render {
 
@@ -39,44 +40,44 @@ public:
     static constexpr UINT kViewConstantsRootParam = 5;
     static constexpr std::uint32_t kBindlessRootParam = 6;
 
-    bool Init(ID3D12Device* device, DXGI_FORMAT rtvFormat);
+    bool Init(rs::rhi::GpuDevice* device, rs::rhi::GpuFormat rtvFormat);
 
     // 同じ提出キューを使う全パイプラインで、資源の寿命をまとめて管理する。
     void SetRetirementQueue(rs::rhi::RetirementQueue& queue) { retirementQueue_ = &queue; }
     rs::rhi::RetirementQueue* Retirements() const { return retirementQueue_; }
 
-    ID3D12RootSignature* RootSignature() const { return rootSig_.Get(); }
-    ID3D12PipelineState* Solid() const { return psoSolid_.Get(); }
-    ID3D12PipelineState* Cutout() const { return psoCutout_.Get(); }
-    ID3D12PipelineState* Transparent() const { return psoTransparent_.Get(); }
-    ID3D12PipelineState* TransparentWboit() const { return psoTransparentWboit_.Get(); }
-    ID3D12PipelineState* InstancedSolid() const { return psoInstancedSolid_.Get(); }
-    ID3D12PipelineState* InstancedCutout() const { return psoInstancedCutout_.Get(); }
-    ID3D12PipelineState* InstancedTransparentWboit() const {
+    rs::rhi::GpuRootSignature* RootSignature() const { return rootSig_.Get(); }
+    rs::rhi::GpuPipelineState* Solid() const { return psoSolid_.Get(); }
+    rs::rhi::GpuPipelineState* Cutout() const { return psoCutout_.Get(); }
+    rs::rhi::GpuPipelineState* Transparent() const { return psoTransparent_.Get(); }
+    rs::rhi::GpuPipelineState* TransparentWboit() const { return psoTransparentWboit_.Get(); }
+    rs::rhi::GpuPipelineState* InstancedSolid() const { return psoInstancedSolid_.Get(); }
+    rs::rhi::GpuPipelineState* InstancedCutout() const { return psoInstancedCutout_.Get(); }
+    rs::rhi::GpuPipelineState* InstancedTransparentWboit() const {
         return psoInstancedTransparentWboit_.Get();
     }
-    ID3D12PipelineState* InstancedMultiPartSolid() const { return psoInstancedMultiPartSolid_.Get(); }
-    ID3D12PipelineState* InstancedMultiPartCutoutDepthOnly() const {
+    rs::rhi::GpuPipelineState* InstancedMultiPartSolid() const { return psoInstancedMultiPartSolid_.Get(); }
+    rs::rhi::GpuPipelineState* InstancedMultiPartCutoutDepthOnly() const {
         return psoInstancedMultiPartCutoutDepthOnly_.Get();
     }
-    ID3D12PipelineState* InstancedMultiPartCutout() const { return psoInstancedMultiPartCutout_.Get(); }
+    rs::rhi::GpuPipelineState* InstancedMultiPartCutout() const { return psoInstancedMultiPartCutout_.Get(); }
     // LateOpaqueは専用PSOを持たず、上のCutoutDepthOnly+Cutoutを
     // そのまま使う(状態要件が一致する)。
-    ID3D12PipelineState* InstancedMultiPartTransparentWboit() const { return psoInstancedMultiPartTransparentWboit_.Get(); }
-    ID3D12PipelineState* InstancedMultiPartFadeDepth() const { return psoInstancedMultiPartFadeDepth_.Get(); }
-    ID3D12PipelineState* InstancedMultiPartFadeColor() const { return psoInstancedMultiPartFadeColor_.Get(); }
+    rs::rhi::GpuPipelineState* InstancedMultiPartTransparentWboit() const { return psoInstancedMultiPartTransparentWboit_.Get(); }
+    rs::rhi::GpuPipelineState* InstancedMultiPartFadeDepth() const { return psoInstancedMultiPartFadeDepth_.Get(); }
+    rs::rhi::GpuPipelineState* InstancedMultiPartFadeColor() const { return psoInstancedMultiPartFadeColor_.Get(); }
     // Scenery選択ハイライト用(MeshPipeline::RecordHighlightInstanced専用、
     // 静的インスタンス化されたScenery/Pier/Pole向け)。
-    ID3D12PipelineState* InstancedHighlight() const { return psoInstancedHighlight_.Get(); }
+    rs::rhi::GpuPipelineState* InstancedHighlight() const { return psoInstancedHighlight_.Get(); }
     // Scenery選択ハイライト用(MeshPipeline::RecordHighlightSelf専用、非静的
     // Scenery=SceneRenderer::slots_側向け。VSMain(非インスタンス、partIndexで
     // gPartWorldを引く)を使うため、可動部/Joint追従アニメを持つオブジェクトでも
     // ティントが実際の姿勢に追従する)。
-    ID3D12PipelineState* Highlight() const { return psoHighlight_.Get(); }
+    rs::rhi::GpuPipelineState* Highlight() const { return psoHighlight_.Get(); }
     // シャドウパス用(深度のみ。MeshPipeline::RecordShadowInstancedMultiPart専用)。
     // Solid はピクセルシェーダなし、AlphaTest は穴あきの材質のアルファ判定だけを持つ。
-    ID3D12PipelineState* ShadowSolid() const { return psoShadowSolid_.Get(); }
-    ID3D12PipelineState* ShadowAlphaTest() const { return psoShadowAlphaTest_.Get(); }
+    rs::rhi::GpuPipelineState* ShadowSolid() const { return psoShadowSolid_.Get(); }
+    rs::rhi::GpuPipelineState* ShadowAlphaTest() const { return psoShadowAlphaTest_.Get(); }
     // 主視点の深度プリパス用(深度のみ。色の出力先なし。MeshPipeline::RecordPrepassInstancedMultiPart専用)。
     // 深度比較・カリング・バイアスは本編の不透明と同じ(Reversed-Z、深度バイアスなし)。alphaTest は穴あきの
     // 材質のアルファ判定を持つ側、false はピクセルシェーダなし。PSO は内部に持ち、型を外に出さない。
@@ -92,7 +93,7 @@ public:
                            const rs::rhi::SrvHeap& srvHeap) const;
     // 「影を使わない」ゼロ初期化の影定数(b1)のGPUアドレス。影を使わない描画(サムネイルなど)が張る。
     // 中身は不変なので、別スレッド・別キューで共有しても競合しない。
-    D3D12_GPU_VIRTUAL_ADDRESS NullShadowConstants() const {
+    rs::rhi::GpuAddress NullShadowConstants() const {
         return nullShadowConstants_ ? nullShadowConstants_->GetGPUVirtualAddress() : 0;
     }
 
@@ -103,52 +104,54 @@ private:
     // 書き換える」形で派生させるため、生成系は一律に基本記述を受け取る
     // (reversed-Z の比較符号やルートシグネチャフラグ等、正しさが自明でない
     // 設定を各 PSO で再現し直さないため)。
-    bool CreateMeshRootSignature(ID3D12Device* device);
-    bool CreateSolidAndCutoutPsos(ID3D12Device* device,
-                                  const D3D12_GRAPHICS_PIPELINE_STATE_DESC& pd);
-    bool CreateInstancedPsos(ID3D12Device* device,
-                             const D3D12_GRAPHICS_PIPELINE_STATE_DESC& pd,
-                             D3D12_SHADER_BYTECODE vsInstanced,
-                             D3D12_SHADER_BYTECODE psHighlight);
-    bool CreateInstancedMultiPartPsos(ID3D12Device* device,
-                                      const D3D12_GRAPHICS_PIPELINE_STATE_DESC& pd,
-                                      D3D12_SHADER_BYTECODE vsInstancedMultiPart,
-                                      D3D12_SHADER_BYTECODE psCutoutDepthOnly,
-                                      D3D12_SHADER_BYTECODE psTransparentWboit,
-                                      D3D12_SHADER_BYTECODE psSolidFade);
-    bool CreateHighlightPso(ID3D12Device* device,
-                            const D3D12_GRAPHICS_PIPELINE_STATE_DESC& pd,
-                            D3D12_SHADER_BYTECODE psHighlight);
-    bool CreateShadowPsos(ID3D12Device* device, const D3D12_GRAPHICS_PIPELINE_STATE_DESC& pd,
-                          D3D12_SHADER_BYTECODE vs, D3D12_SHADER_BYTECODE psAlphaTest);
-    bool CreateNullShadowConstants(ID3D12Device* device);
-    bool CreateTransparentPsos(ID3D12Device* device,
-                               const D3D12_GRAPHICS_PIPELINE_STATE_DESC& pd,
-                               D3D12_SHADER_BYTECODE psTrans,
-                               D3D12_SHADER_BYTECODE psTransWboit,
-                               D3D12_SHADER_BYTECODE vsInstanced);
+    bool CreateMeshRootSignature(rs::rhi::GpuDevice* device);
+    bool CreateSolidPso(rs::rhi::GpuDevice* device,
+                        const rs::rhi::GpuGraphicsPipelineDesc& pd);
+    bool CreateCutoutPso(rs::rhi::GpuDevice* device,
+                         const rs::rhi::GpuGraphicsPipelineDesc& pd);
+    bool CreateInstancedPsos(rs::rhi::GpuDevice* device,
+                             const rs::rhi::GpuGraphicsPipelineDesc& pd,
+                             rs::rhi::GpuShaderBytecode vsInstanced,
+                             rs::rhi::GpuShaderBytecode psHighlight);
+    bool CreateInstancedMultiPartPsos(rs::rhi::GpuDevice* device,
+                                      const rs::rhi::GpuGraphicsPipelineDesc& pd,
+                                      rs::rhi::GpuShaderBytecode vsInstancedMultiPart,
+                                      rs::rhi::GpuShaderBytecode psCutoutDepthOnly,
+                                      rs::rhi::GpuShaderBytecode psTransparentWboit,
+                                      rs::rhi::GpuShaderBytecode psSolidFade);
+    bool CreateHighlightPso(rs::rhi::GpuDevice* device,
+                            const rs::rhi::GpuGraphicsPipelineDesc& pd,
+                            rs::rhi::GpuShaderBytecode psHighlight);
+    bool CreateShadowPsos(rs::rhi::GpuDevice* device, const rs::rhi::GpuGraphicsPipelineDesc& pd,
+                          rs::rhi::GpuShaderBytecode vs, rs::rhi::GpuShaderBytecode psAlphaTest);
+    bool CreateNullShadowConstants(rs::rhi::GpuDevice* device);
+    bool CreateTransparentPsos(rs::rhi::GpuDevice* device,
+                               const rs::rhi::GpuGraphicsPipelineDesc& pd,
+                               rs::rhi::GpuShaderBytecode psTrans,
+                               rs::rhi::GpuShaderBytecode psTransWboit,
+                               rs::rhi::GpuShaderBytecode vsInstanced);
 
-    Microsoft::WRL::ComPtr<ID3D12RootSignature> rootSig_;
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> psoSolid_;
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> psoCutout_;
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> psoTransparent_;
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> psoTransparentWboit_;
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> psoInstancedSolid_;
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> psoInstancedCutout_;
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> psoInstancedTransparentWboit_;
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> psoInstancedHighlight_;
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> psoInstancedMultiPartSolid_;
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> psoInstancedMultiPartCutoutDepthOnly_;
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> psoInstancedMultiPartCutout_;
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> psoInstancedMultiPartTransparentWboit_;
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> psoInstancedMultiPartFadeDepth_;
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> psoInstancedMultiPartFadeColor_;
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> psoHighlight_;
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> psoShadowSolid_;
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> psoShadowAlphaTest_;
+    Microsoft::WRL::ComPtr<rs::rhi::GpuRootSignature> rootSig_;
+    Microsoft::WRL::ComPtr<rs::rhi::GpuPipelineState> psoSolid_;
+    Microsoft::WRL::ComPtr<rs::rhi::GpuPipelineState> psoCutout_;
+    Microsoft::WRL::ComPtr<rs::rhi::GpuPipelineState> psoTransparent_;
+    Microsoft::WRL::ComPtr<rs::rhi::GpuPipelineState> psoTransparentWboit_;
+    Microsoft::WRL::ComPtr<rs::rhi::GpuPipelineState> psoInstancedSolid_;
+    Microsoft::WRL::ComPtr<rs::rhi::GpuPipelineState> psoInstancedCutout_;
+    Microsoft::WRL::ComPtr<rs::rhi::GpuPipelineState> psoInstancedTransparentWboit_;
+    Microsoft::WRL::ComPtr<rs::rhi::GpuPipelineState> psoInstancedHighlight_;
+    Microsoft::WRL::ComPtr<rs::rhi::GpuPipelineState> psoInstancedMultiPartSolid_;
+    Microsoft::WRL::ComPtr<rs::rhi::GpuPipelineState> psoInstancedMultiPartCutoutDepthOnly_;
+    Microsoft::WRL::ComPtr<rs::rhi::GpuPipelineState> psoInstancedMultiPartCutout_;
+    Microsoft::WRL::ComPtr<rs::rhi::GpuPipelineState> psoInstancedMultiPartTransparentWboit_;
+    Microsoft::WRL::ComPtr<rs::rhi::GpuPipelineState> psoInstancedMultiPartFadeDepth_;
+    Microsoft::WRL::ComPtr<rs::rhi::GpuPipelineState> psoInstancedMultiPartFadeColor_;
+    Microsoft::WRL::ComPtr<rs::rhi::GpuPipelineState> psoHighlight_;
+    Microsoft::WRL::ComPtr<rs::rhi::GpuPipelineState> psoShadowSolid_;
+    Microsoft::WRL::ComPtr<rs::rhi::GpuPipelineState> psoShadowAlphaTest_;
     std::unique_ptr<MeshPrepassPsoStore> prepassPsos_;
     std::unique_ptr<MeshVelocityPsoStore> velocityPsos_;
-    Microsoft::WRL::ComPtr<ID3D12Resource> nullShadowConstants_;
+    Microsoft::WRL::ComPtr<rs::rhi::GpuResource> nullShadowConstants_;
 };
 
 } // namespace rs::render

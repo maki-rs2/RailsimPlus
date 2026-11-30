@@ -12,7 +12,7 @@
 namespace rs::app {
 bool SetupTrainInstanceSmoke(App& app, CameraController& camera, const std::string& folder, int count) {
     app.SetTonemapPassthrough(); // 出力をバイト値で数えるため
-    PluginSession session; std::vector<std::string> log; rs::app::GetParsedPluginCache().LoadInto(session, folder, log);
+    PluginSession session; rs::app::GetParsedPluginCache().LoadInto(session, folder);
     if (!session.plugin.ok || !session.plugin.hasAssembly || session.plugin.assemblyPlacements.empty()) return false;
     bool ok = false; const UINT parts = UINT(session.plugin.assemblyPlacements.size());
     const std::string contentKey = folder + "|" + session.ResolvedGeometrySignature();
@@ -45,14 +45,14 @@ bool SetupTrainInstanceSmoke(App& app, CameraController& camera, const std::stri
                  view.eye[0], view.eye[1], view.eye[2]);
     return true;
 }
-void EvaluateTrainInstanceSmokeCapture(App& app, const std::string& capturePngPath,
-                                         std::vector<std::string>& log) {
+void EvaluateTrainInstanceSmokeCapture(App& app, const std::string& capturePngPath) {
     std::vector<uint8_t> pixels; UINT width=0,height=0,pitch=0;
-    if (!app.TakeCapturedBackBuffer(pixels,width,height,pitch)) { spdlog::error("[train-instance-smoke] capture failed"); PostQuitMessage(0); return; }
+    if (!app.TakeCapturedBackBuffer(pixels,width,height,pitch)) { spdlog::error("[train-instance-smoke] "
+                                                                                "取得に失敗しました"); PostQuitMessage(0); return; }
     // --capture-png併用時: このsmoke自身が消費するのと同じキャプチャ済みバッファを
     // PNGへも保存する(静止画の目視確認用。
     // 通常の--smoke+--capture-pngはフレーム0で即終了するため、この経路とは別扱い)。
-    if (!capturePngPath.empty()) SaveBackBufferPng(capturePngPath, pixels, width, height, pitch, log);
+    if (!capturePngPath.empty()) SaveBackBufferPng(capturePngPath, pixels, width, height, pitch);
     size_t nonBackground=0; for (uint8_t value : pixels) if (value > 8) ++nonBackground; const bool pass=nonBackground>500; spdlog::info("[train-instance-smoke] pixels={} result={}", nonBackground, pass ? "PASS" : "FAIL"); PostQuitMessage(0);
 }
 }

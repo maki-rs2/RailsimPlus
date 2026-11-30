@@ -3,6 +3,7 @@
 #include <string>
 
 #include "../resource/RenderTuning.h"
+#include "../shadow/CloudShadowShader.h"
 #include "../sky/AtmosphereShader.h"
 #include "../sky/ExposureShader.h"
 #include "../sky/SunColorShader.h"
@@ -19,7 +20,7 @@ inline constexpr std::uint32_t kRootBindless = 3;
 struct Constants {
     float viewProj[16];
     float cameraRight[3];
-    float padding0;
+    float cameraHeightM;  // カメラのワールドY[m](粒の位置はカメラ相対なので、雲の影の平面への写しに使う)
     float cameraUp[3];
     float padding1;
     float depthParams[4];
@@ -29,6 +30,9 @@ struct Constants {
     float moonLight[4];
     std::uint32_t indices[4];
     std::uint32_t adaptation[4];
+    // 雲の影(CloudShadowShader.h の CloudShadowAt)。中心はカメラからの相対のXZ[m]。
+    float cloudShadowArea[4];
+    std::uint32_t cloudShadowIndex[4];
 };
 inline constexpr std::uint32_t kConstantDwords = sizeof(Constants) / sizeof(std::uint32_t);
 // ルートSRVの2 DWORDとテーブル2つの各1 DWORDを含め、ルート署名の上限に収める。
@@ -39,7 +43,7 @@ static_assert(kConstantDwords + 4 <= 64);
 inline constexpr const char* kParticleConstantsShader = R"HLSL(
 cbuffer ParticleConstants : register(b0) {
     row_major float4x4 gViewProj;
-    float3 gCameraRight; float gPad0;
+    float3 gCameraRight; float gCameraHeightM;
     float3 gCameraUp; float gPad1;
     float4 gDepthParams; // xy=Reversed-Zの射影係数 z=拡散IBL倍率
     float4 gLightDir;
@@ -47,7 +51,9 @@ cbuffer ParticleConstants : register(b0) {
     float4 gPluginAmbient;
     float4 gMoonLight;
     uint4 gIndices; // x=拡散キューブ y=透過率LUT z=IBL有効 w=シーン深度
-    uint4 gAdaptation;
+    uint4 gAdaptation; // x=暗順応の結果のSRV絶対番号 y=0:無効、1:暗順応、2:撮影中
+    float4 gCloudShadowArea;  // 雲の影: xy=中心のカメラからの相対XZ[m] z=中心から端までの幅[m] w=強さ
+    uint4 gCloudShadowIndex;  // 雲の影: x=影マップのSRV絶対番号 y=使うか(0/1)
 };
 SamplerState gSampler : register(s0);
 )HLSL";
@@ -74,7 +80,9 @@ float3 ParticleSunLight(float3 toSun) {
     return SunLightFromTransmittance(lut, gSampler, toSun);
 }
 
-float3 ParticleLighting(float3 toCamera) {
+// position はカメラからの相対位置[m]。
+float3 ParticleLighting(float3 position) {
+    float3 toCamera = normalize(-position);
     bool iblOn = gIndices.z != 0u;
     bool pluginSky = iblOn && gPluginDirectional.w > 0.5;
     bool standardSky = iblOn && !pluginSky;
@@ -85,7 +93,9 @@ float3 ParticleLighting(float3 toCamera) {
     if (iblOn) sunColor = pluginSky ? gPluginDirectional.rgb : ParticleSunLight(toSun) * adaptationGain;
     // 標準の空は透過率と地球の影で日没を扱うため、昼夜係数を重ねて掛けない。
     float directFade = standardSky ? 1.0 : dayAlpha;
-    float3 direct = sunColor * directFade * saturate(0.5 + 0.5 * dot(toCamera, toSun));
+    float cloudShadow = CloudShadowAt(float3(position.x, gCameraHeightM + position.y, position.z), toSun,
+                                      gCloudShadowArea, gCloudShadowIndex, gSampler);
+    float3 direct = sunColor * directFade * cloudShadow * saturate(0.5 + 0.5 * dot(toCamera, toSun));
     if (standardSky && gMoonLight.w > 0.0) {
         float3 toMoon = normalize(gMoonLight.xyz);
         direct += ParticleSunColor(toMoon) * (gMoonLight.w * adaptationGain) *
@@ -104,7 +114,7 @@ float3 ParticleLighting(float3 toCamera) {
             // 位置も基底もワールド空間なので、キューブへ渡す方向にビュー回転を掛けない。
             ambient = 0.5 * (cube.SampleLevel(gSampler, float3(0.0, 1.0, 0.0), 0).rgb +
                              cube.SampleLevel(gSampler, toCamera, 0).rgb) * gDepthParams.z;
-            if (gAdaptation.y != 0u) ambient = max(ambient, KNIGHT_AMBIENT_FLOOR * float3(0.8, 1.0, 1.4));
+            if (gAdaptation.y != 0u && gAdaptation.y != 2u) ambient = max(ambient, KNIGHT_AMBIENT_FLOOR * float3(0.8, 1.0, 1.4));
         }
         ambient += nightFloor;
         if (standardSky) ambient *= IblExposureCorrection();
@@ -151,7 +161,7 @@ float4 PSMain(VSOut i) : SV_TARGET {
     // depth = A + B / viewDepth。クリア値0も遠クリップの距離へ戻る。
     float sceneDepthMeters = gDepthParams.y / (depth - gDepthParams.x);
     float alpha = color.a * saturate((sceneDepthMeters - inst.depth) / KPARTICLE_SOFT_DEPTH_METERS);
-    if (inst.blendMode != PARTICLE_BLEND_ADD) color.rgb *= ParticleLighting(normalize(-inst.position));
+    if (inst.blendMode != PARTICLE_BLEND_ADD) color.rgb *= ParticleLighting(inst.position);
     return float4(color.rgb * alpha, inst.blendMode == PARTICLE_BLEND_ADD ? 0.0 : alpha);
 }
 )HLSL";
@@ -169,7 +179,7 @@ inline std::string BuildParticleShader() {
            "\n#define KNIGHT_AMBIENT_INTENSITY " + std::to_string(renderTuning.nightAmbientIntensity) +
            "\n#define KNIGHT_AMBIENT_FLOOR " + std::to_string(renderTuning.nightAmbientFloor) +
            "\n" + kParticleConstantsShader + BuildAtmosphereConstantsShader() + kTransmittanceUvShader +
-           kSunColorShader + kExposureShader + kParticleBodyShader;
+           kSunColorShader + kExposureShader + kCloudShadowShader + kParticleBodyShader;
 }
 
 } // namespace rs::render

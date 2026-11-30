@@ -9,15 +9,16 @@
 
 #include "TrainInstanceBatch.h"
 #include "../resource/SrvRangeAllocator.h"
+#include "../rhi/NativeTypes.h"
 
 namespace rs::render {
 
 class TrainInstanceBatchManager {
 public:
-    bool Init(ID3D12Device* device, const MeshPipelineSharedState& shared, ID3D12DescriptorHeap* srvHeap,
+    bool Init(rs::rhi::GpuDevice* device, const MeshPipelineSharedState& shared, rs::rhi::GpuDescriptorHeap* srvHeap,
               UINT srvSize, UINT firstSrvIndex, UINT srvPoolCapacity, UINT batchMaxTextures,
               UINT batchInitialInstances);
-    bool EnsureBatch(ID3D12Device* device, DirectX::ResourceUploadBatch& upload,
+    bool EnsureBatch(rs::rhi::GpuDevice* device, rs::rhi::GpuUploadBatch& upload,
                      const std::string& contentKey, const Mesh& mesh, UINT partsPerInstance,
                      const std::vector<uint32_t>& dynamicMaterialIndices,
                      UINT maxTexturesOverride = 0);
@@ -26,7 +27,7 @@ public:
     bool ApplyPreloadedTextureOverride(const std::string& contentKey, const std::string& basePath,
                                        const std::string& normalPath, const std::string& pbrPath,
                                        InstanceMatOverride& materialOverride) const;
-    bool PreloadTextureOverride(ID3D12Device* device, DirectX::ResourceUploadBatch& upload,
+    bool PreloadTextureOverride(rs::rhi::GpuDevice* device, rs::rhi::GpuUploadBatch& upload,
                                 const std::string& contentKey, const std::string& basePath,
                                 const std::string& normalPath, const std::string& pbrPath,
                                 InstanceMatOverride& materialOverride);
@@ -54,10 +55,10 @@ public:
     size_t PruneUnusedCapped(const std::unordered_set<std::string>& liveKeys,
                               size_t maxResidentBatches);
     void Sync(UINT frameIndex);
-    void RecordOpaque(ID3D12GraphicsCommandList* cmdList, const MeshConstants& base, UINT frameIndex);
-    void RecordBlended(ID3D12GraphicsCommandList* cmdList, const MeshConstants& base, UINT frameIndex);
-    void RecordLateOpaque(ID3D12GraphicsCommandList* cmdList, const MeshConstants& base, UINT frameIndex);
-    void RecordTransparent(ID3D12GraphicsCommandList* cmdList, const MeshConstants& base, UINT frameIndex);
+    void RecordOpaque(rs::rhi::GpuCommandList* cmdList, const MeshConstants& base, UINT frameIndex);
+    void RecordBlended(rs::rhi::GpuCommandList* cmdList, const MeshConstants& base, UINT frameIndex);
+    void RecordLateOpaque(rs::rhi::GpuCommandList* cmdList, const MeshConstants& base, UINT frameIndex);
+    void RecordTransparent(rs::rhi::GpuCommandList* cmdList, const MeshConstants& base, UINT frameIndex);
     // 全バッチを太陽光の影パスへ描く。lightFrustum を渡すと、どのインスタンスも入らないバッチは飛ばす。
     void RecordShadow(const rs::rhi::CommandList& commandList, const MeshConstants& lightConstants,
                       UINT frameIndex, UINT shadowSlice,
@@ -68,6 +69,11 @@ public:
     size_t BatchCount() const { return batches_.size(); }
     uint64_t TotalInstanceCount() const;
     bool HasBatch(const std::string& contentKey) const { return batches_.contains(contentKey); }
+    // contentKey のバッチ。無ければ nullptr。1バッチへ続けて積む呼び出し側が、検索を1回で済ませる。
+    TrainInstanceBatch* FindBatch(const std::string& contentKey) {
+        const auto found = batches_.find(contentKey);
+        return found == batches_.end() ? nullptr : found->second.batch.get();
+    }
     const std::vector<MatData>* MaterialData(const std::string& contentKey) const;
 
 private:
@@ -82,9 +88,9 @@ private:
         // liveTickCounter_の値。上限超過時の破棄候補選定(最も古いものから破棄)に使う。
         uint64_t lastLiveTick = 0;
     };
-    ID3D12Device* device_ = nullptr;
+    rs::rhi::GpuDevice* device_ = nullptr;
     const MeshPipelineSharedState* shared_ = nullptr;
-    ID3D12DescriptorHeap* srvHeap_ = nullptr;
+    rs::rhi::GpuDescriptorHeap* srvHeap_ = nullptr;
     UINT srvSize_ = 0;
     UINT batchMaxTextures_ = 0;
     UINT batchInitialInstances_ = 0;

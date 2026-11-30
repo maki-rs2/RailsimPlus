@@ -42,12 +42,15 @@ struct OpenedPluginState {
     float focusMax[3] = {0.0f, 0.0f, 0.0f};
     // スロットに載せられなかった警告を出したか(1回だけ出す)。
     bool failureReported = false;
-    // 稀な漢字を含めてフォントアトラスを組み直す要求(RunPluginTickAndFontRebuildが消す)。
-    bool fontRebuildNeeded = false;
 };
 
 // プラグインフォルダを開く。前に開いていたものは外す。
 void OpenPlugin(AppRuntimeState& state, const std::string& folderUtf8);
+
+// 起動時に渡されたファイル(関連付けの「開く」など)と、開くプラグインを確かめる。プラグインのヘッダは
+// OpenPlugin と同じ定義ファイルから読み、開ける種別かを判定する。開けなければ理由を通常のログに出し、
+// 無人実行でなければダイアログでも知らせて false を返す。ウィンドウを作る前、ローカライズを読み込んだ後に呼ぶ。
+bool ValidateStartupInputs(const AppRuntimeState& state, const std::string& openPluginPath);
 
 // 開いているプラグインの実行時セッション(読込中や未読込ならnullptr)。スロットは中身が入れ替わるので、
 // 保持せず使うたびに引き直す。

@@ -39,6 +39,7 @@ void AccumulateEdges(const std::function<const rs::world::TrackGraph*(size_t)>& 
                                         rs::world::GuidHash>& out) {
     for (const rs::world::EdgeAheadAcrossScenes& ahead : edges) {
         if (ahead.distance > maxDistanceM) break;
+        if (!rs::world::SpanEntryHas(ahead, rs::world::kEdgeHasPlatform)) continue;
         const rs::world::TrackGraph* graph = graphForScene(ahead.sceneIndex);
         if (graph == nullptr) continue;
         const std::unordered_map<rs::world::Guid, std::vector<rs::world::Guid>, rs::world::GuidHash>::const_iterator
@@ -75,7 +76,7 @@ double ApproachBrakingDistanceM(double speedKmh, double maxDecelerationKmhPerS,
     // 制動距離: RailSim II のSTOP_LIMIT_LINE+制動距離の考え方。制動距離は、自動停止がブレーキを
     // 掛け始めるのと同じ制動パターン(立ち上がり・計画減速度・絞り)で計算する。
     // 減速度が0(未指定)ならSTOP_LIMIT_LINEだけに潰れる。
-    const double brakingM = SimTuning::Embedded().approach.stopLimitLineM +
+    const double brakingM = tuning.stopLimitLineM +
                             PatternBrakingDistanceM(speedKmh, maxDecelerationKmhPerS);
     // 定時間: 速度に依らず一定の警報時間を確保する項。速度は必ず絶対値で使う
     // (逆走は負値で来るため、符号付きのままだと負距離になり下限へ潰れる)。
@@ -125,8 +126,11 @@ ComputePlatformApproachAcrossScenes(
         // 順走・逆走を区別せずに、前方(先端→進行方向)と在線(先端→進行方向の逆へ全長)の
         // 2回の走査で済む。
         const double trainLengthM = std::max(0.0, train.trainLengthM);
-        double forwardM =
-            ApproachBrakingDistanceM(train.speedKmh, train.maxDecelerationKmhPerS, tuning);
+        // 先読みの上限より先は見ない。とても速い列車(閉塞制御用など)では、定時間ぶんの距離が
+        // 数km以上になり、その距離を毎tick走査すると重い。
+        double forwardM = std::min(
+            ApproachBrakingDistanceM(train.speedKmh, train.maxDecelerationKmhPerS, tuning),
+            SimTuning::Embedded().seekAhead.maxM);
         // 停止目標があれば、そこで走査を打ち切る。stopDistanceMは先端基準の残り距離で、
         // 走査距離と同じ座標系。距離はワープ跨ぎでも連続に積まれるので、式はそのまま
         // 境界を越えて適用される。
@@ -139,6 +143,14 @@ ComputePlatformApproachAcrossScenes(
             (forwardM <= forwardSpans[trainIndex].scannedM ||
              forwardSpans[trainIndex].termination.atEnd)) {
             forwardSpan = &forwardSpans[trainIndex];
+        } else if (trainIndex < forwardSpans.size() && !forwardSpans[trainIndex].entries.empty() &&
+                   forwardSpans[trainIndex].termination.exceededMax) {
+            // 共有の先読みが距離に届かないときは、その続きだけを走査する。距離は共有の先読みと同じく
+            // 移動前の先端から測る(差は1tickの移動量)。向きが変わるのは止まっているときだけで、
+            // そのときの前方距離は共有の先読みの最短距離より短く、この分岐へ来ない。
+            fallback = rs::world::ExtendForwardSpanAcrossScenes(
+                graphForScene, warpTable, forwardSpans[trainIndex], forwardM, train.slotOverride);
+            forwardSpan = &fallback;
         } else {
             fallback = rs::world::ScanForwardSpanAcrossScenes(
                 graphForScene, warpTable, train.front.sceneIndex, train.front.position, forwardM,

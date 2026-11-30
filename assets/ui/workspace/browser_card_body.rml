@@ -1,0 +1,19 @@
+<template name="browser-card-body">
+<head>
+    <link type="text/template" href="browser_template_badges.rml" />
+</head>
+<body>
+    <div class="browser-thumb" data-style-height="browserThumbHeight">
+        <img class="browser-thumb-image" data-if="card.image != ''" data-attr-src="card.image" />
+        <button class="icon browser-card-button browser-card-favorite" title="お気に入り"
+                data-if="!card.isTemplate" data-class-is-on="card.favorite" data-event-click="toggle_favorite(card.id)"></button>
+        <button class="icon browser-card-button browser-card-set" data-if="browserSetButtons && !card.isTemplate"
+                title="敷設プラグインセットへ追加・外す" data-class-in-set="card.inSet" data-event-click="toggle_set(card.id)"></button>
+        <button class="icon browser-card-button browser-card-duplicate ic-status-warning" data-if="card.duplicate"
+                title="同じプラグインが複数のフォルダにあります" data-event-click="show_duplicate(card.id)"></button>
+        <template src="browser-template-badges" />
+    </div>
+    <div class="browser-card-name" data-style-font-size="browserCardNameFontSize">{{ card.name }}</div>
+    <div class="browser-card-author" data-style-font-size="browserCardAuthorFontSize">{{ card.author }}</div>
+</body>
+</template>

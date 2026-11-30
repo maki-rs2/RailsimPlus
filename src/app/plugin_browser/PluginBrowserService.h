@@ -1,8 +1,7 @@
 //
 // PluginBrowserService.h - ブラウザの裏側(カタログ・走査・画像・画面状態)を束ねて毎フレーム進める
 //
-// --rmlui-workspace のときだけ作る(ImGui版の画面では
-// ブラウザを使わない)。画像のストア・ワーカーも持つ(走査・画像のワーカーは
+// ワークスペースのときだけ作る。画像のストア・ワーカーも持つ(走査・画像のワーカーは
 // FrameRendererとRmlUiの終了より先に止める必要があるので、持ち主はフレームループの状態に置く)。
 // メインスレッド専用。
 //
@@ -18,6 +17,7 @@
 #include "BrowserProfileCatalog.h"
 #include "LayingSetPreviewStore.h"
 #include "TemplateImageStore.h"
+#include "TemplateCardInfoWorker.h"
 #include "PluginBrowserState.h"
 #include "PluginCatalog.h"
 #include "PluginCatalogScanner.h"
@@ -54,6 +54,12 @@ public:
 
     PluginCatalog& Catalog() { return catalog_; }
     const PluginCatalog& Catalog() const { return catalog_; }
+    // カタログの項目番号(画面から来る値)に対応するフォルダ。範囲外・負なら nullptr。
+    const std::string* FolderOfEntry(int entryId) const {
+        const std::vector<PluginCatalogEntry>& entries = catalog_.Entries();
+        if (entryId < 0 || static_cast<std::size_t>(entryId) >= entries.size()) return nullptr;
+        return &entries[static_cast<std::size_t>(entryId)].folderUtf8;
+    }
     // ディレクトリ分けの木(Config2k.txt / Config.txt の *PluginTree)。走査を始めるたびに読み直し、
     // 無い・読めないときはnullptr。版は読み直すたびに増える。
     const rs::legacy_layout::PluginTreeSet* Trees() const { return trees_.has_value() ? &*trees_ : nullptr; }
@@ -61,6 +67,8 @@ public:
 
     PluginBrowserState& State() { return state_; }
     const PluginBrowserState& State() const { return state_; }
+    TemplateCardInfoWorker& Templates() { return templates_; }
+    const TemplateCardInfoWorker& Templates() const { return templates_; }
 
     // 画像(アイコン・サムネイル)。ストアはメインスレッド専用、ワーカーへの要求はストアが出す。
     PluginImageStore& Images() { return images_; }
@@ -89,6 +97,7 @@ private:
 
     PluginCatalog catalog_;
     PluginBrowserState state_;
+    TemplateCardInfoWorker templates_;
     std::optional<rs::legacy_layout::PluginTreeSet> trees_;
     std::uint64_t treesRevision_ = 0;
     std::vector<std::string> roots_;      // 走査に使っているルートの写し

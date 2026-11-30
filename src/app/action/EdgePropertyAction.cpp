@@ -25,6 +25,11 @@ bool HasTransitionSegment(const rs::world::TrackEdge& edge) {
     return false;
 }
 
+// 中間のカントを持つ edge か(緩和曲線の区間がある、または中間の比率が指定されている)。
+bool HasCantMid(const rs::world::TrackEdge& edge) {
+    return HasTransitionSegment(edge) || edge.cantTransitionRatio > 0.0f;
+}
+
 int PendingPlacementEditCount(const rs::editor::Editor& editor,
                               const rs::world::Guid& edgeGuid) {
     int count = 0;
@@ -81,14 +86,22 @@ void EdgePropertyAction::SetCantAuto(bool enabled) {
 }
 
 void EdgePropertyAction::SetCantAutoMax(float cantAutoMax) {
-    const float value = std::max(cantAutoMax, rs::world::TrackEdge::kMinCantAutoMax);
     editor_.SetSelectedEdgesProperty(
-        [value](const rs::world::TrackEdge& edge) -> std::optional<rs::editor::EdgePropertyDelta> {
-            if (edge.cantAutoMax == value) return std::nullopt;
+        [cantAutoMax](const rs::world::TrackEdge& edge) -> std::optional<rs::editor::EdgePropertyDelta> {
+            if (edge.cantAutoMax == cantAutoMax) return std::nullopt;
             rs::editor::EdgePropertyDelta delta;
-            delta.cantAutoMax = value;
+            delta.cantAutoMax = cantAutoMax;
             return delta;
         });
+}
+
+double ResolveCantGaugeMm(const std::vector<std::string>& folders, const PluginSelector& selector) {
+    for (const std::string& folder : folders) {
+        const TrackPluginEntry* entry = selector.FindTrackPluginEntry(folder);
+        if (entry != nullptr && entry->type == rs::legacy_pi::PluginType::Rail && entry->def.gauge > 0.0f)
+            return static_cast<double>(entry->def.gauge) * 1000.0;
+    }
+    return kDefaultGaugeMm;
 }
 
 void EdgePropertyAction::EnableCantAuto() {
@@ -98,7 +111,7 @@ void EdgePropertyAction::EnableCantAuto() {
             // 自動に切り替えた直後にカントが消えたように見えないよう、今のカント(絶対値の最大)を
             // 最大カントの初期値にする。カントが全て0なら、保存されている最大カントのまま。
             float currentMax = std::max(std::fabs(edge.cantA), std::fabs(edge.cantB));
-            if (HasTransitionSegment(edge) || edge.cantTransitionRatio > 0.0f) {
+            if (HasCantMid(edge)) {
                 currentMax = std::max(currentMax, std::fabs(edge.cantMid));
             }
             rs::editor::EdgePropertyDelta delta;
@@ -119,7 +132,7 @@ void EdgePropertyAction::SetTransition(int comboIndex, float length) {
         choice.enabled ? choice.shape : edgeIt->second.refit.shape;
     float transitionLength = choice.enabled ? rs::editor::TrackLayingSettings::ClampTransitionLength(length) : 0.0f;
     if (choice.enabled && transitionLength <= 0.0f) {
-        transitionLength = 20.0f;
+        transitionLength = rs::editor::TrackLayingSettings::kDefaultTransitionLengthM;
     }
     editor_.SetSelectedEdgeTransition(shape, transitionLength);
 }
@@ -143,7 +156,7 @@ EdgePropertyViewModel EdgePropertyAction::ViewModel() const {
     std::vector<const rs::world::TrackEdge*> realEdges;
     for (const rs::world::Guid& guid : editor_.SelectedEdges()) {
         const auto found = editor_.graph.edges.find(guid);
-        if (found != editor_.graph.edges.end() && !found->second.centerlineOnly)
+        if (found != editor_.graph.edges.end() && !rs::world::IsCenterlineOnlyEdge(found->second))
             realEdges.push_back(&found->second);
     }
     const bool multi = editor_.SelectedEdgeCount() > 1;
@@ -152,7 +165,7 @@ EdgePropertyViewModel EdgePropertyAction::ViewModel() const {
     viewModel.visible = true;
     viewModel.selectedCount = editor_.SelectedEdgeCount();
     viewModel.edgeGuid = editor_.selectedEdge;
-    viewModel.isCenterline = edge.centerlineOnly;
+    viewModel.isCenterline = rs::world::IsCenterlineOnlyEdge(edge);
     viewModel.trackCount = edge.trackCount;
     viewModel.memberEdgeCount = edge.trackEdges.size();
     viewModel.hasTransitionPlan = edge.refit.available;
@@ -165,7 +178,7 @@ EdgePropertyViewModel EdgePropertyAction::ViewModel() const {
     viewModel.speedLimit = edge.speedLimitKmh;
     viewModel.cantA = edge.cantA;
     viewModel.cantB = edge.cantB;
-    viewModel.hasCantMid = HasTransitionSegment(edge) || edge.cantTransitionRatio > 0.0f;
+    viewModel.hasCantMid = HasCantMid(edge);
     viewModel.cantMid = edge.cantMid;
     viewModel.cantTransitionRatio = edge.cantTransitionRatio;
     viewModel.cantAuto = edge.cantAuto;
@@ -186,14 +199,7 @@ EdgePropertyViewModel EdgePropertyAction::ViewModel() const {
     const std::vector<rs::world::IntervalList<rs::world::PluginSet>::Span>& pluginSets =
         edge.pluginSections.Spans();
     if (pluginSetIndex < pluginSets.size()) {
-        for (const std::string& folderUtf8 : pluginSets[pluginSetIndex].value.plugins) {
-            const TrackPluginEntry* entry = selector_.FindTrackPluginEntry(folderUtf8);
-            if (entry != nullptr && entry->type == rs::legacy_pi::PluginType::Rail &&
-                entry->def.gauge > 0.0f) {
-                viewModel.gaugeMm = entry->def.gauge * 1000.0f;
-                break;
-            }
-        }
+        viewModel.gaugeMm = static_cast<float>(ResolveCantGaugeMm(pluginSets[pluginSetIndex].value.plugins, selector_));
     }
     viewModel.edgeLength = rs::world::AlignmentTotalLength(edge.curve);
     viewModel.pendingPlacementEdits = PendingPlacementEditCount(editor_, editor_.selectedEdge);

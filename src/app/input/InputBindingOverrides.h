@@ -29,6 +29,7 @@ inline constexpr RebindableAction kRebindableActions[] = {
     {InputAction::EditorDelete, false},
     {InputAction::CameraRollLeft, false}, {InputAction::CameraRollRight, false},
     {InputAction::CameraRollReset, false},
+    {InputAction::EditorAngleSnap, false},
 };
 
 const RebindableAction* FindRebindableAction(InputAction action);

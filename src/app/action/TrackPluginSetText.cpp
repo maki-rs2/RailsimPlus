@@ -1,4 +1,5 @@
 #include "TrackPluginSetText.h"
+#include "../plugin_browser/TemplateProfileCatalog.h"
 
 namespace rs::app {
 
@@ -8,7 +9,8 @@ std::string TrackPluginSetErrorText(const TrackPluginSetResult& result) {
     case TrackPluginSetStatus::LoadFailed: return result.detail;
     case TrackPluginSetStatus::RejectedMaterialized:
         return "実体化済みのため変更できません(解除してからやり直してください)";
-    case TrackPluginSetStatus::TemplateLoadFailed: return "テンプレートとして読めませんでした(ファイルの形式を確認してください)";
+    case TrackPluginSetStatus::TemplateLoadFailed:
+        return plugin_browser::GetTemplateProfile(plugin_browser::BrowserKind::Rail)->failureToast;
     }
     return {};
 }

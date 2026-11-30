@@ -59,6 +59,10 @@ void FrameRenderer::RestoreMainTargets(const rs::rhi::CommandList& commandList) 
     cmdList->RSSetScissorRects(1, &scissor);
 }
 
-void FrameRenderer::ResetMainTargets(const rs::rhi::CommandList& commandList) { RestoreMainTargets(commandList); }
+void FrameRenderer::ResetMainTargets(const rs::rhi::CommandList& commandList) {
+    // 本編のメッシュ(ローカルライトの遮蔽)が読めるよう、AO が走らないフレームでも深度を読み取りの状態へ戻す。
+    prepassDepth_.EndWrite(commandList);
+    RestoreMainTargets(commandList);
+}
 
 } // namespace rs::app

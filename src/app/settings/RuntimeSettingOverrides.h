@@ -15,6 +15,8 @@ struct RuntimeSettingOverrides {
     std::optional<bool> heightFog;
     std::optional<bool> motionBlur;
     std::optional<bool> volumetricFog;
+    std::optional<bool> vsync;
+    std::optional<std::string> cloudQuality;
 };
 
 RuntimeSettingOverrides ParseRuntimeSettingOverrides(const std::vector<std::string>& arguments);

@@ -13,6 +13,7 @@ void RegisterRows(Rml::DataModelConstructor& constructor) {
     Rml::StructHandle<DiaPanelChoice> choice = constructor.RegisterStruct<DiaPanelChoice>();
     choice.RegisterMember("value", &DiaPanelChoice::value_);
     choice.RegisterMember("selected", &DiaPanelChoice::selected_);
+    choice.RegisterMember("tag", &DiaPanelChoice::tag_);
     constructor.RegisterArray<std::vector<DiaPanelChoice>>();
     Rml::StructHandle<DiaPanelField> field = constructor.RegisterStruct<DiaPanelField>();
     field.RegisterMember("label", &DiaPanelField::label_);
@@ -68,19 +69,14 @@ void RegisterHierarchy(Rml::DataModelConstructor& constructor) {
     layer.RegisterMember("summary", &DiaPanelLayer::summary_);
     layer.RegisterMember("empty", &DiaPanelLayer::empty_);
     constructor.RegisterArray<std::vector<DiaPanelLayer>>();
-    Rml::StructHandle<DiaPanelOpening> opening = constructor.RegisterStruct<DiaPanelOpening>();
-    opening.RegisterMember("label", &DiaPanelOpening::label_);
-    opening.RegisterMember("left", &DiaPanelOpening::left_);
-    opening.RegisterMember("right", &DiaPanelOpening::right_);
-    constructor.RegisterArray<std::vector<DiaPanelOpening>>();
     Rml::StructHandle<DiaPanelTarget> target = constructor.RegisterStruct<DiaPanelTarget>();
     target.RegisterMember("branch", &DiaPanelTarget::branch_);
     target.RegisterMember("selected", &DiaPanelTarget::selected_);
     target.RegisterMember("doorLeft", &DiaPanelTarget::doorLeft_);
     target.RegisterMember("doorRight", &DiaPanelTarget::doorRight_);
-    target.RegisterMember("openings", &DiaPanelTarget::openings_);
     target.RegisterMember("layers", &DiaPanelTarget::layers_);
     constructor.RegisterArray<std::vector<DiaPanelTarget>>();
+    constructor.RegisterArray<std::vector<DiaPanelTarget*>>();
     Rml::StructHandle<DiaPanelListRow> row = constructor.RegisterStruct<DiaPanelListRow>();
     row.RegisterMember("kind", &DiaPanelListRow::kind_);
     row.RegisterMember("name", &DiaPanelListRow::name_);
@@ -103,7 +99,7 @@ void RegisterHierarchy(Rml::DataModelConstructor& constructor) {
     panel.RegisterMember("breadcrumb", &DiaPanelPresentation::breadcrumb_);
     panel.RegisterMember("inspectorTitle", &DiaPanelPresentation::inspectorTitle_);
     panel.RegisterMember("rows", &DiaPanelPresentation::rows_);
-    panel.RegisterMember("targets", &DiaPanelPresentation::targets_);
+    panel.RegisterMember("targets", &DiaPanelPresentation::viewTargets_);
     panel.RegisterMember("layerChoices", &DiaPanelPresentation::layerChoices_);
     panel.RegisterMember("overwriteChoices", &DiaPanelPresentation::overwriteChoices_);
     panel.RegisterMember("addingLayer", &DiaPanelPresentation::addingLayer_);

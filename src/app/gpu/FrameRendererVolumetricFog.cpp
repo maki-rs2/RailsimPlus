@@ -20,7 +20,7 @@ namespace rs::app {
 
 bool FrameRenderer::InitVolumetricFog(const rs::rhi::Device& device, const rs::rhi::SrvHeap& srvHeap) {
     if (!volumetricFog_.Init(device, srvHeap, kSrvLayout.volumetricFog) || !volumetricFogSky_.Init(device, srvHeap)) {
-        spdlog::warn("[volumetric_fog] ボリュメトリックフォグを初期化できなかったため、使えません");
+        spdlog::warn("[volumetric_fog] ボリュメトリックフォグの初期化に失敗したため、無効にします");
         return false;
     }
     return true;
@@ -99,6 +99,12 @@ void FrameRenderer::RecordVolumetricFog(const rs::rhi::CommandList& commandList,
     params.historyWeight = tuning.volumetricFogHistoryWeight;
     params.frameNumber = frame_.counter;
     params.discardHistory = viewJumped_;
+    // 光源の格子は、同じフレームの ApplyLocalLightConstants(PrepareMeshFrame 内)が組み立てて書いた値をそのまま使う。
+    params.localLightSrvIndex = constants.localLights[0];
+    params.localLightMaxLights = static_cast<std::uint32_t>(tuning.localLightFogMaxLights);
+    params.localLightOriginX = constants.localLightGrid[0];
+    params.localLightOriginZ = constants.localLightGrid[1];
+    params.localLightCellSize = constants.localLightGrid[2];
     if (timer) timer->Begin(commandList.Native(), kGpuRegionVolumetricFog);
     volumetricFog_.Record(commandList, params);
     if (timer) timer->End(commandList.Native(), kGpuRegionVolumetricFog);

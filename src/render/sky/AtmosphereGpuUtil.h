@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "../postprocess/SceneHdrTarget.h"
+#include "../rhi/NativeTypes.h"
 
 namespace rs::render {
 
@@ -23,7 +24,7 @@ namespace rs::render {
 // 別の場所にあるSRVを引く用)+静的サンプラ(s0=リニアクランプ)のルート署名。
 // allowInputLayout=true は、頂点バッファを使う描画(インプットレイアウトあり)のとき。頂点シェーダも
 // ルート定数を読めるよう、ルート定数の可視性を全ステージにする。
-Microsoft::WRL::ComPtr<ID3D12RootSignature> CreateAtmosphereRootSignature(ID3D12Device* device,
+Microsoft::WRL::ComPtr<rs::rhi::GpuRootSignature> CreateAtmosphereRootSignature(rs::rhi::GpuDevice* device,
                                                                           UINT srvCount,
                                                                           UINT constantDwords,
                                                                           UINT extraSrvCount = 0,
@@ -32,8 +33,8 @@ Microsoft::WRL::ComPtr<ID3D12RootSignature> CreateAtmosphereRootSignature(ID3D12
 // 上と同じ並び(SRVテーブル→ルート定数→追加のSRVテーブル群)で、追加のSRVテーブルを複数持てる版。
 // extraTableSrvCounts の要素ごとに1つのテーブルを、先の追加テーブルの直後のレジスタから連続して割り当てる
 // (別々の場所にあるSRVを何組も引く用)。ルートの番号は、SRVテーブル・ルート定数があればそれぞれ1つ使ったあとの順。
-Microsoft::WRL::ComPtr<ID3D12RootSignature> CreateAtmosphereRootSignatureTables(
-    ID3D12Device* device, UINT srvCount, UINT constantDwords, const std::vector<UINT>& extraTableSrvCounts,
+Microsoft::WRL::ComPtr<rs::rhi::GpuRootSignature> CreateAtmosphereRootSignatureTables(
+    rs::rhi::GpuDevice* device, UINT srvCount, UINT constantDwords, const std::vector<UINT>& extraTableSrvCounts,
     bool allowInputLayout = false);
 
 // 共通のシェーダ文字列をコンパイルする。useMultiScat は HLSL の RS_USE_MULTISCAT の値。
@@ -41,10 +42,10 @@ Microsoft::WRL::ComPtr<ID3DBlob> CompileAtmosphereShader(const std::string& sour
                                                          const char* target, bool useMultiScat);
 
 // 深度なし・ブレンドなし・カリングなしの、SV_VertexIDで描く全画面三角形のPSO。
-Microsoft::WRL::ComPtr<ID3D12PipelineState> CreateAtmosphereFullscreenPso(ID3D12Device* device,
-                                                                          ID3D12RootSignature* rootSig,
+Microsoft::WRL::ComPtr<rs::rhi::GpuPipelineState> CreateAtmosphereFullscreenPso(rs::rhi::GpuDevice* device,
+                                                                          rs::rhi::GpuRootSignature* rootSig,
                                                                           ID3DBlob* vs, ID3DBlob* ps,
-                                                                          DXGI_FORMAT rtvFormat);
+                                                                          rs::rhi::GpuFormat rtvFormat);
 
 // target へフルスクリーン三角形を描く(全面を描くのでクリアはしない)。tableGpuHandle が0以外なら、
 // ルート0のSRVテーブルとしてバインドする。constantDwords が0より大きければ、次のルートにルート定数を積む。

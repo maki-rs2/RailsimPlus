@@ -57,16 +57,16 @@ bool OffsetSignedRadius(float radius, float offset, bool straightAllowed, float&
             outRadius = 0.0f;
             return true;
         }
-        rejectReason = "degenerate arc radius";
+        rejectReason = "円弧の半径が0です";
         return false;
     }
     float rPrime = radius - offset;
     if (std::fabs(rPrime) < tuning.minArcRadiusMeters) {
-        rejectReason = "offset radius too small";
+        rejectReason = "オフセット後の半径が小さすぎます";
         return false;
     }
     if ((rPrime > 0.0f) != (radius > 0.0f)) {
-        rejectReason = "offset crosses arc center";
+        rejectReason = "オフセットが円弧の中心を越えます";
         return false;
     }
     outRadius = rPrime;
@@ -123,7 +123,7 @@ OffsetCurveResult OffsetCurve(const std::vector<rs::world::AlignmentSegment>& cu
         const float dTheta = seg.length * (k0 + k1) * 0.5f; // 符号付き旋回角
         const float lenPrime = seg.length - offset * dTheta;
         if (lenPrime < rs::core::kGeometryLengthEpsM) { // 長さが潰れる異常(軌間スケールでは通常起きない)
-            out.rejectReason = "transition length collapsed";
+            out.rejectReason = "緩和曲線の長さが0になります";
             return out;
         }
         rs::world::AlignmentSegment ns;

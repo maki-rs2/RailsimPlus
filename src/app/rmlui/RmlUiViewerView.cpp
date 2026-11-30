@@ -1,5 +1,6 @@
 #include "RmlUiViewerView.h"
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -119,6 +120,7 @@ bool RmlUiViewerView::CreateDataModel(Rml::Context& context) {
                                       OnSetSystemSwitch(event, arguments);
                                   });
     pluginSettings_.RegisterModel(constructor);
+    loading_.RegisterModel(constructor);
 
     modelHandle_ = constructor.GetModelHandle();
     return true;
@@ -175,7 +177,10 @@ void RmlUiViewerView::OnSetSystemSwitch(Rml::Event& event, const Rml::VariantLis
 
     int value = 0;
     if (row.kind == ToEnumKey(SystemSwitchWidget::Checkbox)) {
-        value = element->HasAttribute("checked") ? 1 : 0;
+        value = IsChecked(element) ? 1 : 0;
+    } else if (row.kind == ToEnumKey(SystemSwitchWidget::Slider)) {
+        // レンジ入力の値は小数の文字列("2.000000")で来るので、整数の読み取りに通さず丸める。
+        value = static_cast<int>(std::lround(event.GetParameter<float>("value", static_cast<float>(row.value))));
     } else if (control != nullptr && row.kind != kReadOnlyKind) {
         // Esc で取り消した欄と、数に読めない入力は確定しない(表示は今の値へ戻す)。
         if (ConsumeFieldCancel(element) || !ParseIntText(control->GetValue(), value)) {

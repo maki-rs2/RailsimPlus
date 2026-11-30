@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "../../sim/BlockOccupancy.h"
+#include "../../sim/OccupancyFootprintIndex.h"
 #include "../../sim/SignalAspectRuntime.h"
 #include "../../world/alignment/WarpLinkTable.h"
 #include "../../world/alignment/Guid.h"
@@ -19,10 +20,10 @@ namespace rs::app {
 struct SignalPhaseOutputs {
     std::unordered_set<rs::world::Guid, rs::world::GuidHash> previousOccupiedBlockGuids;
 };
-// 全sceneの閉塞在線を再構築する。
+// 全sceneの閉塞在線を再構築する。占有範囲はtickの入口で作った索引から引く。
 SignalPhaseOutputs RunSignalBlockPhase(
     const std::function<rs::world::TrackGraph*(size_t)>& graphForScene, size_t sceneCount,
-    const std::vector<rs::sim::OccupancyTrain>& occupancyTrains,
+    const rs::sim::OccupancyFootprintIndex& occupancy,
     rs::sim::BlockOccupancyTracker& blockOccupancyTracker);
 // 在線の再構築後に、全sceneの信号の現示を計算し直す。graphForSceneがnullptrを返すsceneで打ち切る。
 // 前方の信号の探索はwarpTableのシーン間ワープを跨ぐ。

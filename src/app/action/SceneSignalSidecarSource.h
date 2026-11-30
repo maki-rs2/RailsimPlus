@@ -22,8 +22,7 @@ public:
     }
 
     const std::vector<rs::legacy_pi::SwitchDef>* SwitchDefs(const std::string& folderUtf8) override {
-        std::vector<std::string> log;
-        return sceneRenderer_.TryGetSwitchDefs(folderUtf8, log);
+        return sceneRenderer_.TryGetSwitchDefs(folderUtf8);
     }
 
 private:

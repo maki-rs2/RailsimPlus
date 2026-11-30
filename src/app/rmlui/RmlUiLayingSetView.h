@@ -38,6 +38,8 @@ public:
 
 private:
     void OnRemove(const Rml::VariantList& arguments);
+    // 引数: (folder, 有効にするか)。敷設テンプレートの項目を一覧に残したまま切り替える。
+    void OnToggle(const Rml::VariantList& arguments);
     // ブラウザのカード(カタログの添字)をセットへ足す。範囲外・負なら何もしない。
     void OnDrop(int entryId);
     // セットの合成プレビューの要求と、テクスチャ名の更新(フォルダの列か読込結果の世代が変わったときだけ要求する)。

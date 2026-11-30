@@ -43,7 +43,8 @@ bool FrameHighlightState::UploadMesh(
     DirectX::ResourceUploadBatch upload(gpu.Device());
     upload.Begin();
     const bool ok = highlightPipelines_[which].UploadMesh(gpu.Device(), upload, mesh, keepAlive);
-    gpu.CloseAndExecuteCmdList();
+    gpu.CloseCmdList();
+    gpu.ExecuteCmdList();
     std::future<void> uploadFinished = upload.End(gpu.Queue());
     uploadFinished.wait();
     gpu.WaitForGpu();

@@ -18,18 +18,18 @@ bool EqualsIgnoreCase(std::string_view a, std::string_view b) {
 }
 
 void ReadFileLine(const rs::legacy_pi::PiAssignment& a, PluginTreeDir& dir,
-                  std::vector<std::string>& warnings) {
+                  std::vector<rs::core::LayoutWarning>& warnings) {
     const bool valid = a.values.size() >= 2 && a.values[0].kind == PiValue::Kind::Ident &&
                        a.values[1].kind == PiValue::Kind::String;
     if (!valid) {
-        warnings.push_back("PluginTree: File 行の形式が不正です(種別, \"名前\" が必要)");
+        warnings.push_back({"プラグイン一覧の書式が正しくありません", "PluginTree: File", false});
         return;
     }
     dir.files.push_back({a.values[0].text, a.values[1].text});
 }
 
 PluginTreeDir ReadDir(const PiBlock& block, std::string name,
-                      std::vector<std::string>& warnings) {
+                      std::vector<rs::core::LayoutWarning>& warnings) {
     PluginTreeDir dir;
     dir.name = std::move(name);
     for (const rs::legacy_pi::PiAssignment& a : block.assignments)
@@ -48,7 +48,7 @@ const PluginTreeDir* PluginTreeSet::Find(std::string_view kind) const {
 }
 
 PluginTreeSet ParsePluginTrees(const rs::legacy_pi::PiDocument& doc,
-                               std::vector<std::string>& warnings) {
+                               std::vector<rs::core::LayoutWarning>& warnings) {
     PluginTreeSet out;
     for (const PiBlock& node : doc.nodes) {
         const std::string_view name = node.name;
@@ -83,7 +83,7 @@ std::optional<std::vector<std::pair<std::string, std::string>>> ParseSelectedPlu
 }
 
 std::optional<PluginTreeSet> ParsePluginTreeFile(const std::filesystem::path& path,
-                                                 std::vector<std::string>& warnings) {
+                                                 std::vector<rs::core::LayoutWarning>& warnings) {
     rs::legacy_pi::Diagnostics diag;
     const rs::legacy_pi::PiDocument doc = rs::legacy_pi::ParseFile(path.wstring(), diag);
     if (diag.HasErrors()) return std::nullopt;

@@ -54,22 +54,22 @@ bool ExtractPackage(const fs::path& package, const fs::path& staging) {
     std::string error;
     const std::vector<rs::platform_file::ZipEntryInfo> entries = rs::platform_file::ListZipEntries(package, error);
     if (entries.empty()) {
-        spdlog::warn("[update] Could not read the package: {}", error);
+        spdlog::warn("[update] パッケージの読み込みに失敗しました: {}", error);
         return false;
     }
     for (const rs::platform_file::ZipEntryInfo& entry : entries) {
         if (entry.uncompressedSize > kMaxExtractedFileBytes) {
-            spdlog::warn("[update] A package entry is too large: {}", entry.name);
+            spdlog::warn("[update] パッケージ内のファイルが大きすぎます: {}", entry.name);
             return false;
         }
     }
     if (!rs::platform_file::ExtractZip(package, staging, kExtractLimits, error)) {
-        spdlog::warn("[update] Could not extract the package: {}", error);
+        spdlog::warn("[update] パッケージの展開に失敗しました: {}", error);
         return false;
     }
     const fs::path listPath = staging / fs::path(rs::platform_text::Utf8ToWide(std::string(kInstalledFilesName)));
     if (!rs::platform_file::WriteFileAtomically(listPath, BuildInstalledFilesText(entries), error)) {
-        spdlog::warn("[update] Could not write the file list: {}", error);
+        spdlog::warn("[update] ファイル一覧の書き込みに失敗しました: {}", error);
         return false;
     }
     return true;
@@ -90,7 +90,7 @@ void CleanupStaleUpdateDirectories(const fs::path& workRoot) {
     for (fs::directory_iterator it(workRoot, error), end; !error && it != end; it.increment(error)) {
         std::error_code removeError;
         fs::remove_all(it->path(), removeError);
-        if (removeError) spdlog::warn("[update] Could not remove a stale update directory: {}", removeError.message());
+        if (removeError) spdlog::warn("[update] 古い更新用フォルダの削除に失敗しました: {}", removeError.message());
     }
 }
 
@@ -150,7 +150,7 @@ bool UpdateDownloader::Start(const ReleaseInfo& release) {
             Run(release, directory, stop);
         });
     } catch (const std::exception& error) {
-        spdlog::warn("[update] Could not start the download: {}", error.what());
+        spdlog::warn("[update] ダウンロードを開始できませんでした: {}", error.what());
         failure_ = UpdateDownloadFailure::DownloadFailed;
         state_ = UpdateDownloadState::Failed;
         return false;
@@ -167,11 +167,11 @@ void UpdateDownloader::Run(const ReleaseInfo& release, const fs::path& workDirec
         const fs::path package = workDirectory / kPackageFileName;
         const std::optional<std::uint64_t> freeBytes = options_.queryFreeBytes(workDirectory);
         if (error) {
-            spdlog::warn("[update] Could not create the work directory: {}", error.message());
+            spdlog::warn("[update] 作業用フォルダの作成に失敗しました: {}", error.message());
         } else if (freeBytes && *freeBytes < release.assetSize * kFreeSpaceFactor) {
             outcome = Failed(UpdateDownloadFailure::NotEnoughSpace);
         } else if (!IsAllowedDownloadUrl(release.assetUrl)) {
-            spdlog::warn("[update] The asset URL is not allowed");
+            spdlog::warn("[update] 許可されていないアセットのURLです");
         } else {
             rs::platform_net::HttpDownloadOptions downloadOptions;
             downloadOptions.userAgent = std::string("RailsimPlus/") + RS_APP_VERSION;
@@ -185,7 +185,7 @@ void UpdateDownloader::Run(const ReleaseInfo& release, const fs::path& workDirec
             } else if (result == rs::platform_net::HttpDownloadResult::TooLarge) {
                 outcome = Failed(UpdateDownloadFailure::SizeMismatch);
             } else if (result != rs::platform_net::HttpDownloadResult::Ok) {
-                spdlog::warn("[update] Download failed ({})", static_cast<int>(result));
+                spdlog::warn("[update] ダウンロードに失敗しました({})", static_cast<int>(result));
             } else if (fs::file_size(package, error) != release.assetSize || error) {
                 outcome = Failed(UpdateDownloadFailure::SizeMismatch);
             } else {
@@ -203,7 +203,7 @@ void UpdateDownloader::Run(const ReleaseInfo& release, const fs::path& workDirec
             }
         }
     } catch (const std::exception& error) {
-        spdlog::warn("[update] Preparing the update failed: {}", error.what());
+        spdlog::warn("[update] 更新の準備に失敗しました: {}", error.what());
         outcome = Failed(UpdateDownloadFailure::DownloadFailed);
     }
     if (outcome.state == UpdateDownloadState::Ready) {
@@ -238,7 +238,7 @@ void UpdateDownloader::RemoveWorkDirectory() {
     if (workDirectory_.empty()) return;
     std::error_code error;
     fs::remove_all(workDirectory_, error);
-    if (error) spdlog::warn("[update] Could not remove the work directory: {}", error.message());
+    if (error) spdlog::warn("[update] 作業用フォルダの削除に失敗しました: {}", error.message());
     workDirectory_.clear();
 }
 
@@ -262,7 +262,7 @@ void UpdateDownloader::Cancel() {
 
 bool UpdateDownloader::DiscardReadyIfVersionDiffers(std::string_view latestVersion) {
     if (state_.load() != UpdateDownloadState::Ready || toVersion_ == latestVersion) return false;
-    spdlog::info("[update] Discarding the prepared update: it is not the latest version");
+    spdlog::info("[update] 準備済みの更新が最新版ではないため、破棄します");
     RemoveWorkDirectory();
     stagingDirectory_.clear();
     toVersion_.clear();

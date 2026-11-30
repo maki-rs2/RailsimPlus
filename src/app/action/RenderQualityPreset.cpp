@@ -10,6 +10,7 @@
 #include "../../render/postprocess/AoQuality.h"
 #include "../../render/postprocess/PostProcessPlan.h"
 #include "../../render/shadow/ShadowDistance.h"
+#include "../../render/sky/CloudQuality.h"
 #include "../../render/shadow/ShadowQuality.h"
 #include "EmbeddedRenderQualityPresets.h"
 
@@ -33,10 +34,12 @@ RenderQualityValues ReadValues(const nlohmann::json& node) {
         ChoiceIndexOfKey(rs::render::kShadowQualityChoices, node.at("shadowQuality").get<std::string>());
     values.shadowDistanceIndex =
         ChoiceIndexOfKey(rs::render::kShadowDistanceChoices, node.at("shadowDistance").get<std::string>());
+    values.cloudQualityIndex = ChoiceIndexOfKey(rs::render::kCloudQualities, node.at("cloudQuality").get<std::string>());
     values.sunLensFlare = node.at("sunLensFlare").get<bool>();
     values.sunWhiteout = node.at("sunWhiteout").get<bool>();
     values.miscLensFlare = node.at("miscLensFlare").get<bool>();
     values.miscParticle = node.at("miscParticle").get<bool>();
+    values.localLights = node.at("localLights").get<bool>();
     values.bloom = node.at("bloom").get<bool>();
     values.volumetricFog = node.at("volumetricFog").get<bool>();
     values.antiAliasingIndex =
@@ -80,10 +83,12 @@ RenderQualityValues QualityValuesOf(const RenderSettingsViewModel& viewModel) {
     values.heightFog = viewModel.heightFog;
     values.shadowQualityIndex = viewModel.shadowQualityIndex;
     values.shadowDistanceIndex = viewModel.shadowDistanceIndex;
+    values.cloudQualityIndex = viewModel.cloudQualityIndex;
     values.sunLensFlare = viewModel.sunLensFlare;
     values.sunWhiteout = viewModel.sunWhiteout;
     values.miscLensFlare = viewModel.miscLensFlare;
     values.miscParticle = viewModel.miscParticle;
+    values.localLights = viewModel.localLights;
     values.bloom = viewModel.bloom;
     values.volumetricFog = viewModel.volumetricFog;
     values.antiAliasingIndex = viewModel.antiAliasingIndex;
@@ -109,10 +114,12 @@ bool ApplyRenderQualityPreset(RenderSettingsAction& action, const RenderSettings
     if (target.heightFog != now.heightFog) action.SetHeightFog(target.heightFog);
     if (target.shadowQualityIndex != now.shadowQualityIndex) action.SetShadowQualityIndex(target.shadowQualityIndex);
     if (target.shadowDistanceIndex != now.shadowDistanceIndex) action.SetShadowDistanceIndex(target.shadowDistanceIndex);
+    if (target.cloudQualityIndex != now.cloudQualityIndex) action.SetCloudQualityIndex(target.cloudQualityIndex);
     if (target.sunLensFlare != now.sunLensFlare) action.SetSunLensFlare(target.sunLensFlare);
     if (target.sunWhiteout != now.sunWhiteout) action.SetSunWhiteout(target.sunWhiteout);
     if (target.miscLensFlare != now.miscLensFlare) action.SetMiscLensFlare(target.miscLensFlare);
     if (target.miscParticle != now.miscParticle) action.SetMiscParticle(target.miscParticle);
+    if (target.localLights != now.localLights) action.SetLocalLights(target.localLights);
     if (target.bloom != now.bloom) action.SetBloom(target.bloom);
     if (target.volumetricFog != now.volumetricFog) action.SetVolumetricFog(target.volumetricFog);
     if (target.antiAliasingIndex != now.antiAliasingIndex) action.SetAntiAliasingIndex(target.antiAliasingIndex);

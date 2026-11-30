@@ -43,6 +43,12 @@ void App::SetAmbientOcclusion(rs::render::AoQuality quality) {
     dirty_.Mark(RenderRebuild::AoQuality);
 }
 
+void App::SetLocalLightsEnabled(bool enabled) {
+    if (enabled == renderer_.LocalLightsEnabled()) return;
+    renderer_.SetLocalLightsEnabled(enabled);
+    dirty_.Mark(RenderRebuild::LocalLights);
+}
+
 void App::SetPostProcessSettings(const rs::render::PostProcessSettings& settings) {
     postProcess_.SetSettings(settings);
     const bool taa = rs::render::TemporalAaActive(settings);
@@ -77,6 +83,12 @@ void App::SetShadowQuality(rs::render::ShadowQuality quality) {
     pendingShadowQuality_ = quality;
     if (renderer_.ShadowMapNeedsRebuild(quality)) dirty_.Mark(RenderRebuild::ShadowMap);
     renderer_.SetShadowQuality(quality);
+}
+
+void App::SetCloudQuality(rs::render::CloudQuality quality) {
+    if (quality == renderer_.CloudQuality()) return;
+    renderer_.SetCloudQuality(quality);
+    dirty_.Mark(RenderRebuild::CloudQuality);
 }
 
 void App::OnResize(UINT width, UINT height) {
@@ -121,6 +133,10 @@ void App::FlushRebuilds() {
                 renderer_.RebuildShadowMapFor(rs::rhi::Device(gpu_.Device()),
                                               rs::rhi::SrvHeap(gpu_.SrvHeap(), gpu_.SrvStride()), pendingShadowQuality_);
             }
+            break;
+        case RebuildAction::Cloud:
+            renderer_.RebuildCloudResources(rs::rhi::Device(gpu_.Device()),
+                rs::rhi::SrvHeap(gpu_.SrvHeap(), gpu_.SrvStride()));
             break;
         }
     }
@@ -173,6 +189,9 @@ bool App::Init(HWND hwnd, UINT width, UINT height, bool viewerBackground) {
         // 太陽のレンズフレアと白飛び(作れなければ出さないだけ)。
         {"lensFlare", Importance::Optional,
          [&] { return renderer_.InitLensFlare(rhiDevice(), rhiSrvHeap(), rhiQueue(), kSrvLayout.lensFlare); }},
+        // 灯具がまわりの面を照らす光(作れなければ照らさないだけ)。
+        {"localLights", Importance::Optional,
+         [&] { return renderer_.InitLocalLights(rhiDevice(), rhiSrvHeap(), kSrvLayout.localLights); }},
         {"particle", Importance::Optional,
          [&] { return renderer_.InitParticles(rhiDevice(), rhiSrvHeap(), rhiQueue(), kSrvLayout.particle,
                                                  rs::sim::ParticleTuning::Embedded().maxParticles); }},
@@ -221,6 +240,11 @@ void App::Render(const CameraView& cam, bool skipMeshPass) {
     const CpuRenderBreakdown& rendererPart = renderer_.LastCpuBreakdown();
     breakdown.rendererMs = rendererPart.rendererMs;
     breakdown.cullMs = rendererPart.cullMs;
+    breakdown.localLightGridMs = rendererPart.localLightGridMs;
+    breakdown.localLightCount = rendererPart.localLightCount;
+    breakdown.localLightDropped = rendererPart.localLightDropped;
+    breakdown.localLightMaxCellCount = rendererPart.localLightMaxCellCount;
+    breakdown.localLightOverflow = rendererPart.localLightOverflow;
     breakdown.batchSyncMs = rendererPart.batchSyncMs;
     breakdown.shadowCpuMs = rendererPart.shadowCpuMs;
     breakdown.meshRecordMs = rendererPart.meshRecordMs;

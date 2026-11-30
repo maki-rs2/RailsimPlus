@@ -20,7 +20,7 @@ namespace rs::app {
 
 bool FrameRenderer::InitTaa(const rs::rhi::Device& device, const rs::rhi::SrvHeap& srvHeap) {
     if (!taa_.Init(device, srvHeap, kSrvLayout.taa)) {
-        spdlog::warn("[taa] TAA を初期化できなかったため、使えません");
+        spdlog::warn("[taa] TAAの初期化に失敗したため、無効にします");
         return false;
     }
     return true;

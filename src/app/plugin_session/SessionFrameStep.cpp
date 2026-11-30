@@ -4,6 +4,7 @@
 
 #include "../../plugins/schema/SwitchExpr.h"
 #include "../../plugins/load/runtime/DynamicJointPlacement.h"
+#include "../../plugins/load/runtime/LabeledFrameResolver.h"
 #include "../../plugins/load/runtime/HeadlightWorldTracker.h"
 #include "../../plugins/load/runtime/SoundEffectWorldTracker.h"
 #include "PluginRuntimeApplier.h"
@@ -22,24 +23,33 @@ bool ConfirmSessionSwitches(PluginSession& session) {
     // スイッチ値が前回から変わっていなければ世代が進まず、各ランタイムは前回の発動判定を
     // 使い回す(customizerが多いプラグインで毎回全件を評価し直さないため)。
     session.RefreshSwitchGeneration();
-    const SwitchEvaluationInput evaluationInput = session.BuildSwitchEvaluationInput();
-    const rs::legacy_pi::SwitchResolver switchResolver = [&evaluationInput](const std::string& name) -> int32_t {
-        return evaluationInput.ResolveSwitch(name);
-    };
+    LazySwitchEvaluation evaluation(session);
+    const rs::legacy_pi::SwitchResolver switchResolver = evaluation.Resolver();
+    // 可動部の発動判定を、呼び出し側の「全可動部が静止なら姿勢計算を省く」判定より前に済ませる。
+    // 判定が姿勢計算の中にしかないと、静止中にスイッチだけが変わったとき(ビューアーで
+    // システムスイッチを手で変えた等)に省かれたまま、可動部が動き出さない。
+    // 判定は世代で門番されているので、姿勢計算の中の2回目は何もしない。
+    // 基準姿勢が解決できないパーツは姿勢計算側でも判定しないので、ここでも飛ばす。
+    const uint64_t generation = session.SwitchGeneration();
+    const std::vector<rs::legacy_pi::ModelPart>& parts = session.plugin.def.parts;
+    for (size_t partIndex = 0; partIndex < session.moverRuntimes.size(); ++partIndex) {
+        if (partIndex < parts.size() && parts[partIndex].hasUnresolvedJointRef) continue;
+        session.moverRuntimes[partIndex].UpdateActivation(switchResolver, generation);
+    }
     return session.UpdateDynamicModels(switchResolver);
 }
 
 SessionPose UpdateSessionPose(PluginSession& session, const SessionPoseInput& input) {
-    const SwitchEvaluationInput evaluationInput = session.BuildSwitchEvaluationInput();
-    const rs::legacy_pi::SwitchResolver switchResolver = [&evaluationInput](const std::string& name) -> int32_t {
-        return evaluationInput.ResolveSwitch(name);
-    };
+    LazySwitchEvaluation evaluation(session);
+    const rs::legacy_pi::SwitchResolver switchResolver = evaluation.Resolver();
     SessionPose pose;
+    const SystemJointFrames localFrames = input.worldFrames
+        ? ToPluginLocal(*input.worldFrames, input.entityWorld) : SystemJointFrames{};
     // Joint3D階層をアタッチ先パーツのmover込みで解決する(可動部があればここで位相も進む)。
     // 非表示のアンカーのmoverもここで一括更新する。
     pose.dynamicWorlds = ResolveDynamicPartWorlds(
         session.plugin.def, session.moverRuntimes, switchResolver, session.SwitchGeneration(),
-        input.dt, kDynamicRotateSpeedScale, input.clockSecondsOfDay);
+        input.dt, kDynamicRotateSpeedScale, input.clockSecondsOfDay, nullptr, &localFrames);
     UpdateSoundEffectWorldPositions(session.soundEffectAttachments, pose.dynamicWorlds,
                                     input.entityWorld, input.dt, input.continuousMotion,
                                     session.soundEffectStates);
@@ -69,10 +79,18 @@ SessionPose UpdateSessionPose(PluginSession& session, const SessionPoseInput& in
     return pose;
 }
 
-bool ApplySessionMaterialAndAnimation(App& app, rs::render::MeshPipeline& pipeline,
-                                      PluginSession& session, uint64_t& appliedMaterialGeneration,
-                                      bool force) {
-    return ApplySceneRuntime(app, pipeline, session, appliedMaterialGeneration, force);
+SessionMaterialApplication ApplySessionMaterial(App& app, rs::render::MeshPipeline& pipeline,
+                                                PluginSession& session, uint64_t appliedMaterialGeneration,
+                                                bool force) {
+    SessionMaterialApplication application;
+    application.sink = CreateSceneRuntimeSink(app, pipeline);
+    EvaluateSessionMaterial(session, appliedMaterialGeneration, application.sink, force, application.evaluation);
+    return application;
+}
+
+bool ApplySessionAnimation(PluginSession& session, uint64_t& appliedMaterialGeneration,
+                            const SessionMaterialApplication& application) {
+    return EvaluateSessionAnimation(session, appliedMaterialGeneration, application.sink, application.evaluation);
 }
 
 } // namespace rs::app

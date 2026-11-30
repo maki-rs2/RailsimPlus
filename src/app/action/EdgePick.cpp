@@ -31,6 +31,8 @@ void ApplyEdgePickToSelection(rs::editor::Editor& editor, const EdgePickEvent& e
     case EdgePickEvent::Kind::Box:
         editor.SelectEdges(event.edges);
         break;
+    case EdgePickEvent::Kind::EmptyTap: // レールモードは、空き地の押下で自分で選択を外す
+        break;
     case EdgePickEvent::Kind::None:
         break;
     }

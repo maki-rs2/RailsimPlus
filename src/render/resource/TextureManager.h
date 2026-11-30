@@ -3,7 +3,6 @@
 #include <d3d12.h>
 #include <wrl/client.h>
 
-#include <ResourceUploadBatch.h>
 
 #include <cstddef>
 #include <functional>
@@ -15,6 +14,7 @@
 
 #include "TextureResource.h"
 #include "WeakPtrCache.h"
+#include "../rhi/NativeTypes.h"
 
 namespace rs::render {
 
@@ -49,14 +49,14 @@ public:
     // (basePath, normalPath, pbrPath) の三つ組をキーに GPU 常駐テクスチャ組を
     // 返す。未生成なら decode+upload する。同じ basePath でも normalPath/pbrPath
     // の組み合わせが異なれば別リソースとして扱う。
-    // 読込/生成の失敗が確定した basePath は共有プレースホルダー(マゼンタ)を返す
+    // 読込/生成の失敗が確定した basePath は共有プレースホルダー(灰色かマゼンタ)を返す
     // (毎回の再試行による GPU 同期ストームを避けるため、失敗は basePath 単位で
     // キャッシュする。normal/orm の失敗はここに含まれない(base画像自体の問題では
     // ないため、base画像が生きている限り正常にリソース化される))。
     // basePath が空の呼び出しは想定しない(呼び出し側
     // で弾くこと)。戻り値が nullptr になることはない。
     std::shared_ptr<TextureResource> Acquire(
-        ID3D12Device* device, DirectX::ResourceUploadBatch& upload,
+        rs::rhi::GpuDevice* device, rs::rhi::GpuUploadBatch& upload,
         const std::string& basePath, const std::string& normalPath,
         const std::string& pbrPath);
 
@@ -66,6 +66,10 @@ public:
     // フレームの実行時切替)はこれが true の間、RunUploadCommands(WaitForGpu を
     // 伴う同期GPU操作)を呼ばずスキップすべき。
     bool IsKnownFailed(const std::string& basePath) const;
+
+    // 読み込めなかったテクスチャの代わりの色を、周りになじむ灰色(false)かマゼンタ(true)にする。
+    // 読み込み済みのものは今の色のままで、次に作る代わりのテクスチャから変わる。
+    void SetPlaceholderPink(bool pink);
 
     // この三つ組の GPU リソースが生存中か。true なら Acquire は画像を読まずに返すので、
     // 先読み(PrefetchImages)の対象から外してよい。期限切れのエントリはここで捨てる。
@@ -82,16 +86,17 @@ public:
     // テクスチャの無い材質用の1x1の3枚組(白・平らな法線・既定ORM)。全パイプラインで共有し、
     // 未生成なら作る。SRVの配置は呼び出し側(MeshTexturePool)が行う。
     std::shared_ptr<TextureResource> AcquireDefaultTextures(
-        ID3D12Device* device, DirectX::ResourceUploadBatch& upload);
+        rs::rhi::GpuDevice* device, rs::rhi::GpuUploadBatch& upload);
 
 private:
     std::shared_ptr<TextureResource> CreatePlaceholder(
-        ID3D12Device* device, DirectX::ResourceUploadBatch& upload);
+        rs::rhi::GpuDevice* device, rs::rhi::GpuUploadBatch& upload);
 
     mutable std::mutex mutex_;
     WeakPtrCache<TextureCacheKey, TextureResource, TextureCacheKeyHash> cache_;
     std::unordered_set<std::string>  failed_; // basePath単位(理由はAcquireのコメント参照)
     std::shared_ptr<TextureResource> placeholder_;
+    bool placeholderPink_ = false;
     std::shared_ptr<TextureResource> defaults_; // AcquireDefaultTextures の3枚組
 };
 

@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "WarpForwardScan.h"
+#include "EdgeIndex.h"
 #include "TrackGraph.h"
 
 namespace rs::world {
@@ -30,6 +31,7 @@ void RebuildBlockIndices(TrackGraph& graph) {
             graph.edgeToBlocks[edge].push_back(blockIndex);
         }
     }
+    RebuildEdgeIndex(graph);
 }
 
 const Block* FindBlock(const TrackGraph& graph, const Guid& guid) {

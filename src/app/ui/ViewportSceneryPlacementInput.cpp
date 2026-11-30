@@ -20,6 +20,8 @@
 #include "../gpu/App.h"
 #include "../plugin_session/RailTieHeights.h"
 #include "../scene/SceneRenderer.h"
+#include "../scene/SceneryTemplateMesh.h"
+#include "../action/SceneryPlacementAction.h"
 #include "OverlayColorTuning.h"
 #include "OverlayLineTuning.h"
 #include "ViewportOverlayGeometry.h"
@@ -71,7 +73,7 @@ void DrawPlatformRailPreview(const EditorViewportContext& ctx, const rs::world::
         }
     }
     if (cache.plans.empty()) return;
-    const float lift = ComputeRailTieHeights(editor.layingSettings.defaultTrackPlugins, ctx.selector).TopLift();
+    const float lift = ComputeRailTieHeights(editor.layingSettings.ActiveTrackPlugins(), ctx.selector).TopLift();
     const uint32_t color = OverlayColorTuning::Embedded().valid;
     const float width = OverlayLineTuning::Embedded().minWidthPx;
     for (const rs::editor::PlatformRailPlan& railPlan : cache.plans) {
@@ -84,10 +86,30 @@ void DrawPlatformRailPreview(const EditorViewportContext& ctx, const rs::world::
 }
 } // namespace
 
+static void HandleTemplatePlacement(const EditorViewportContext& ctx,
+                                     const rs::world::FreePlacement& placement, bool placeClick) {
+    rs::editor::Editor& editor = ctx.editor;
+    rs::world::FreePlacement transform = placement;
+    transform.pitchDeg = 0.0f;
+    transform.rollDeg = 0.0f;
+    transform.yawDeg = static_cast<float>(editor.sceneryTemplateYawDeg);
+    ctx.sceneRenderer.SetMeshPlacementPreview(ctx.app, SceneryTemplateMeshKey(editor.sceneryTemplateEntities),
+        [&editor]() { return BuildSceneryTemplateMesh(editor.sceneryTemplateEntities); },
+        rs::world::ResolveWorldMatrix(transform, editor.graph));
+    DrawHeightLine(ctx, placement.position);
+    if (!placeClick) return;
+    SceneryPlacementAction action(editor);
+    const bool placed = action.PlaceTemplate(ctx.sceneRegistry, placement.position, ctx.toastQueue);
+    if (placed && !editor.sceneryPlacementContinuous) {
+        action.End();
+        ctx.sceneRenderer.SetPlacementPreview(ctx.app, std::nullopt);
+    }
+}
+
 void HandleSceneryPlacementModeInput(const EditorViewportContext& ctx, const rs::app::ViewProjResult& vpr,
                                     rs::app::input::PointerPos mouse, bool leftClickForEditor) {
     rs::editor::Editor& editor = ctx.editor;
-    if (editor.sceneryPlacementFolder.empty()) {
+    if (editor.sceneryPlacementFolder.empty() && !editor.IsPlacingSceneryTemplate()) {
         editor.sceneryPlacementMode = false;
         return;
     }
@@ -95,12 +117,12 @@ void HandleSceneryPlacementModeInput(const EditorViewportContext& ctx, const rs:
     rs::core::Vec3 groundHit;
     if (!rs::core::ScreenToRay(mouse.x, mouse.y, vpr.viewProj, ctx.width, ctx.height, ray) ||
         !rs::core::RayHitPlaneY(ray, 0.0f, groundHit)) {
-        ctx.sceneRenderer.SetPlacementPreview(ctx.app, std::nullopt, ctx.log);
+        ctx.sceneRenderer.SetPlacementPreview(ctx.app, std::nullopt);
         return;
     }
     // 置けない範囲(Surfaceの外)にマウスがあるときは、画面外と同じにプレビューを消して置かせない。
     if (!editor.ClipToSurface(groundHit)) {
-        ctx.sceneRenderer.SetPlacementPreview(ctx.app, std::nullopt, ctx.log);
+        ctx.sceneRenderer.SetPlacementPreview(ctx.app, std::nullopt);
         return;
     }
     rs::world::FreePlacement placement;
@@ -108,6 +130,10 @@ void HandleSceneryPlacementModeInput(const EditorViewportContext& ctx, const rs:
     placement.yawDeg = ctx.sceneryPlacementUi.yawDeg;
     placement.pitchDeg = ctx.sceneryPlacementUi.pitchDeg;
     placement.rollDeg = ctx.sceneryPlacementUi.rollDeg;
+    if (editor.IsPlacingSceneryTemplate()) {
+        HandleTemplatePlacement(ctx, placement, leftClickForEditor);
+        return;
+    }
     if (ctx.sceneryPlacementUi.snapToRail) {
         const float yaw = placement.yawDeg * std::numbers::pi_v<float> / 180.0f;
         const rs::core::Vec3 forward(std::sin(yaw), 0.0f, std::cos(yaw));
@@ -126,8 +152,7 @@ void HandleSceneryPlacementModeInput(const EditorViewportContext& ctx, const rs:
     const rs::world::ScenePlacement scenePlacement = placement;
     ctx.sceneRenderer.SetPlacementPreview(
         ctx.app, SceneRenderer::PlacementPreviewSpec{editor.sceneryPlacementFolder,
-                                                      rs::world::ResolveWorldMatrix(scenePlacement, editor.graph)},
-        ctx.log);
+                                                      rs::world::ResolveWorldMatrix(scenePlacement, editor.graph)});
     // レールに合わせないときは、置いたあとに作られる番線のレールを先に見せる。
     DrawHeightLine(ctx, placement.position);
     if (!ctx.sceneryPlacementUi.snapToRail) DrawPlatformRailPreview(ctx, scenePlacement);
@@ -156,10 +181,8 @@ void HandleSceneryPlacementModeInput(const EditorViewportContext& ctx, const rs:
             editor.GeneratePlatformRails(ctx.sceneRegistry.Entities().back(), definition.def);
     }
     if (!editor.sceneryPlacementContinuous) {
-        editor.sceneryPlacementMode = false;
-        editor.sceneryPlacementFolder.clear();
-        editor.sceneryPlacementHeightOffset = 0.0f;
-        ctx.sceneRenderer.SetPlacementPreview(ctx.app, std::nullopt, ctx.log);
+        SceneryPlacementAction(editor).End();
+        ctx.sceneRenderer.SetPlacementPreview(ctx.app, std::nullopt);
     }
 }
 

@@ -24,6 +24,9 @@ inline constexpr int64_t kEpochMonth   = 1;
 inline constexpr int64_t kEpochDay     = 1;
 inline constexpr int     kEpochWeekday = 4;  // 木曜
 
+// 1日の秒数。
+inline constexpr double kSecondsPerDay = 86400.0;
+
 // 西暦 year がグレゴリオ暦のうるう年かどうか。
 bool IsLeapYear(int64_t year);
 

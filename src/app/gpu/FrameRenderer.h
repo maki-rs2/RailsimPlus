@@ -23,6 +23,8 @@
 #include "../../render/effects/HeadlightFlare.h"
 #include "../../render/effects/LensFlarePass.h"
 #include "../../render/effects/LensFlareSwitches.h"
+#include "../../render/effects/LocalLight.h"
+#include "../../render/effects/LocalLightBuffer.h"
 #include "../../render/effects/SunFlareSettings.h"
 #include "../../render/instancing/InstanceBatchManager.h"
 #include "../../render/instancing/TrainInstanceBatchManager.h"
@@ -36,6 +38,10 @@
 #include "../../render/resource/SrvRangeAllocator.h"
 #include "../../render/sky/AerialPerspectiveLut.h"
 #include "../../render/sky/AtmosphereLuts.h"
+#include "../../render/sky/CloudTextures.h"
+#include "../../render/sky/CloudPass.h"
+#include "../../render/sky/CloudEnvOverlay.h"
+#include "../../render/sky/CloudNoiseDebug.h"
 #include "../../render/sky/EnvCubeSet.h"
 #include "../../render/sky/IblGenerator.h"
 #include "../../render/sky/LandscapeCube.h"
@@ -69,6 +75,7 @@
 #include "FrameHighlightState.h"
 #include "PlacementPreviewState.h"
 #include "SceneSlotState.h"
+#include "../../render/rhi/NativeTypes.h"
 
 namespace rs::app {
 
@@ -78,7 +85,7 @@ class FrameRenderer {
 public:
     // meshPipeline_/scenePipelines_[]/instanceBatches_/wboit_ を
     // 初期化する(GpuContextが作成済みのdevice/srvHeapを使う)。
-    bool Init(ID3D12Device* device, ID3D12DescriptorHeap* srvHeap, UINT srvStride,
+    bool Init(rs::rhi::GpuDevice* device, rs::rhi::GpuDescriptorHeap* srvHeap, UINT srvStride,
               UINT width, UINT height, rs::rhi::RetirementQueue& retirements);
 
     // 既にロード済みの Mesh をメインのメッシュパイプラインへアップロードする(エディタの押し出しレール・架線用)。
@@ -86,7 +93,7 @@ public:
     bool HasMesh() const { return meshPipeline_.HasMesh(); }
 
     // 第2描画パス（シーン常駐エンティティ）。単発呼び出し用(内部で専用の
-    // ResourceUploadBatchを1回だけ回す。複数エンティティをまとめてアップロード
+    // アップロード用バッチを1回だけ回す。複数エンティティをまとめてアップロード
     // したい場合はEnsureSceneSlotCapacity+UploadSceneMeshWithBatchを使うこと)。
     bool UploadSceneMeshToGpu(GpuContext& gpu, UINT slot, const std::string& geometryKey,
                               const rs::render::Mesh& mesh);
@@ -95,20 +102,20 @@ public:
     // sceneAllocator_からSRVレンジを新規に払い出してMeshPipelineを初期化する
     // (遅延・成長のみで縮小はしない)。
     // プール枯渇時はfalseを返す。UploadSceneMeshWithBatchの前に呼ぶこと
-    // (複数エンティティをまとめて1つのResourceUploadBatchへ積む経路向けに公開)。
+    // (複数エンティティをまとめて1つのアップロード用バッチへ積む経路向けに公開)。
     bool EnsureSceneSlotCapacity(GpuContext& gpu, UINT slot);
 
-    // 呼び出し側が用意した1つのResourceUploadBatchへこのslot分のUploadMeshを積む。
+    // 呼び出し側が用意した1つのアップロード用バッチへこのslot分のUploadMeshを積む。
     // EnsureSceneSlotCapacity()で容量確保済みであること。geometryKeyは常に
     // 非空(GeometryManager経由の共有ジオメトリ)を前提とする経路専用
     // (SceneRenderer::Syncのnon-static SceneEntity群。keepAlive_はこの経路では
-    // 使われない=sharedGeometry_側が寿命管理するため、共有ResourceUploadBatch越しに
+    // 使われない=sharedGeometry_側が寿命管理するため、共有アップロード用バッチ越しに
     // 複数スロット分呼んでも安全。エンティティごとにResetCmdList+CloseAndExecuteCmdList
     // +WaitForGpu×2で完全フラッシュすると、初期ロード時にエンティティ数分のGPU全停止待ちが
     // 直列に積み重なるため、この経路で1回にまとめる。
     // UploadMeshはdevice/uploadのみに依存し共有フレームコマンドリスト
     // cmdList_/cmdAlloc_には触れないため、この経路ではその保護は不要)。
-    bool UploadSceneMeshWithBatch(ID3D12Device* device, DirectX::ResourceUploadBatch& upload,
+    bool UploadSceneMeshWithBatch(rs::rhi::GpuDevice* device, rs::rhi::GpuUploadBatch& upload,
                                   UINT slot, const std::string& geometryKey,
                                   const rs::render::Mesh& mesh);
     // continuityKey は、スロットの中身が入れ替わるたびに変わる値(速度の計算で、前回書いた行列を
@@ -188,6 +195,10 @@ public:
     void SetShadowQuality(rs::render::ShadowQuality quality) {
         shadowQuality_ = quality;
     }
+    void SetCloudQuality(rs::render::CloudQuality quality) { cloudQuality_ = quality; }
+    rs::render::CloudQuality CloudQuality() const { return cloudQuality_; }
+    bool CloudInputsReady() const { return cloudTextures_.Ready(); }
+    bool RebuildCloudResources(const rs::rhi::Device& device, const rs::rhi::SrvHeap& heap);
     // 以下の4つの設定は、値を記録するだけで資源は作らない(設定変更を App がまとめて反映するため)。
     // 資源は EnsureSizedResources が、画面の大きさと設定に合わせて作る。
     // ユーザー設定のアンビエントオクルージョンの品質(起動時の読込直後と設定変更時に呼ぶ)。
@@ -242,6 +253,9 @@ public:
     void SetShadowDistance(rs::render::ShadowDistance distance) { shadowDistance_ = distance; }
     // この回に空を描くか(LUT更新と空パスの両方がこの1判定に従う)。
     bool ShouldDrawSky(bool skipMeshPass) const { return skyEnabled_ && !skipMeshPass; }
+    // 雲を描き、雲の影・IBL・露出・フレアへ雲を入れるか。標準の空を描くときだけ(プラグインの空と、
+    // 空を描かないプラグインビューアーは快晴として扱う)。
+    bool CloudsActive() const { return skyEnabled_ && !environmentState_.pluginSky; }
     // 大気LUTとIBLを更新するか。空を描かないモード(プラグインビューワー)でも、環境光・反射に
     // IBLが要るので更新する。読込ジョブ進行中(skipMeshPass)だけ省く。
     bool ShouldUpdateEnvironment(bool skipMeshPass) const { return !skipMeshPass; }
@@ -287,6 +301,15 @@ public:
     // レンズフレア・白飛びの効果スイッチ(起動時の読込直後と設定変更時に呼ぶ)。即時に反映する。
     void SetLensFlareSwitches(const rs::render::LensFlareSwitches& switches) { lensFlareSwitches_ = switches; }
     void SetHeadlightLights(std::vector<rs::render::HeadlightLight> lights) { headlights_ = std::move(lights); }
+    // 今フレームの自己発光の面の照らす光(アプリ層が集めて換算した一覧。毎フレーム差し替える)。
+    void SetEmissiveLights(std::vector<rs::render::LocalLight> lights) { emissiveLights_ = std::move(lights); }
+    // ユーザー設定の「灯りの照らし返し」。偽なら灯具も自己発光の面も照らさない。
+    void SetLocalLightsEnabled(bool enabled) { localLightsEnabled_ = enabled; }
+    bool LocalLightsEnabled() const { return localLightsEnabled_; }
+    // 灯具がまわりの面を照らす光(ローカルライト)。App::Init が InitLocalLights を呼ぶ(作れなければ照らさないだけ)。
+    bool InitLocalLights(const rs::rhi::Device& device, const rs::rhi::SrvHeap& srvHeap, std::uint32_t firstSrvIndex) {
+        return localLightBuffer_.Init(device, srvHeap, firstSrvIndex);
+    }
     rs::render::ParticlePass& Particles() { return particlePass_; }
     bool InitParticles(const rs::rhi::Device& device, const rs::rhi::SrvHeap& srvHeap,
                        const rs::rhi::CommandQueue& queue, std::uint32_t firstSrvIndex, std::size_t maxParticles);
@@ -299,9 +322,8 @@ public:
     void RecordLensFlare(const rs::rhi::CommandList& commandList, rs::rhi::CpuDescriptor rtv, const CameraView& cam,
                          UINT width, UINT height, UINT frameIndex, bool includeSun);
     rs::core::Vec3 SunDirectionToSun() const { return sunDirection_ * -1.0f; }
-    // 直近の Render が使った環境(EnvironmentState)で、プラグインの空が有効か。空パス・メッシュ・
-    // トーンマップが同じ判定を見るための1か所(PrepareFrame で作る。App::Render がトーンマップの切替に読む)。
-    bool PluginSkyActive() const { return environmentState_.pluginSky; }
+    double PhotoSunScale();
+    void SetPhotoExposure(bool active) { photoExposure_ = active; }
 
     // 光源方向(光が進む向き。太陽が高いほどY成分は負に近づく)を設定する。
     // dayAlpha: rs::world::ComputeDayAlpha由来の昼夜係数(1=昼、0=完全な夜)。
@@ -331,7 +353,7 @@ public:
 
     // meshPipeline_ が持つ深度バッファのDSV(トラック/列車/シーン/インスタンス
     // バッチの全パスが共有する)。GpuContext::BeginFrame() へ渡す。
-    D3D12_CPU_DESCRIPTOR_HANDLE DepthDsv() const;
+    rs::rhi::GpuCpuDescriptorHandle DepthDsv() const;
 
     // 1フレームの記録は、FramePassTable.h の表の順に App::Render が回す。ここは各パスの記録と、その前の
     // CPU側の準備(PrepareFrame)を受け持つ。GpuContext::BeginFrame() で描画対象・ビューポート・SRVヒープを
@@ -347,6 +369,16 @@ public:
     void PrepareFrame(const CameraView& cam, rs::rhi::CpuDescriptor rtv, UINT width, UINT height,
                       bool skipMeshPass, FramePassFlags& flags);
     void RecordSky(const rs::rhi::CommandList& commandList);
+    void RecordCloudWeather(const rs::rhi::CommandList& commandList, GpuFrameTimer* timer);
+    // 雲の影を影の定数へ入れる。雲を描かない空・影マップが無いときは使わない印にする。
+    void FillCloudShadowConstants(rs::render::ShadowConstants& constants) const;
+    // 太陽の影の定数を書かなかったフレームでも、雲の影があれば雲の影だけを入れた定数を書く。
+    void WriteCloudOnlyShadowConstants(rs::render::MeshConstants& constants, UINT frameIndex);
+    void RecordCloud(const rs::rhi::CommandList& commandList, GpuFrameTimer* timer);
+    // 雲のパスに渡すカメラと光の入力(画面の描画と、IBL の環境ソースへの重ね描きで共通)。
+    rs::render::CloudFrameParams MakeCloudFrameParams() const;
+    // IBL の環境ソースへ雲を重ねるとき、その差し込み口を返す(重ねないときは nullptr)。
+    rs::render::IblEnvOverlay* PrepareCloudEnvOverlay();
     // 主視点の深度プリパス。本編が深度を書く枠だけ(フェード中の枠・配置プレビュー・ハイライトは含めない)。
     void RecordPrepass(const rs::rhi::CommandList& commandList, GpuFrameTimer* timer);
     // 速度パス(FrameRendererVelocity.cpp)。深度プリパスの直後に、動いているパーツだけをプリパスの深度に沿って
@@ -360,12 +392,12 @@ public:
     void RecordComputeSelfTest(const rs::rhi::CommandList& commandList);
     // 不透明・半透明(WBOIT)・後段不透明・選択ハイライト。
     void RecordMesh(const rs::rhi::CommandList& commandList, GpuFrameTimer* timer);
-    void RecordOverlay2D(ID3D12GraphicsCommandList* cmdList, D3D12_CPU_DESCRIPTOR_HANDLE rtv,
+    void RecordOverlay2D(rs::rhi::GpuCommandList* cmdList, rs::rhi::GpuCpuDescriptorHandle rtv,
                          const rs::core::DebugDrawList& list, const CameraView& cam,
                          UINT width, UINT height, UINT frameIndex);
 
     // ウィンドウリサイズ時、深度バッファ+WBOITオフスクリーンRTを作り直す。
-    void OnResize(ID3D12Device* device, UINT width, UINT height);
+    void OnResize(rs::rhi::GpuDevice* device, UINT width, UINT height);
 
     // 直近のフレームのCPU区間の内訳(rendererMs・cullMs・batchSyncMs・shadowCpuMs・meshRecordMsだけ埋まる)。
     const CpuRenderBreakdown& LastCpuBreakdown() const { return cpuBreakdown_; }
@@ -374,6 +406,9 @@ private:
     bool warnedScenePoolExhaustion_ = false;
     CpuRenderBreakdown cpuBreakdown_;
 
+// 位置揃えの指定で末尾に詰め物が入るのは意図どおり。
+#pragma warning(push)
+#pragma warning(disable : 4324)
     // PrepareFrame が作り、同じフレームの各パスの記録が読む今フレームの入力。
     struct FrameState {
         CameraView cam{};
@@ -389,6 +424,7 @@ private:
         bool anyTrainInstanceBatch = false;
         float motionBlurFrameSeconds = 0.0f;      // 前回からの時間(モーションブラーのシャッター)
     };
+#pragma warning(pop)
     FrameState frame_;
 
     // PrepareFrame のうち、メッシュを描くフレームだけの準備(カリング・定数・バッチ同期・プリパス/影/TAA/フォグの判定)。
@@ -408,6 +444,13 @@ private:
     // 高さフォグ(同じ FrameRendererAerial.cpp)。使うかの判定(設定と環境変数)はここ1か所。
     bool HeightFogActive() const;
     void ApplyHeightFogConstants(rs::render::MeshConstants& constants) const;
+    // 灯具から照らす光を選び、今フレームのリングへ上げて、引き方を constants へ詰める。
+    void ApplyLocalLightConstants(rs::render::MeshConstants& constants);
+    // ローカルライトの画面空間の遮蔽を掛ける設定か(入り切りと、ローカルライト自体の入り切り)。光源があるか・深度が描かれるかは含めない。
+    // 深度プリパスの出力を作るか(EnsureSizedResources)と、プリパスを描くか(PrepareMeshFrame)の判定が使う。
+    bool LocalLightOcclusionConfigured() const;
+    // 深度プリパスが今フレームに描かれるときだけ、遮蔽をたどる値を constants へ詰める。ditherSeed は TAA のときだけ立てる。
+    void ApplyLocalLightOcclusionConstants(rs::render::MeshConstants& constants, bool prepass, bool temporalAa);
 
     // シャドウ(FrameRendererShadow.cpp)。
     // 影のマップ・パスを作る。マップは起動時の既定の品質の大きさ。
@@ -418,7 +461,7 @@ private:
                        rs::render::MeshConstants& constants, UINT frameIndex);
 
     // 深度プリパス・速度パス・アンビエントオクルージョン(FrameRendererAmbientOcclusion.cpp)。
-    // プリパスは「AO を掛ける または 速度を使う」のとき、速度パスは速度を使うとき(VelocityWanted)に走る。
+    // プリパスは「AO を掛ける、速度を使う、またはローカルライトの遮蔽を掛ける」とき、速度パスは速度を使うとき(VelocityWanted)に走る。
     // 判定は PrepareFrame の1か所で、プリパスが走るときだけ速度パスも走る。
     // 速度バッファの入れ物と深度プリパスの出力の入れ物を作る(資源は EnsureSizedResources が必要なときに作る)。
     bool InitPrepassTargets(const rs::rhi::Device& device, const rs::rhi::SrvHeap& srvHeap);
@@ -459,7 +502,7 @@ private:
 
     void ClearSceneSlotInternal(GpuContext& gpu, UINT slot, bool discardTextures);
     void FlushScenePartWorlds(UINT frameIndex);
-    void RecordHighlights(ID3D12GraphicsCommandList* cmdList, const rs::render::MeshConstants& constants,
+    void RecordHighlights(rs::rhi::GpuCommandList* cmdList, const rs::render::MeshConstants& constants,
                           UINT frameIndex);
     // このフレームに描く枠(メインのメッシュ+描画対象のスロット)を drawEntries_ に組み立てる。
     // カリング結果の更新後に1回だけ呼ぶ。不透明・半透明・後段不透明の各パスはこの一覧を1本のループで回す。
@@ -490,7 +533,7 @@ private:
     rs::render::WboitPass             wboit_;          // 半透明の順序非依存合成
     rs::render::AmbientOcclusionPass  ambientOcclusion_; // GTAO+ぼかし(深度は prepassDepth_ を読む)
     rs::render::AoQuality             aoQuality_ = rs::render::AoQuality::None; // SetAmbientOcclusion参照
-    rs::render::PrepassDepthTarget    prepassDepth_;   // 主視点の深度プリパスの出力。AO と TAA(速度パス)が使う
+    rs::render::PrepassDepthTarget    prepassDepth_;   // 主視点の深度プリパスの出力。AO・速度パス・ローカルライトの遮蔽が使う
     rs::render::SceneHdrTarget        velocity_;       // 速度バッファ(物体の動きだけ。Rg16Float、画面と同じ大きさ)
     rs::render::VelocityDebug         velocityDebug_;  // 速度バッファの読み戻し(RS_DEBUG_VELOCITY=1のときだけ)
     rs::render::ComputeSelfTest       computeSelfTest_; // compute の基盤の確認(RS_DEBUG_COMPUTE=1のときだけ)
@@ -530,6 +573,11 @@ private:
     UINT                              targetWidth_ = 0;   // 描画先の大きさ(Init・OnResizeで更新)
     UINT                              targetHeight_ = 0;
     rs::render::AtmosphereLuts        atmosphere_;     // 大気LUT(透過率・多重散乱・Sky-View)
+    rs::render::CloudTextures         cloudTextures_;
+    rs::render::CloudNoiseDebug       cloudNoiseDebug_;
+    rs::render::CloudPass             cloudPass_;
+    rs::render::CloudEnvOverlay       cloudEnvOverlay_;
+    rs::render::CloudQuality          cloudQuality_ = rs::render::kDefaultCloudQuality;
     rs::render::AerialPerspectiveLut  aerialPerspective_; // 大気遠近(AP)のLUT(カメラの視錐台を距離で区切る)
     bool                              atmosphericPerspective_ = true; // SetAtmosphericPerspective参照(設定の既定と同じ)
     bool                              heightFog_ = true;              // SetHeightFog参照(設定の既定と同じ)
@@ -545,6 +593,9 @@ private:
     rs::render::LensFlareSwitches lensFlareSwitches_;      // SetLensFlareSwitches参照
     std::vector<rs::render::HeadlightLight> headlights_;  // 灯具のレンズフレア(SetHeadlightLights)
     bool                              headlightOverflowWarned_ = false;
+    bool                              localLightsEnabled_ = true;  // SetLocalLightsEnabled
+    std::vector<rs::render::LocalLight> emissiveLights_;  // 自己発光の面の照らす光(SetEmissiveLights)
+    rs::render::LocalLightBuffer      localLightBuffer_;    // 照らす光の一覧(フレームごとのリング)
     rs::render::ParticlePass           particlePass_;
     rs::render::ParticleBatchBuilder   particleBatch_;
     bool                              particlesEnabled_ = false;
@@ -588,14 +639,15 @@ private:
     float                              moonBrightness_ = 0.0f;
     rs::render::PluginSkyInput         pluginSkyInput_;  // SetPluginSkyInput参照
     bool                               pluginSkyPreferred_ = true; // SetPluginSkyPreferred参照
-    rs::render::EnvironmentState       environmentState_; // PrepareFrame で毎フレーム作る(PluginSkyActive参照)
+    bool                               photoExposure_ = false;
+    rs::render::EnvironmentState       environmentState_; // PrepareFrame で毎フレーム作る
 
     // Scenery選択ハイライト用。0=ホバー, 1=選択。
     // SceneEntity用の可変長スロットとは独立した固定パイプライン(App.h
     // kHighlightSlotCount参照)。
     static constexpr UINT kHighlightSlots = FrameHighlightState::kHighlightSlots;
     FrameHighlightState                highlightState_;
-    std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> keepAlive_; // アップロード用の生存管理
+    std::vector<Microsoft::WRL::ComPtr<rs::rhi::GpuResource>> keepAlive_; // アップロード用の生存管理
     UINT64                            frameCounter_ = 0;
 
     // scenePipelines_[slot]が現在描画対象かどうか(範囲外slotはtrue扱い)。

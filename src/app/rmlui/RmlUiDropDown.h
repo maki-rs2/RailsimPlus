@@ -13,6 +13,8 @@
 //
 #pragma once
 
+#include <RmlUi/Core/Types.h>
+
 namespace Rml {
 class ElementDocument;
 } // namespace Rml
@@ -22,6 +24,7 @@ namespace rs::app::rmlui {
 // 文書内のすべての `select` について、開いている(`:checked`)箱に向きに応じた
 // reveal-down/reveal-up クラスを付け、閉じた箱からは外す。
 // Context::Update() の後に毎フレーム呼ぶこと。
-void SyncDropDownReveal(Rml::ElementDocument& document);
+// selects: 文書の <select> 全部(CollectFrameSyncTargets)。
+void SyncDropDownReveal(Rml::ElementDocument& document, const Rml::ElementList& selects);
 
 } // namespace rs::app::rmlui

@@ -60,12 +60,12 @@ PluginCatalogEntry MakeEntry(const PluginScanResult& result) {
 void PluginCatalog::Merge(const PluginScanResult& result) {
     if (result.generation != generation_) return;
     if (!result.header.ok || result.header.noDefinition) {
-        spdlog::debug("[catalog] skip (no readable header): {}", result.folderUtf8);
+        spdlog::debug("[catalog] ヘッダを読めないため飛ばしました: {}", result.folderUtf8);
         return;
     }
     const std::optional<BrowserKind> headerKind = BrowserKindFromPluginType(result.header.header.type);
     if (!headerKind.has_value() || *headerKind != result.kind) {
-        spdlog::debug("[catalog] skip (type mismatch, type={}): {}", result.header.header.typeRaw, result.folderUtf8);
+        spdlog::debug("[catalog] 種別が合わないため飛ばしました(type={}): {}", result.header.header.typeRaw, result.folderUtf8);
         return;
     }
 

@@ -13,9 +13,9 @@ std::vector<int> SignalSpeedChoices(const rs::legacy_pi::sidecar::StationSidecar
 }
 
 std::string ValidateSignalSidecar(const rs::legacy_pi::sidecar::StationSidecar& sidecar) {
-    if (!sidecar.loaded) return "station.jsonを読めませんでした";
-    if (!sidecar.hasSignal) return "このプラグインには信号の速度表がありません";
-    if (SignalSpeedChoices(sidecar).empty()) return "信号の速度表に使える段がありません";
+    if (!sidecar.loaded) return "signal.plugin.sidecar_unreadable";
+    if (!sidecar.hasSignal) return "signal.plugin.no_speed_table";
+    if (SignalSpeedChoices(sidecar).empty()) return "signal.plugin.no_usable_stage";
     return std::string();
 }
 
@@ -98,7 +98,7 @@ std::optional<rs::legacy_pi::sidecar::SwitchAssignment> SignalAspectSwitchAssign
     return table[*darkIndex].assignment;
 }
 
-std::set<std::string> SignalEngineControlledSwitchNames(
+std::set<std::string> EngineControlledSwitchNames(
     const rs::legacy_pi::sidecar::StationSidecar& sidecar) {
     std::set<std::string> names;
     if (!sidecar.loaded || !sidecar.hasSignal) return names;
@@ -110,7 +110,7 @@ std::set<std::string> SignalEngineControlledSwitchNames(
 
 std::vector<bool> SignalEngineControlledFlags(const rs::legacy_pi::sidecar::StationSidecar& sidecar,
                                               const std::vector<rs::legacy_pi::SwitchDef>& switchDefs) {
-    const std::set<std::string> names = SignalEngineControlledSwitchNames(sidecar);
+    const std::set<std::string> names = EngineControlledSwitchNames(sidecar);
     std::vector<bool> flags(switchDefs.size(), false);
     // 割り当ての解決(ResolveSwitchAssignmentChanges)は同名なら最初の宣言だけに書き、
     // "_"始まりは書かない。実際に書かれるスイッチだけを制御対象にする。

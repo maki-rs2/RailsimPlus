@@ -71,6 +71,13 @@ UprightFrame ResolveUprightFrame(const rs::core::Vec3& tangent, float yawOffsetD
 // TrackPlacementでedgeがgraphに存在しない場合は単位行列を返す。
 rs::core::Mat4 ResolveWorldMatrix(const ScenePlacement& placement, const TrackGraph& graph);
 
+struct PlacementPose {
+    rs::core::Vec3 pos;
+    rs::core::Vec3 dir;
+    rs::core::Vec3 up;
+};
+PlacementPose ResolvePlacementPose(const ScenePlacement& placement, const TrackGraph& graph);
+
 // pos/dir/up(ワールド座標の直交フレーム、.rs2のPos/Dir/Up等)から FreePlacement の
 // yaw/pitch/rollDeg を逆算する(ResolveWorldMatrixのFreePlacement合成の逆変換)。dir/upは正規化・直交化してから使うため
 // 入力が厳密な直交でなくてもよい(Gram-Schmidt補正)。dirがワールドup(0,1,0)とほぼ平行な

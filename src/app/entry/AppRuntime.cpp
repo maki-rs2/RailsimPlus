@@ -9,10 +9,11 @@
 #include "GpuInitFailureDialog.h"
 #include "LayoutResultReporter.h"
 #include "RenderTuningHotReload.h"
-#include "SlowSectionLog.h"
+#include "../diagnostics/SlowSectionLog.h"
 #include "StartupFailureDialog.h"
 #include "UpdateNotification.h"
 #include "ViewerMode.h"
+#include "../ui/ViewportPointer.h"
 
 #include <chrono>
 #include <cstdlib>
@@ -23,16 +24,11 @@
 
 #include <spdlog/spdlog.h>
 
-#include "imgui_impl_win32.h"
-#include "imgui_impl_dx12.h"
-
 #include "../../platform/text/Encoding.h"
 #include "../gpu/AppInit.h"
 #include "../../render/postprocess/TonemapMath.h"
-#include "../input/ImGuiInputBridge.h"
 #include "../action/EditToolScope.h"
 #include "../action/RenderSettingsAction.h"
-#include "../ui/LoadProgressOverlay.h"
 
 namespace rs::app {
 
@@ -42,7 +38,10 @@ bool InitializeAppRuntime(AppRuntimeGlobals& globals, const AppCommandLine& cli,
     state.cli = cli;
     state.viewerMode = viewerMode;
 
-    InitializeSettingsAndAutoRecovery(state);
+    InitLocalization(state);
+    LoadUserSettings(state, {globals.app, globals.camera, state.userSettings});
+    if (!ValidateStartupInputs(state, openPluginPath)) return false;
+    InitAutoRecovery(state);
 
     // 起動フェーズ別所要(ウィンドウが出るまでの体感時間の内訳)。
     using StartupClock = std::chrono::steady_clock;
@@ -64,10 +63,10 @@ bool InitializeAppRuntime(AppRuntimeGlobals& globals, const AppCommandLine& cli,
     HWND hwnd = state.mainWindow.Handle();
     const double windowMs = sinceMs(tStartup0);
 
-    // D3D12デバイス+ImGui(Win32/DX12バックエンド)+日本語フォント初期化。
+    // D3D12デバイス・スワップチェーン・描画パイプラインの初期化。
     const StartupClock::time_point tGfx0 = StartupClock::now();
-    if (!InitGraphicsAndImGui(globals.app, hwnd, state.mainWindow.Width(), state.mainWindow.Height(),
-                              globals.fontRanges, viewerMode)) {
+    if (!InitGraphics(globals.app, hwnd, state.mainWindow.Width(), state.mainWindow.Height(),
+                     viewerMode)) {
         if (!IsUnattendedRun(state.cli)) ShowGpuInitFailureDialog(state.localization, globals.app.Gpu().InitFailure());
         return false;
     }
@@ -83,14 +82,16 @@ bool InitializeAppRuntime(AppRuntimeGlobals& globals, const AppCommandLine& cli,
     const double gfxMs = sinceMs(tGfx0);
 
     // RmlUi + DX12統合。読み込む文書の種類はRmlUiDocumentKindFor(AppCommandLine.h)が決める。
-    if (const std::optional<rs::app::rmlui::RmlUiDocumentKind> kind = RmlUiDocumentKindFor(state.cli)) {
+    {
+        const rmlui::RmlUiDocumentKind kind = RmlUiDocumentKindFor(state.cli);
         if (!state.rmlUiIntegration.Init(globals.app.Gpu(), hwnd, state.mainWindow.Width(),
-                                          state.mainWindow.Height(), *kind, state.userSettings.uiTheme)) {
-            spdlog::error("[rmlui] RmlUiIntegration::Init()に失敗しました(RmlUiの画面を無視します)");
+                                          state.mainWindow.Height(), kind, state.userSettings.uiTheme)) {
+            spdlog::error("[rmlui] RmlUiIntegration::Init()に失敗したため、RmlUiの画面を無効にします");
         } else {
             globals.app.SetRmlUiIntegration(&state.rmlUiIntegration);
             state.mainWindow.SetRmlUiIntegration(&state.rmlUiIntegration);
             state.rmlUiIntegration.SetUiSound(&state.uiSound);
+            if (state.cli.hideUi) state.rmlUiIntegration.ToggleUiHidden();
             if (rs::app::rmlui::RmlUiViewerView* const viewerView = state.rmlUiIntegration.ViewerView()) {
                 viewerView->Attach(state.sceneRegistry, state.sceneRenderer, globals.editor, state.viewer,
                                    [&state]() { return FindOpenedPluginSession(state); });
@@ -169,7 +170,7 @@ bool InitializeAppRuntime(AppRuntimeGlobals& globals, const AppCommandLine& cli,
     // 起動に時間がかかる間にほかのウィンドウへフォーカスが移っていても、起動したウィンドウを最前面へ出す。
     SetForegroundWindow(hwnd);
     UpdateWindow(hwnd);
-    spdlog::debug("[startup] ウィンドウ表示まで={:.0f}ms window={:.0f}ms gfx+imgui={:.0f}ms "
+    spdlog::debug("[startup] ウィンドウ表示まで={:.0f}ms window={:.0f}ms gfx={:.0f}ms "
                  "audio={:.0f}ms assets={:.0f}ms presets={:.0f}ms rs2={:.0f}ms{}",
                  sinceMs(tStartup0), windowMs, gfxMs, audioMs, assetsMs, presetsMs, rs2Ms,
                  state.deferredStartupLoad.pending ? " (読込はフレームループへ遅延)" : "");
@@ -206,112 +207,100 @@ void RunOneFrame(AppRuntimeGlobals& globals, AppRuntimeState& state, FrameLoopSt
 #endif
 
     { SlowSectionLog slow("StartupLoadAndLayoutLoad"); RunDeferredStartupLoadIfDue(loopState); TickPendingLayoutLoad(loopState); }
-    // プラグイン読込直後: 稀な漢字も含めてフォントアトラスを再構築する。
-    // NewFrame群より前(フレーム外)でのみ Fonts->Clear/Build を行うこと。
-    { SlowSectionLog slow("PluginTickAndFontRebuild"); RunPluginTickAndFontRebuild(loopState); }
-
-    ImGui_ImplDX12_NewFrame();
-    ImGui_ImplWin32_NewFrame();
-    ImGui::NewFrame();
-    rs::app::input::PumpImGuiInput(state.input, ImGui::GetIO().DeltaTime);
-
-    if (UsesRmlUi(state.cli)) {
-        if (state.input.Triggered(rs::app::input::InputAction::ToggleUi)) state.rmlUiIntegration.ToggleUiHidden();
-        { SlowSectionLog slow("RmlUiNewFrame"); state.rmlUiIntegration.NewFrame(ImGui::GetIO().DeltaTime); }
-        // 捕捉フラグは、PumpImGuiInputの上書きの後でOR合成する(先だとRmlUi側の捕捉が消える)
-        state.input.SetUiCapture(state.input.PointerCapturedByUi() || state.rmlUiIntegration.IsPointerOverUi(),
-                                 state.input.KeyboardCapturedByUi() || state.rmlUiIntegration.HasTextInputFocus() ||
-                                     state.rmlUiIntegration.IsModalOverlayVisible() ||
-                                     state.rmlUiIntegration.IsContextMenuOpen() ||
-                                     state.rmlUiIntegration.IsConfirmDialogOpen());
-        // プラグインビューアーの2枚のウィンドウへ、開いているプラグインの値を渡す。
-        if (rmlui::RmlUiViewerView* const viewerView = state.rmlUiIntegration.ViewerView()) {
-            viewerView->Refresh(state.openedPlugin.entityId);
-        }
-        // ワークスペース(--rmlui-workspace)の画面状態と編集ツールをつなぐ。Escの受け持ちは
-        // ここ(WorkspaceBack)の1か所で、編集ツール側はEditorCancelを読まない
-        // (EditorViewportContext::escapeHandledByWorkspace)。処理順は
-        // WorkspaceEditorBridge::Tick参照(UpdateCameraAndEditorより前に終わらせる)。
-        if (state.cli.rmluiWorkspace) {
-            const GameSettingsRefs gameSettingsRefs{globals.app,
-                                                    globals.camera,
-                                                    {globals.gameClock, globals.solarOverrides},
-                                                    state.localization,
-                                                    state.userSettings,
-                                                    state.audioEngine,
-                                                    state.layoutDocument,
-                                                    &state.updateChecker, &state.mainWindow, &state.input, &state.updateDownloader, &state.requestRestartForUpdate};
-            const RenderSettingsRefs renderSettingsRefs{globals.app, globals.camera, state.userSettings};
-            const WorkspaceBridgeServices bridgeServices{state.pluginSelector, state.userSettings,
-                                                         *loopState.pluginBrowser,
-                                                         state.sceneRegistry, state.sceneRenderer,
-                                                         state.mainWindow.Handle(),
-                                                         state.modePanels.SceneryPlacementUi().yawStepDeg,
-                                                         state.modePanels.SceneryPlacementUi().continuousPlacement,
-                                                         state.modePanels.SceneryPlacementUi().snapToRail,
-                                                         state.modePanels.TrainPlacementUi(),
-                                                         state.layoutDocument, globals.cabinCamera, globals.camera, state.layoutSession,
-                                                         state.modePanels.WarpAuthoring(),
-                                                         globals.importedWireSpans, state.localization,
-                                                         gameSettingsRefs, renderSettingsRefs, state.LayoutAction()};
-            SlowSectionLog slowBridge("WorkspaceBridgeTick");
-            loopState.workspaceBridge.Tick(state.rmlUiIntegration, state.input, globals.editor,
-                                           globals.lastArcPreview, loopState.viewMode, bridgeServices,
-                                           loopState.pluginSettingsLink,
-                                           ImGui::GetIO().DeltaTime,
-                                           ImGui::GetIO().Framerate);
-            loopState.layoutDocument.Tick({state.rmlUiIntegration, state.LayoutAction(), state.userSettings,
-                                           state.mainWindow, state.localization, globals.app, [&state] { PrepareUpdateRestart(state); }});
-        }
+    { SlowSectionLog slow("AudioTick"); TickAudio(loopState); }
+    loopState.deltaSeconds = loopState.frameClock.Tick();
+    state.mainWindow.SyncLayingPointer();
+    state.mainWindow.InputRecorder().Pump(state.input, loopState.deltaSeconds);
+    // 矢印モードのEscは、同じキーにあるWorkspaceBackとEditorCancelへ重ねて渡さない。
+    if (state.mainWindow.IsLayingPointerActive() &&
+        (state.input.Triggered(input::InputAction::WorkspaceBack) || state.input.Triggered(input::InputAction::EditorCancel))) {
+        state.mainWindow.ExitLayingArrowMode();
+        state.input.ConsumeTriggered(input::InputAction::WorkspaceBack);
+        state.input.ConsumeTriggered(input::InputAction::EditorCancel);
+    }
+    if (state.input.Triggered(rs::app::input::InputAction::ToggleUi)) state.rmlUiIntegration.ToggleUiHidden();
+    // ワークスペース以外のRmlUi画面の読込中の幕。データモデルはNewFrameで反映されるので、その前に入れる。
+    if (!state.cli.rmluiWorkspace) UpdateStandaloneLoadingDisplay(loopState);
+    { SlowSectionLog slow("RmlUiNewFrame"); state.rmlUiIntegration.NewFrame(loopState.deltaSeconds); }
+    state.mainWindow.SyncLayingPointer();
+    const bool arrowInput = state.mainWindow.IsLayingPointerActive();
+    // 捕捉フラグは、InputRecorder().Pumpの上書きの後でOR合成する(先だとRmlUi側の捕捉が消える)
+    state.input.SetUiCapture(!arrowInput && (state.input.PointerCapturedByUi() || state.rmlUiIntegration.IsPointerOverUi()),
+                             !arrowInput && (state.input.KeyboardCapturedByUi() || state.rmlUiIntegration.HasTextInputFocus() ||
+                                 state.rmlUiIntegration.IsModalOverlayVisible() ||
+                                 state.rmlUiIntegration.IsContextMenuOpen() ||
+                                 state.rmlUiIntegration.IsConfirmDialogOpen()));
+    // プラグインビューアーの2枚のウィンドウへ、開いているプラグインの値を渡す。
+    if (rmlui::RmlUiViewerView* const viewerView = state.rmlUiIntegration.ViewerView()) {
+        viewerView->Refresh(state.openedPlugin.entityId);
+    }
+    // ワークスペース(--rmlui-workspace)の画面状態と編集ツールをつなぐ。Escの受け持ちは
+    // ここ(WorkspaceBack)の1か所で、編集ツール側はEditorCancelを読まない
+    // (EditorViewportContext::escapeHandledByWorkspace)。処理順は
+    // WorkspaceEditorBridge::Tick参照(UpdateCameraAndEditorより前に終わらせる)。
+    if (state.cli.rmluiWorkspace) {
+        const GameSettingsRefs gameSettingsRefs{globals.app,
+                                                globals.camera,
+                                                {globals.gameClock, globals.solarOverrides},
+                                                state.localization,
+                                                state.userSettings,
+                                                state.audioEngine,
+                                                state.layoutDocument,
+                                                &state.updateChecker, [&state](bool enabled) { state.mainWindow.SetFullscreen(enabled); }, &state.input, &state.updateDownloader, &state.requestRestartForUpdate};
+        const RenderSettingsRefs renderSettingsRefs{globals.app, globals.camera, state.userSettings, &state.startupRenderSettings};
+        const WorkspaceBridgeServices bridgeServices{state.pluginSelector, state.userSettings,
+                                                     *loopState.pluginBrowser,
+                                                     state.sceneRegistry, state.sceneRenderer,
+                                                     state.mainWindow.Handle(),
+                                                     state.modePanels.SceneryPlacementUi().yawStepDeg,
+                                                     state.modePanels.SceneryPlacementUi().continuousPlacement,
+                                                     state.modePanels.SceneryPlacementUi().snapToRail,
+                                                     state.modePanels.TrainPlacementUi(),
+                                                     state.layoutDocument, globals.cabinCamera, globals.camera, state.layoutSession,
+                                                     state.modePanels.WarpAuthoring(),
+                                                     globals.importedWireSpans, state.localization,
+                                                     gameSettingsRefs, renderSettingsRefs, state.LayoutAction(), state.uiSound};
+        SlowSectionLog slowBridge("WorkspaceBridgeTick");
+        loopState.workspaceBridge.Tick(state.rmlUiIntegration, state.input, globals.editor,
+                                       globals.lastArcPreview, loopState.viewMode, bridgeServices,
+                                       loopState.pluginSettingsLink,
+                                       loopState.deltaSeconds,
+                                       loopState.frameClock.Framerate());
+        loopState.layoutDocument.Tick({state.rmlUiIntegration, state.LayoutAction(), state.userSettings,
+                                       state.mainWindow, state.localization, globals.app, [&state] { PrepareUpdateRestart(state); }});
     }
 
     // スモークモードでは実測フレーム時間(壁時計)ではなく固定dtへ差し替える。
-    // io.DeltaTimeはfixedTickAccumulator(GameClock進行)とプラグイン実行時反映へ
+    // deltaSecondsはfixedTickAccumulator(GameClock進行)とプラグイン実行時反映へ
     // そのまま流れるため、実測dtのままだとマシン負荷でtick数・アニメ位相が
     // フレームごとに変動し、PNGキャプチャ等の検証出力が毎回同じにならない。
-    if (state.cli.smokeFrames > 0 || switchFlipSmokeActive || loopState.sceneCycleSmoke.Active()) {
+    if (state.cli.smokeFrames > 0 || switchFlipSmokeActive || loopState.sceneCycleSmoke.Active() ||
+        state.cli.profileFixedStep) {
         constexpr float kSmokeFixedDeltaSeconds = 1.0f / 60.0f;
-        loopState.io.DeltaTime = kSmokeFixedDeltaSeconds;
+        loopState.deltaSeconds = kSmokeFixedDeltaSeconds;
     }
 
-    // 読込中/進捗ウィンドウ・プラグイン情報パネル・表示切り替えパネル・モード別
-    // パネル群の描画。
-    // RmlUi画面(確認画面・ワークスペース・ビューアー)はRmlUi側の画面だけを見るモードなので、
-    // ImGuiパネルは描かない。ビューアーの起動時読込の待機表示だけはImGuiで出す(進捗オーバーレイと同じ)。
-    if (!UsesRmlUi(state.cli)) DrawFrameUiPanels(loopState);
-    else if (state.viewerMode) DrawDeferredStartupLoadNotice(state);
     HandleSceneHotkeys(loopState);
 
     // GameClockの固定tick進行・太陽位置再計算・システムスイッチ更新・
     // ChangeTexture/ChangeMaterial/SetAnimation等の実行時反映。
     { SlowSectionLog slow("AdvanceSimulation"); AdvanceSimulation(loopState, scratch); }
 
-    // 実効の視野角。SyncAndTickScene(LOD・_CAMDIST等)と描画が同じ値を読むよう、その前に1回だけ決める。
+    // 実効の視野角。TickScene(LOD・_CAMDIST等)と描画が同じ値を読むよう、その前に1回だけ決める。
     ResolveFrameFieldOfView(loopState, scratch);
 
     // SceneRegistryとの差分反映(Sync)・switch-flip-smokeの計測/切替・
     // sceneTickループ(列車物理+可動部アニメ)・時間駆動アニメ反映・
     // SubmitTrainRenderSnapshot。
-    { SlowSectionLog slow("SyncAndTickScene"); SyncAndTickScene(loopState, scratch); }
-
-    // 読込ジョブ進捗オーバーレイ。
-    // 上のSync()呼び出し直後、このフレームの最新のJobActive()状態を見て描く
-    // (ImGuiの描画コマンドはApp::Render内のImGui::Render()より前ならどこで
-    // 呼んでもよい制約を踏まえた配置。DrawFrameUiPanels側=Sync()より前で
-    // 呼ぶと1フレーム古い状態を見てしまう、LoadProgressOverlay.hコメント参照)。
-    // RmlUi画面では、同じ表示をLayoutDocumentController::UpdateLoadingDisplayがRmlUiで出す。
-    if (!state.cli.rmluiWorkspace) {
-        DrawPendingLayoutLoadIndicator(state.LayoutAction(), state.localization);
-        DrawLoadProgressOverlay({state.sceneRenderer, state.localization});
-    }
+    { SlowSectionLog slow("SyncAndTickScene"); SyncScene(loopState); TickScene(loopState, scratch); }
 
     // WASD移動・カメラビュー構築・敷設エディタのTick(ビューワーモードでは無効)。
-    { SlowSectionLog slow("UpdateCameraAndEditor"); UpdateCameraAndEditor(loopState, scratch); }
-    loopState.syncJobActiveLastFrame = state.sceneRenderer.SyncJobActive();
+    { SlowSectionLog slow("UpdateCameraAndEditor"); UpdateCamera(loopState, scratch); UpdateEditor(loopState, scratch); }
 
     // スモーク/PNGキャプチャ判定・App::Render・キャプチャ結果評価・PNG保存・
     // cpuFrameMs算出・FrameProfiler::Record。
-    RenderFrameAndCapture(loopState, scratch);
+    RunRenderStage(loopState, scratch);
+    { SlowSectionLog slow("UiSound"); RunUiSound(loopState); } // 描画の後: 通知が画面に出たフレームで鳴らす
 
     if (ShouldSkipStartupLoadFrame(loopState)) return;
 
@@ -323,13 +312,13 @@ void RunOneFrame(AppRuntimeGlobals& globals, AppRuntimeState& state, FrameLoopSt
             smokeArtifactsWritten = true;
             WriteSmokeArtifacts(globals, state);
         }
-        spdlog::info("smoke test: rendered {} frames OK", loopState.frame);
+        spdlog::info("[smoke] {}フレームを描画しました: OK", loopState.frame);
         // 読込や走行だけで未保存の扱いにならないことを、ヘッドレスで確かめるための1行。
         spdlog::info("[layout] dirty={}", state.LayoutAction().DocumentViewModel().dirty);
         PostQuitMessage(0);
     }
     if (switchFlipSmokeActive && loopState.frame >= state.cli.switchFlipSmokeFrames) {
-        spdlog::info("[switch-flip-smoke] rendered {} frames OK (切替回数={})", loopState.frame,
+        spdlog::info("[switch-flip-smoke] {}フレームを描画しました: OK(切替回数={})", loopState.frame,
                      loopState.switchFlipSmoke.FlipCount());
         PostQuitMessage(0);
     }
@@ -347,7 +336,19 @@ void RunFrameLoop(AppRuntimeGlobals& globals, AppRuntimeState& state) {
     // ヘッドレスで踏ませる手段が無いとリグレッションを検出できない(GUI自動操作の代わりにCLIで再現する)。
     const bool switchFlipSmokeActive = state.cli.switchFlipSmokeFrames > 0;
 
-    FrameLoopState loopState(globals, state, ImGui::GetIO(), state.input, initialViewMode, switchFlipSmokeActive);
+    FrameLoopState loopState(globals, state, state.input, initialViewMode, switchFlipSmokeActive);
+    state.mainWindow.SetLayingPointerHandlers([&] {
+        return UsesCenteredLayingPointer(globals.editor.mode, state.userSettings.viewOperation, globals.editor.layingArrowMode) &&
+               GetViewModeTraits(loopState.viewMode).trackEditing && !globals.cabinCamera.active &&
+               !state.viewerMode && !state.sceneRenderer.SyncJobActive() &&
+               !state.rmlUiIntegration.IsModalOverlayVisible() && !state.rmlUiIntegration.IsConfirmDialogOpen() &&
+               GetForegroundWindow() == state.mainWindow.Handle() &&
+               IsWindowEnabled(state.mainWindow.Handle()) && !IsIconic(state.mainWindow.Handle());
+    }, [&] {
+        if (globals.editor.layingArrowMode || state.mainWindow.InputRecorder().RelativeMouseActive())
+            state.input.CancelPointerTaps();
+        globals.editor.layingArrowMode = false;
+    });
     bool smokeArtifactsWritten = false;
 
     // ウィンドウのサイズ変更/移動中はWin32のモーダルループがDispatchMessageの中で
@@ -373,7 +374,7 @@ void RunFrameLoop(AppRuntimeGlobals& globals, AppRuntimeState& state) {
         return true;
     });
 
-    // ウィンドウの×は、ワークスペースでは未保存の警告を通す(ImGui版の画面にはその画面が無い)。
+    // ウィンドウの×は、ワークスペースでは未保存の警告を通す。
     if (state.cli.rmluiWorkspace) {
         state.mainWindow.SetCloseRequestHandler([&]() { loopState.layoutDocument.RequestClose(); });
         state.requestRestartForUpdate = [&]() { loopState.layoutDocument.RequestCloseForUpdate(); };

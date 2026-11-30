@@ -1,8 +1,10 @@
 #include "LayoutResultReporter.h"
+#include "../action/LayoutActionErrorText.h"
 
 #include <format>
 #include <string>
 #include <vector>
+#include <utility>
 
 #include <spdlog/spdlog.h>
 
@@ -10,36 +12,40 @@
 #include "LayoutDocumentController.h"
 #include "../action/LayoutPersistenceAction.h"
 #include "../action/ToastQueue.h"
+#include "../action/LayoutWarningViewModel.h"
 #include "../rmlui/RmlUiIntegration.h"
 #include "../rmlui/RmlUiWorkspaceView.h"
-#include "../ui/UiPanels.h"
+#include "../locale/Localization.h"
 
 namespace rs::app {
 namespace {
 
-void LogResult(AppRuntimeState& state, const LayoutActionResult& result, const std::string& errorMessage) {
-    if (result.Ok()) {
-        state.loadLog.push_back("[layout] 読込: nodes=" + std::to_string(result.nodeCount) +
-                                " edges=" + std::to_string(result.edgeCount) +
-                                " placements=" + std::to_string(result.placementCount) +
-                                " scenes=" + std::to_string(result.sceneCount));
-    } else {
-        state.loadLog.push_back("[layout] 失敗: " + errorMessage);
-        // ヘッドレス実行でも読めるようログへも流す。
-        spdlog::error("[layout] load failed: {} ({})", errorMessage, result.diagnostic);
+void LogResult(const LayoutActionResult& result, const std::string& errorMessage) {
+    for (const rs::core::LayoutWarning& warning : result.warnings) {
+        spdlog::warn("[layout] {}: {}", warning.summary, warning.detail);
     }
-    for (const std::string& warning : result.warnings) state.loadLog.push_back("[layout] " + warning);
+    if (result.Ok()) return;
+    // ヘッドレス実行でも読めるようログへ流す。
+    spdlog::error("[layout] 読込に失敗しました: {}({})", errorMessage, result.diagnostic);
 }
 
-// 警告は件数だけを1件のトーストにする。本文は読込ログに残る。
 void PostWarningToast(AppRuntimeState& state, const LayoutActionResult& result) {
-    if (result.warnings.empty()) return;
     rmlui::RmlUiWorkspaceView* const workspace = state.rmlUiIntegration.WorkspaceView();
     if (workspace == nullptr) return;
-    const size_t count = result.warnings.size();
-    workspace->Toasts().Post(ToastSeverity::Warning,
-                             std::vformat(state.localization.Text("layout.load.warnings"),
-                                          std::make_format_args(count)));
+    rmlui::RmlUiLoadProblemsView& problems = workspace->LoadProblems();
+    problems.SetWarnings(result.warnings);
+    // 不足プラグイン・個別の警告・「ほか」を合わせて最大4件。前の読込の通知を次の結果へ持ち越さない。
+    constexpr std::size_t kWarningToastSlots = 4;
+    for (std::size_t index = 0; index < kWarningToastSlots; ++index)
+        workspace->Toasts().DismissKey("layout.warning." + std::to_string(index));
+    std::size_t index = 0;
+    const std::size_t missingPluginCount = problems.CollectMissingCount();
+    for (const LayoutWarningToast& toast :
+         BuildLayoutWarningToasts(result.warnings, missingPluginCount, state.localization)) {
+        ToastPostOptions options;
+        options.key = "layout.warning." + std::to_string(index++);
+        workspace->Toasts().PostWithOptions(ToastSeverity::Warning, toast.text, std::move(options));
+    }
 }
 
 }  // namespace
@@ -48,8 +54,7 @@ void ReportFinishedLayoutResults(AppRuntimeState& state, LayoutDocumentControlle
     for (const FinishedLayoutResult& finished : state.LayoutAction().TakeFinishedResults()) {
         const LayoutActionResult& result = finished.result;
         const std::string errorMessage = result.Ok() ? std::string{} : LayoutActionErrorMessage(result, state.localization);
-        state.modePanels.SaveDataPanel().lastError = errorMessage;
-        LogResult(state, result, errorMessage);
+        LogResult(result, errorMessage);
         PostWarningToast(state, result);
         if (controller != nullptr) controller->OnLayoutFinished(finished, state.localization);
         // 起動時に指定したレイアウトの結果は、最初に終えた1件。呼び出し側のスクリプトが気づけるよう

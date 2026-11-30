@@ -1,13 +1,12 @@
 #include "GameSettingsScreenModel.h"
 #include "InputSettingsRows.h"
 #include "../settings/ViewOperationMode.h"
+#include "../settings/CameraFollowRotationMode.h"
 
 namespace rs::app {
 workspace::GameSettingsPresentation BuildGameSettingsPresentation(workspace::GameSettingsPresentation presentation,
                                                                  const Localization& localization) {
     presentation.label_ = localization.Text("game_settings.fullscreen");
-    presentation.choices_ = {{"off", localization.Text("game_settings.off")},
-                             {"on", localization.Text("game_settings.on")}};
     return presentation;
 }
 
@@ -27,6 +26,7 @@ workspace::InputSettingsPresentation BuildInputSettingsPresentation(workspace::I
                                                                    const std::vector<input::InputBinding>& bindings) {
     FillInputSettingsRows(presentation, bindings, localization);
     presentation.mouseLabel_ = localization.Text("game_settings.mouse_operation");
+    presentation.followRotationLabel_ = localization.Text("game_settings.camera_follow");
     presentation.keysLabel_ = localization.Text("game_settings.key_operations");
     presentation.waitingLabel_ = localization.Text("game_settings.input_waiting");
     presentation.resetLabel_ = localization.Text("game_settings.reset_to_default");
@@ -42,6 +42,10 @@ workspace::InputSettingsPresentation BuildInputSettingsPresentation(workspace::I
     presentation.mouseChoices_.clear();
     for (const ViewOperationChoice& choice : kViewOperationChoices) {
         presentation.mouseChoices_.push_back({choice.key, localization.Text(choice.labelKey)});
+    }
+    presentation.followRotationChoices_.clear();
+    for (const CameraFollowRotationChoice& choice : kCameraFollowRotationChoices) {
+        presentation.followRotationChoices_.push_back({choice.key, localization.Text(choice.labelKey)});
     }
     return presentation;
 }

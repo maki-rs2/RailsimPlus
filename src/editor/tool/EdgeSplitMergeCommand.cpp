@@ -15,6 +15,7 @@
 #include "../../world/alignment/PlatformRegistry.h"
 #include "../../world/alignment/SpeedSignalRegistry.h"
 #include "../../world/alignment/TrackGraph.h"
+#include "../../world/alignment/TrackTraversal.h"
 
 namespace rs::editor {
 
@@ -79,16 +80,16 @@ void SplitEdgeCommand::Apply(TrackGraph& graph) {
     // 形は BuildEdgeSplit の事前確認(CheckEdgeSplit)と同じ入力で作るため解けるはずだが、
     // 解けなかったときは何も変えずに戻す。
     const double parentTotalLen =
-        parentEdge.spline.empty() ? 0.0 : static_cast<double>(parentEdge.spline.back().s);
+        rs::world::EdgeLength(parentEdge);
     const std::pair<Guid, double> halves[2] = {{first.guid, s_}, {second.guid, parentTotalLen - s_}};
     for (const std::pair<Guid, double>& half : halves) {
         TrackEdge& halfEdge = graph.edges.at(half.first);
         if (!rs::world::RebuildEdgeSpline(graph, halfEdge)) {
-            spdlog::warn("[edge] 分割後の形を作れないため分割を取り消し");
+            spdlog::warn("[edge] 分割後の形を作れないため、分割を取り消しました");
             RestoreSplitGraph(graph);
             return;
         }
-        const double actualLen = static_cast<double>(halfEdge.spline.back().s);
+        const double actualLen = rs::world::EdgeLength(halfEdge);
         rs::world::RescaleEdgeSections(halfEdge, half.second, actualLen);
     }
     //自動カントの前半・後半と両外側の隣は、お互いの curve が出そろってからつなぎ目を決め直す。

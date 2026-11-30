@@ -53,19 +53,17 @@ rs::render::Mesh MergeMeshesByPart(const std::vector<const rs::render::Mesh*>& m
 }
 
 const TrainPreviewModel::CarModel& TrainPreviewModel::LoadModel(const std::string& modelKey,
-                                                                const FormationCar& car,
-                                                                std::vector<std::string>& log) {
+                                                                const FormationCar& car) {
     const std::unordered_map<std::string, CarModel>::const_iterator cached = models_.find(modelKey);
     if (cached != models_.end()) return cached->second;
 
     CarModel model;
-    std::vector<std::string> loadLog;
-    rs::app::GetParsedPluginCache().LoadInto(session_, car.folderUtf8, loadLog);
-    log.insert(log.end(), loadLog.begin(), loadLog.end());
+    rs::app::GetParsedPluginCache().LoadInto(session_, car.folderUtf8);
     if (session_.plugin.ok && session_.plugin.hasAssembly) {
         // 配置前の見本はカメラや時刻の更新を持たないため、読込時の状態を明示して焼く。
         const SwitchEvaluationInput input = session_.BuildSwitchEvaluationInput(&car.switchOptions);
-        session_.ApplySwitchEvaluationAndBake(input);
+        session_.ApplySwitchEvaluation(input);
+        session_.BakeSwitchMaterials(input);
         model.mesh = BakeSessionAssemblyMesh(session_);
         model.tmpl = rs::legacy_plugin::BuildTrainVehicleTemplate(session_.plugin.def);
         model.ok = !model.mesh.Empty();
@@ -80,8 +78,7 @@ const TrainPreviewModel::CarModel& TrainPreviewModel::LoadModel(const std::strin
     return models_.emplace(modelKey, std::move(model)).first->second;
 }
 
-bool TrainPreviewModel::Update(const std::vector<FormationCar>& cars, size_t maxCars,
-                               std::vector<std::string>& log) {
+bool TrainPreviewModel::Update(const std::vector<FormationCar>& cars, size_t maxCars) {
     const uint64_t generation = GetParsedPluginCache().Generation();
     if (pluginGeneration_ != generation) {
         models_.clear();
@@ -106,7 +103,7 @@ bool TrainPreviewModel::Update(const std::vector<FormationCar>& cars, size_t max
     drawn_.clear();
     std::vector<const rs::render::Mesh*> meshes;
     for (size_t i = 0; i < carCount; ++i) {
-        const CarModel& model = LoadModel(modelKeys[i], cars[i], log);
+        const CarModel& model = LoadModel(modelKeys[i], cars[i]);
         if (!model.ok) continue; // 読めなかった車は描かず、他の車だけ描く
         drawn_.push_back(DrawnCar{i, modelKeys[i]});
         meshes.push_back(&model.mesh);
@@ -145,17 +142,36 @@ bool TrainPreviewModel::PrefetchReady(const std::vector<FormationCar>& cars, siz
 
 std::vector<rs::core::Mat4> TrainPreviewModel::SolveWorlds(const std::vector<FormationCar>& cars,
                                                            const rs::world::TrackPosition& head,
-                                                           const rs::world::TrackGraph& graph) const {
+                                                           const rs::world::TrackGraph& graph,
+                                                           const TrainPlacementScenes* scenes) const {
     std::vector<rs::core::Mat4> worlds;
     worlds.reserve(drawn_.size());
-    const std::vector<rs::world::TrackPlacement> placements = SolveCarPlacements(cars, head, graph);
+    std::vector<CarPlacementInScene> placements;
+    size_t headScene = 0;
+    if (scenes != nullptr) {
+        placements = SolveCarPlacementsInScenes(cars, head, *scenes);
+        headScene = scenes->headSceneIndex;
+    } else {
+        for (const rs::world::TrackPlacement& placement : SolveCarPlacements(cars, head, graph)) {
+            placements.push_back({placement, 0, false});
+        }
+    }
     for (const DrawnCar& drawn : drawn_) {
         if (drawn.carIndex >= placements.size()) {
             worlds.push_back(rs::core::Mat4::Identity());
             continue;
         }
+        // 先頭のSceneの外へ渡った車と、warpを跨ぐ車は、このgraphでは姿勢を解けないので描かない
+        // (全要素0の行列で、何も写らない)。
+        if (placements[drawn.carIndex].sceneIndex != headScene || placements[drawn.carIndex].spansScenes) {
+            rs::core::Mat4 hidden = rs::core::Mat4::Identity();
+            for (float& value : hidden.m) value = 0.0f;
+            hidden.m[15] = 1.0f;
+            worlds.push_back(hidden);
+            continue;
+        }
         const CarModel& model = models_.at(drawn.modelKey);
-        const rs::world::TrackPlacement& placement = placements[drawn.carIndex];
+        const rs::world::TrackPlacement& placement = placements[drawn.carIndex].placement;
         if (model.anchorPart < 0) {
             worlds.push_back(rs::world::ResolveWorldMatrix(placement, graph));
             continue;

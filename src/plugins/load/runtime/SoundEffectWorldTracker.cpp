@@ -2,6 +2,7 @@
 #include "SoundEffectWorldTracker.h"
 
 #include "../../../core/SpeedUnits.h"
+#include "AttachmentWorldPose.h"
 
 namespace rs::app {
 
@@ -19,13 +20,11 @@ void UpdateSoundEffectWorldPositions(
             continue;
         }
 
-        const rs::core::Mat4 localTransform = rs::core::Mat4::Mul(
-            rs::core::MakeTranslation(attachment.sourceCoord.x, attachment.sourceCoord.y,
-                                      attachment.sourceCoord.z),
-            dynamicWorlds[static_cast<size_t>(attachment.partDefIndex)]);
-        const rs::core::Mat4 worldTransform = rs::core::Mat4::Mul(localTransform, entityWorld);
-        const rs::core::Vec3 worldPos{worldTransform.m[12], worldTransform.m[13],
-                                      worldTransform.m[14]};
+        // 灯具・粒子と同じく、拡縮を除いた部品の軸に沿って SourceCoord を置く。
+        const rs::core::Vec3 worldPos =
+            ComputeAttachmentWorldPose(attachment.sourceCoord,
+                                       dynamicWorlds[static_cast<size_t>(attachment.partDefIndex)], entityWorld)
+                .worldPos;
 
         // 初回は前回位置が原点のままなので、差分を速度にすると大きなドップラーがかかる。
         if (continuousMotion && dt > 0.0f && state.hasWorldPos) {
@@ -41,7 +40,7 @@ void UpdateSoundEffectWorldPositions(
 }
 
 rs::core::Vec3 ComputeTrainSoundVelocity(const rs::core::Vec3& tangent, double signedSpeedKmh) {
-    const double speedMetersPerSecond = rs::core::KilometersPerHourToMetersPerSecond(signedSpeedKmh);
+    const double speedMetersPerSecond = rs::core::KmhToMs(signedSpeedKmh);
     return rs::core::Vec3{static_cast<float>(tangent.x * speedMetersPerSecond),
                           static_cast<float>(tangent.y * speedMetersPerSecond),
                           static_cast<float>(tangent.z * speedMetersPerSecond)};

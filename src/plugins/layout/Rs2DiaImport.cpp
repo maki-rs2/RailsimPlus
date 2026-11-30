@@ -42,14 +42,14 @@ std::vector<PlatformRoutineElement> ConvertRoutineElements(const Rs2DiaRoutine& 
 } // namespace
 
 ConvertedPlatformRoutines ConvertDiaRoutineToPlatformRoutine(const Rs2DiaInst& diaInst,
-                                                              std::vector<std::string>& warnings) {
+                                                              std::vector<rs::core::LayoutWarning>& warnings) {
     ConvertedPlatformRoutines result;
     bool hasDefaultRoutine = false;
     std::unordered_set<Rs2Address> seenTrainGroups;
     for (const Rs2DiaRoutine& routine : diaInst.routines) {
         if (Rs2AddressIsNull(routine.trainGroup)) {
             if (hasDefaultRoutine) {
-                warnings.push_back("DiaInst " + diaInst.name + ": 既定DiaListが複数あるため先頭以外を破棄");
+                warnings.push_back({"既定のダイヤが重複しています", "DiaInst " + diaInst.name, false});
                 continue;
             }
             result.defaultRoutine = ConvertRoutineElements(routine);
@@ -57,9 +57,7 @@ ConvertedPlatformRoutines ConvertDiaRoutineToPlatformRoutine(const Rs2DiaInst& d
             continue;
         }
         if (!seenTrainGroups.insert(routine.trainGroup).second) {
-            warnings.push_back("DiaInst " + diaInst.name +
-                               ": 同じTrainGroupのDiaListが複数あるため先頭以外を破棄: " +
-                               routine.trainGroup);
+            warnings.push_back({"列車のダイヤが重複しています", "DiaInst " + diaInst.name + ": TrainGroup " + routine.trainGroup, false});
             continue;
         }
         // UseDefault=yesのリストは要素があっても使われず、その列車は既定のリストで走る。

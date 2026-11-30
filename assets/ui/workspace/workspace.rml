@@ -6,6 +6,9 @@
     <link type="text/rcss" href="workspace.rcss" />
     <link type="text/template" href="render_setting_row.rml" />
     <link type="text/template" href="plugin_switch_list.rml" />
+    <link type="text/template" href="browser_card_body.rml" />
+    <link type="text/template" href="template_save_input.rml" />
+    <link type="text/template" href="loading_layer.rml" />
 </head>
 <body data-model="workspace" data-class-is-loading="loadingVisible">
 <!-- U3(固定ワークスペース)の試作。文言はすべて仮(ローカライズ基盤U4.5より前、
@@ -18,9 +21,9 @@
 
 <button class="icon round-icon menu-button ic-menu" title="メニュー" data-if="!loadingVisible" data-class-is-open="mainMenu.visible" data-event-click="toggle_overlay('mainMenu')"></button>
 
-<!-- 見つからないプラグインの警告バッジ(件数は一覧の行数)。0件のときは出さず、押すと一覧ウィンドウを開閉する。 -->
-<button class="icon missing-badge" data-if="missingPluginBadgeCount > 0 && !loadingVisible" data-attr-title="missingPluginText.badgeTitle"
-        data-event-click="toggle_overlay('missingPlugins')">{{ missingPluginBadgeCount }}</button>
+<!-- 見つからないプラグインの警告バッジ(件数は一覧の行数)。鑑賞画面だけで出す。0件のときも出さず、押すと一覧ウィンドウを開閉する。 -->
+<button class="icon missing-badge" data-if="spectating && loadProblemBadgeCount > 0 && !loadProblemsAcknowledged && !loadingVisible" data-attr-title="missingPluginText.badgeTitle"
+        data-event-click="toggle_overlay('loadProblems')">{{ loadProblemBadgeCount }}</button>
 
 <div class="banner" data-if="bannerVisible">
     <div class="banner-title"><span data-attr-class="'banner-icon ic-' + bannerIcon"></span>{{ bannerTitle }}</div>
@@ -88,17 +91,17 @@
             <input class="form-field" type="text" data-value="timeControl.hourDraft" /><span class="form-unit">時</span>
             <input class="form-field" type="text" data-value="timeControl.minuteDraft" /><span class="form-unit">分</span>
         </div>
-        <div class="form-row">
+        <div class="form-row stacked">
             <div class="form-label">自転</div>
-            <div class="segmented compact">
+            <div class="segmented compact fill">
                 <div class="segment-indicator"></div>
                 <div class="segment" data-for="choice : timeControl.rotations" data-class-selected="timeControl.rotationDraft == choice.key"
                      data-event-click="time_ui('rotation', choice.key)"><span>{{ choice.label }}</span></div>
             </div>
         </div>
-        <div class="form-row">
+        <div class="form-row stacked">
             <div class="form-label">公転</div>
-            <div class="segmented compact">
+            <div class="segmented compact fill">
                 <div class="segment-indicator"></div>
                 <div class="segment" data-for="choice : timeControl.revolutions" data-class-selected="timeControl.revolutionDraft == choice.key"
                      data-event-click="time_ui('revolution', choice.key)"><span>{{ choice.label }}</span></div>
@@ -130,7 +133,8 @@
                             <label>環境</label><select class="form-field" data-value="row.env" data-event-change="scene_action('env', i)">
                                 <option data-for="opt, oi : row.envOptions" data-value="oi" data-attrif-disabled="opt.disabled">{{ opt.name }}</option>
                             </select>
-                            <label>地形</label><div class="scene-surface-name">{{ row.surface }}</div>
+                            <label>地形</label><div class="scene-surface-name" data-attr-title="row.current ? 'ダブルクリックでスイッチを編集' : ''"
+                                 data-event-dblclick="scene_ui('openSurface', i)">{{ row.surface }}</div>
                         </div>
                     </div>
                 </div>
@@ -189,18 +193,10 @@
                 <div data-for="target : dia.targets">
                     <div data-if="target.selected">
                         <div data-if="dia.screen >= 1">
-                            <div class="dia-row" data-if="!target.branch">
+                            <div class="dia-row dia-layer-card" data-if="!target.branch">
                                 <span class="dia-field-label">ドア</span>
                                 <label class="dia-door-check"><input type="checkbox" data-attrif-checked="target.doorLeft" data-event-change="dia_action('ToggleDoor', -1, -1, 'left')" /><span class="dia-row-label">左</span></label>
                                 <label class="dia-door-check"><input type="checkbox" data-attrif-checked="target.doorRight" data-event-change="dia_action('ToggleDoor', -1, -1, 'right')" /><span class="dia-row-label">右</span></label>
-                            </div>
-                            <div class="dia-row" data-for="opening, oi : target.openings">
-                                <span class="dia-field-label">{{ opening.label }}</span>
-                                <div class="segmented compact dia-field-value">
-                                    <div class="segment-indicator"></div>
-                                    <div class="segment" data-class-selected="opening.left" data-event-click="dia_action('ChangeOpening', oi, -1, '', '左')"><span>左</span></div>
-                                    <div class="segment" data-class-selected="opening.right" data-event-click="dia_action('ChangeOpening', oi, -1, '', '右')"><span>右</span></div>
-                                </div>
                             </div>
                             <div class="dia-guidance">上から順に、当てはまる最初の1つを使う</div>
                             <div class="dia-layer-card" data-for="layer, li : target.layers" data-class-dia-open="layer.selected" data-class-dia-gray="layer.empty">
@@ -250,13 +246,13 @@
                                                            data-event-mouseover="dia_hover('block', ci, true, bi)" data-event-mouseout="dia_hover('block', ci, false, bi)">
                                                         <input type="checkbox" data-attrif-checked="block.selected" data-event-change="dia_action('EditCondition', ci, bi, 'block')" /><span class="dia-row-label">{{ block.value }}</span>
                                                     </label>
-                                                    <div class="segmented compact">
+                                                    <div class="segmented compact fill">
                                                         <div class="segment-indicator"></div>
                                                         <div class="segment" data-class-selected="condition.all" data-event-click="dia_action('EditCondition', ci, -1, 'match', 'all')"><span>すべて</span></div>
                                                         <div class="segment" data-class-selected="!condition.all" data-event-click="dia_action('EditCondition', ci, -1, 'match', 'any')"><span>いずれか</span></div>
                                                     </div>
                                                 </div>
-                                                <div class="segmented compact">
+                                                <div class="segmented compact fill">
                                                     <div class="segment-indicator"></div>
                                                     <div class="segment" data-class-selected="condition.hand == '左'" data-event-click="dia_action('EditCondition', ci, -1, 'hand', '左')"><span>左</span></div>
                                                     <div class="segment" data-class-selected="condition.hand == '右'" data-event-click="dia_action('EditCondition', ci, -1, 'hand', '右')"><span>右</span></div>
@@ -292,9 +288,12 @@
                                     <button class="flat add-row" data-event-click="dia_action('AddElement')"><span class="ui-icon ic-plus"></span>要素を追加</button>
                                 </div>
                             </div>
-                            <button class="flat add-row" data-event-click="dia_ui('addLayer')"><span class="ui-icon ic-plus"></span>層を追加</button>
-                            <div class="dia-picker" data-if="dia.addingLayer">
-                                <button class="flat tag-chip" data-for="choice, ci : dia.layerChoices" data-event-click="dia_action('AddLayer', ci)"><span class="tag-chip-dot"></span>{{ choice.value }}</button>
+                            <!-- 候補は編成カードのタグの候補と同じポップアップにし、ボタンの下へ重ねる。タグの行だけ頭に丸を付ける。 -->
+                            <div class="dia-add-layer">
+                                <button class="flat add-row" data-event-click="dia_ui('addLayer')"><span class="ui-icon ic-plus"></span>層を追加</button>
+                                <div class="context-menu open placed tag-popup" data-if="dia.addingLayer && dia.layerChoices.size > 0">
+                                    <button class="flat context-menu-item" data-for="choice, ci : dia.layerChoices" data-event-click="dia_action('AddLayer', ci)"><span class="tag-chip-dot" data-if="choice.tag"></span>{{ choice.value }}</button>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -307,22 +306,15 @@
              全件ぶんの高さを保つ。カードの幅とサムネイルの高さは大きさの表からC++が決めてデータモデルで流し、それ以外の寸法はworkspace.rcssの変数が決める。C++は描かれたカードを測って窓の範囲を出す。 -->
         <div class="tab-content tab-content-browser" data-if="leftTab.content == 'pluginbrowser'"
                  data-class-train-list-page="formationSectionVisible && trainTabPage == 'list'"
-                 data-class-train-browser-page="formationSectionVisible && trainTabPage == 'browser'"
-                 data-class-templates-page="templateTabVisible && browserTemplatesOpen">
+                 data-class-train-browser-page="formationSectionVisible && trainTabPage == 'browser'">
             <!-- 最上段: 配置プレビュー中のプラグイン(情景・信号のモード)。選んでいないときも場所は取り、出入りで下を動かさない。同じカードはグリッドでも強調する。 -->
             <div class="browser-selected" data-if="browserPlacementOptions" data-class-is-empty="browserSelectedName == ''">
                 <span class="browser-selected-label">選択中:</span> {{ browserSelectedName }}
             </div>
             <!-- 種別タブ(折り返す)。 -->
             <div class="browser-header">
-                <!-- 種別タブのクリックは親へ伝わり、編成テンプレートの分類を閉じる(テンプレートのあるモード(レール・列車)だけ、その分類のタブを足す)。
-                     並びは、お気に入り・テンプレート・それ以外の種別。 -->
-                <div class="browser-tabs" data-event-click="browser_templates_close">
-                    <button class="flat browser-tab" data-for="tab : browserTabs" data-if="tab.key == 'favorites'" data-class-is-selected="tab.selected && !browserTemplatesOpen"
-                            data-event-click="select_browser_tab(tab.key)">{{ tab.label }}</button>
-                    <button class="flat browser-tab" data-if="templateTabVisible" data-class-is-selected="browserTemplatesOpen"
-                            data-event-click="browser_templates_open">テンプレート</button>
-                    <button class="flat browser-tab" data-for="tab : browserTabs" data-if="tab.key != 'favorites'" data-class-is-selected="tab.selected && !browserTemplatesOpen"
+                <div class="browser-tabs">
+                    <button class="flat browser-tab" data-for="tab : browserTabs" data-class-is-selected="tab.selected"
                             data-event-click="select_browser_tab(tab.key)">{{ tab.label }}</button>
                 </div>
             </div>
@@ -420,21 +412,17 @@
                 </div>
                 <!-- カード1枚。本体を押すと配置(レールのモードでは何も起きない)。お気に入り・セット・警告の各ボタンは本体へ伝えない。
                      imageが空の間は無地の箱を出す。 -->
-                <div class="browser-card" tabindex="0" data-for="card : browserCards" data-attr-data-entry-id="card.id" data-attr-data-drag-name="card.name" data-class-is-selected="card.selected" data-style-width="browserCardWidth"
+                <div class="browser-card" tabindex="0" data-for="card : browserCards" data-if="card.draggable" data-attr-data-entry-id="card.id" data-attr-data-drag-name="card.name" data-class-is-selected="card.selected" data-style-width="browserCardWidth"
                      data-event-dragstart="begin_drag_plugin(card.id)" data-event-dragend="end_drag"
                      data-event-click="place_plugin(card.id)" data-event-mouseover="hover_browser_card(card.id)"
                      data-event-mouseout="unhover_browser_card">
-                    <div class="browser-thumb" data-style-height="browserThumbHeight">
-                        <img class="browser-thumb-image" data-if="card.image != ''" data-attr-src="card.image" />
-                        <button class="icon browser-card-button browser-card-favorite" title="お気に入り"
-                                data-class-is-on="card.favorite" data-event-click="toggle_favorite(card.id)"></button>
-                        <button class="icon browser-card-button browser-card-set" data-if="browserSetButtons"
-                                title="敷設プラグインセットへ追加・外す" data-class-in-set="card.inSet" data-event-click="toggle_set(card.id)"></button>
-                        <button class="icon browser-card-button browser-card-duplicate ic-status-warning" data-if="card.duplicate"
-                                title="同じプラグインが複数のフォルダにあります" data-event-click="show_duplicate(card.id)"></button>
-                    </div>
-                    <div class="browser-card-name" data-style-font-size="browserCardNameFontSize">{{ card.name }}</div>
-                    <div class="browser-card-author" data-style-font-size="browserCardAuthorFontSize">{{ card.author }}</div>
+                    <template src="browser-card-body" />
+                </div>
+                <div class="browser-card browser-card-static" tabindex="0" data-for="card : browserCards" data-if="!card.draggable"
+                     data-class-is-selected="card.selected" data-style-width="browserCardWidth"
+                     data-event-click="place_plugin(card.id)" data-event-mouseover="hover_browser_card(card.id)"
+                     data-event-mouseout="unhover_browser_card">
+                    <template src="browser-card-body" />
                 </div>
                 <div class="browser-space" data-style-height="browserBottomSpace"></div>
             </div>
@@ -443,23 +431,6 @@
             <div class="browser-hover">
                 <div class="browser-hover-line">{{ browserHoverName }}</div>
                 <div class="browser-hover-line browser-hover-detail">{{ browserHoverDetail }}</div>
-            </div>
-            <!-- 保存済みのテンプレート(レールは敷設、列車は編成。情景は置く操作が無いので分類を出さない)。編成と敷設のカードには、撮れた画像を出す(撮れるまでは無地)。
-                 編成のカードの右上は両数、左下の警告は見つからない車両があること。列車は編成編集パネルの`+`へドラッグすると、その車両をすべて入れる。
-                 レールはカードを押すと敷設プラグインセットへ読み込む。 -->
-            <div id="browser-template-grid" class="browser-template-grid" data-if="templateTabVisible && browserTemplatesOpen">
-                <div class="form-line empty-hint" data-if="browserTemplates.size == 0">テンプレートがありません</div>
-                <div class="browser-card browser-template-card" data-for="card : browserTemplates" data-style-width="browserCardWidth"
-                     data-event-click="template_card_click(card.name)"
-                     data-event-dragstart="begin_drag_template(card.name)" data-event-dragend="end_drag">
-                    <div class="browser-thumb" data-style-height="browserThumbHeight">
-                        <img class="browser-thumb-image" data-if="card.image != ''" data-attr-src="card.image" />
-                        <div class="browser-card-count" data-if="card.count != ''">{{ card.count }}</div>
-                        <button class="icon browser-card-button browser-card-duplicate ic-status-warning" data-if="card.missing"
-                                title="見つからない車両があります"></button>
-                    </div>
-                    <div class="browser-card-name" data-style-font-size="browserCardNameFontSize">{{ card.name }}</div>
-                </div>
             </div>
             <!-- 編成一覧(列車モードだけ。結線はsrc/app/rmlui/RmlUiFormationListView.cpp)。一覧のページだけ出す(ブラウザのページでは隠す)。
                  カードは上段に編成名、下段の右寄せに両数。押すと選び(配置済みも選べる)、未配置のカードのダブルクリックはその編成を選んでブラウザのページへ移る(名前の変更は鉛筆ボタン)。置いた列車がある編成は中身を薄くして中央に「配置中」を重ね、ダブルクリックでカメラをその列車の先頭車へ移す(運転台視点には入らない)。
@@ -470,8 +441,8 @@
                     <div class="form-line empty-hint" data-if="formationCards.size == 0">編成がありません。下の「編成を追加」で作ります</div>
                     <div class="ui-card formation-card" data-for="card : formationCards" data-class-is-selected="card.selected"
                          data-class-is-placed="card.placed"
-                         data-class-is-editing="formationEditingId == card.id || templateSave.formationId == card.id"
-                         data-class-is-template-saving="templateSave.formationId == card.id"
+                         data-class-is-editing="formationEditingId == card.id || (templateSave.target == 'formation' && templateSave.targetId == card.id)"
+                         data-class-is-template-saving="templateSave.target == 'formation' && templateSave.targetId == card.id"
                          data-context-menu="formationcard" data-attr-data-context-id="card.id"
                          data-class-is-drop-target="formationDropCard == card.id && formationDropSlot == card.carCount"
                          data-event-dragover="drag_over_slot(card.id, card.carCount)" data-event-dragout="drag_out_slot(card.id, card.carCount)"
@@ -484,16 +455,25 @@
                                 <img class="formation-card-icon-image" data-if="card.icon != ''" data-attr-src="card.icon" />
                             </div>
                             <div class="formation-card-titles">
-                                <!-- タグ欄(編成名の上)。番線のタグと同じ部品で、マウスを乗せると右に`×`が出て外せる。末尾の`+タグ`でタグの追加欄を開く
-                                     (まだ付いていないタグを選ぶか、新しいタグ名を入れてEnter)。 -->
-                                <div class="tag-row">
-                                    <span class="tag-chip" data-for="tag : card.tags"><span class="tag-chip-dot"></span>{{ tag.label }}<button class="tag-chip-remove ic-close" title="タグを外す" data-event-click="remove_formation_tag(card.id, tag.id)"></button></span>
-                                    <button class="flat tag-chip tag-chip-add" title="タグを追加" data-event-click="toggle_formation_tag_picker(card.id)">+ タグ</button>
-                                </div>
-                                <div class="tag-picker" data-if="formationTagPickerId == card.id">
-                                    <button class="flat tag-chip" data-for="tag : card.freeTags" data-event-click="assign_formation_tag(card.id, tag.id)"><span class="tag-chip-dot"></span>{{ tag.label }}</button>
-                                    <input type="text" class="tag-new-input" data-event-click="stop_card_click" data-event-dblclick="stop_card_click"
-                                           data-event-change="create_formation_tag(card.id)" />
+                                <!-- タグと末尾の文字入力を同じ欄に並べ、候補は欄の下へ重ねる。 -->
+                                <div class="tag-row" data-class-is-editing="formationTagPickerId == card.id" data-attr-data-tag-card="card.id"
+                                     data-event-click="formation_tag('open', card.id)" data-event-dblclick="stop_card_click">
+                                    <span class="tag-chip" data-for="tag : card.tags"
+                                          data-class-is-selected="formationTagPickerId == card.id && formationTagSelected == tag.id"
+                                          data-event-click="formation_tag('select', card.id, tag.id)"><span class="tag-chip-dot"></span>{{ tag.label }}<button class="tag-chip-remove ic-close" title="タグを外す" data-event-click="formation_tag('remove', card.id, tag.id)"></button></span>
+                                    <button class="flat tag-chip tag-chip-add" data-if="formationTagPickerId != card.id" title="タグを追加"
+                                            data-event-click="formation_tag('open', card.id)">+ タグ</button>
+                                    <input type="text" class="tag-token-input" placeholder="タグ名" data-if="formationTagPickerId == card.id"
+                                           data-event-change="formation_tag('change', card.id)" />
+                                    <div class="context-menu open placed tag-popup" data-if="formationTagPickerId == card.id && formationTagPopupVisible"
+                                         data-event-click="stop_card_click" data-event-dblclick="stop_card_click">
+                                        <button class="flat context-menu-item" data-for="choice, ti : formationTagChoices"
+                                                data-class-highlighted="formationTagHighlight == ti"
+                                                data-event-mouseover="formation_tag('hover', card.id, ti)"
+                                                data-event-mousedown="formation_tag('choose', card.id, ti)">
+                                            <span class="tag-chip-dot" data-if="!choice.create"></span><span data-if="!choice.create">{{ choice.label }}</span><span data-if="choice.create">「{{ choice.label }}」を新しく作る</span>
+                                        </button>
+                                    </div>
                                 </div>
                                 <div class="formation-card-name">{{ card.name }}</div>
                                 <input type="text" class="formation-card-name-input" data-event-click="stop_card_click"
@@ -538,6 +518,13 @@
                     <div class="form-unit">°</div>
                 </div>
             </div>
+            <div class="browser-placement-options" data-if="sceneryTemplatePlacing">
+                <div class="form-row">
+                    <div class="form-label browser-option-label">左右の向き</div>
+                    <input type="text" class="form-field" data-attr-value="sceneryYaw"
+                           data-edit-commit="" data-event-focus="focus_scenery_transform" data-event-blur="commit_scenery_transform('yaw')" />
+                </div>
+            </div>
             <div class="browser-placement-options" data-if="sceneryTransformShown">
                 <div class="form-row">
                     <div class="form-label browser-option-label">位置 X</div>
@@ -569,6 +556,10 @@
                     <input type="text" class="form-field" data-attr-value="sceneryRoll"
                            data-edit-commit="" data-event-focus="focus_scenery_transform" data-event-blur="commit_scenery_transform('roll')" />
                 </div>
+                <div class="scenery-template-save" data-class-is-editing="templateSave.target == 'scenery'">
+                    <button data-if="templateSave.target != 'scenery'" data-event-click="begin_template_save('scenery')">テンプレートに追加</button>
+                    <template src="template-save-input" />
+                </div>
             </div>
         </div>
     </div>
@@ -589,7 +580,7 @@
                     <div class="dia-editor" data-if="element.open">
                         <div class="dia-field-row" data-if="target.branch">
                             <span class="dia-field-label">動作</span>
-                            <div class="segmented compact dia-field-value">
+                            <div class="segmented compact fill dia-field-value">
                                 <div class="segment-indicator"></div>
                                 <div class="segment" data-class-selected="element.hand == '左'" data-event-click="dia_action('ChangeBranchHand', ei, -1, '', '左')"><span>左</span></div>
                                 <div class="segment" data-class-selected="element.hand == '右'" data-event-click="dia_action('ChangeBranchHand', ei, -1, '', '右')"><span>右</span></div>
@@ -599,7 +590,7 @@
                         <div data-if="!target.branch">
                             <div class="dia-field-row">
                                 <span class="dia-field-label">動作</span>
-                                <div class="segmented compact dia-field-value">
+                                <div class="segmented compact fill dia-field-value">
                                     <div class="segment-indicator"></div>
                                     <div class="segment" data-class-selected="element.operation == 'stop'" data-event-click="dia_action('ChangeOperation', ei, -1, '', 'stop')"><span>停車</span></div>
                                     <div class="segment" data-class-selected="element.operation == 'reverse'" data-event-click="dia_action('ChangeOperation', ei, -1, '', 'reverse')"><span>折返</span></div>
@@ -610,7 +601,7 @@
                                 <div class="dia-field-row">
                                     <span class="dia-field-label">発車</span>
                                     <div class="dia-field-value">
-                                        <div class="segmented compact">
+                                        <div class="segmented compact fill">
                                             <div class="segment-indicator"></div>
                                             <div class="segment" data-class-selected="element.departure == 'seconds'" data-event-click="dia_action('ChangeDepartureType', ei, -1, '', 'seconds')"><span>秒数</span></div>
                                             <div class="segment" data-class-selected="element.departure == 'time'" data-event-click="dia_action('ChangeDepartureType', ei, -1, '', 'time')"><span>時刻</span></div>
@@ -733,7 +724,7 @@
      値は仮で、変える操作は「この操作は使えない」の通知を出す。 -->
 <!-- 閉塞を作るボタン(信号モードだけ。結線はRmlUiSignalPanelView.cpp)。レールを選んでいる間、選んだレールの中ほどの
      画面上へ出す。押すと、選んでいるレールを範囲とする閉塞を作る。 -->
-<button class="primary signal-block-button" data-block-id="block"
+<button class="primary viewport-selection-button signal-block-button" data-block-id="block"
         data-if="signalPanel.visible && signalPanel.canCreateBlock && signalPanel.blockButtonShown"
         data-style-left="signalPanel.blockButtonLeft" data-style-top="signalPanel.blockButtonTop"
         title="選んでいるレールを範囲とする閉塞を作る" data-event-click="signal_create_block"><span class="ui-icon ic-plus"></span>閉塞にする</button>
@@ -779,6 +770,10 @@
 <!-- 番線と分岐のカード(ダイヤモードだけ。結線はRmlUiDiaCardView.cpp)。停車できる番線の中ほどと、分岐の位置の画面上へ
      名前を出し、押すと左タブがその番線・分岐の画面へ移る。ダブルクリックでその場に入力欄を出して名前を変える。
      画面内のものだけを、番線と分岐を合わせて画面の中心に近い順に上限まで出す。 -->
+<button class="primary viewport-selection-button dia-group-button" data-group-id="station"
+        data-if="diaGroupShown" data-style-left="diaGroupLeft" data-style-top="diaGroupTop"
+        title="選んだ番線を駅にまとめる" data-event-click="group_dia_cards"><span class="ui-icon ic-plus"></span>駅にまとめる</button>
+
 <div data-for="card : diaCards">
     <div class="dia-card" data-attr-data-card-id="card.id" data-class-is-selected="card.selected"
          data-class-is-editing="card.id == diaCardEditingId" data-style-left="card.left" data-style-top="card.top">
@@ -814,7 +809,7 @@
     </div>
     <div class="cabin-hud-next" data-if="cabinHud.previousStation != '' || cabinHud.nextStation != ''">{{ cabinHud.previousStation != '' ? cabinHud.previousStation : '--' }} → {{ cabinHud.nextStation != '' ? cabinHud.nextStation : '--' }}</div>
     <div class="cabin-hud-platform" data-if="cabinHud.nextPlatform != ''">{{ cabinHud.nextPlatform }}</div>
-    <div class="segmented compact train-card-speed-select">
+    <div class="segmented compact fill train-card-speed-select">
         <div class="segment-indicator"></div>
         <div class="segment" data-class-selected="cabinHud.speedDirection == 'reverse'" data-event-click="set_train_speed(cabinHud.trainId, 'reverse')"><span>後退</span></div>
         <div class="segment" data-class-selected="cabinHud.speedDirection == 'stop'" data-event-click="set_train_speed(cabinHud.trainId, 'stop')"><span>停止</span></div>
@@ -835,7 +830,7 @@
      カードの矩形だけ(.train-info-card)。上から種別・行先・運用番号、先頭車アイコン・編成名・両数・運転席視点、
      右上の角のゴミ箱(列車の撤去、確認あり)、折りたたみボタン(押すとアイコンと編成名だけを残す)、速度ボタン(後退・停止・前進)、現在速度(運行状態は色)、目標速度と微調整(丸い−/+、押している間は連続)。 -->
 <div data-for="card : trainInfoCards">
-    <div class="train-info-card" data-event-dblclick="follow_train(card.id)" data-if="card.shown" data-attr-data-train-id="card.id"
+    <div class="train-info-card" data-event-dblclick="follow_train(card.id)" data-attr-data-train-id="card.id"
          data-style-left="card.left" data-style-top="card.top">
         <button class="icon icon-round train-card-remove" title="この列車を撤去"
                 data-event-click="remove_train_card(card.id)"></button>
@@ -856,7 +851,7 @@
             <button class="train-card-cabin" data-if="!card.collapsed" title="この列車の運転席から見る" data-event-click="begin_train_cabin_view(card.id)"></button>
             <button class="icon fold-button fold-vertical train-card-fold" title="折りたたみ・展開" data-class-is-collapsed="card.collapsed" data-event-click="toggle_train_card_fold(card.id)"></button>
         </div>
-        <div class="segmented compact train-card-speed-select" data-if="!card.collapsed">
+        <div class="segmented compact fill train-card-speed-select" data-if="!card.collapsed">
             <div class="segment-indicator"></div>
             <div class="segment" data-class-selected="card.speedDirection == 'reverse'" data-event-click="set_train_speed(card.id, 'reverse')"><span>後退</span></div>
             <div class="segment" data-class-selected="card.speedDirection == 'stop'" data-event-click="set_train_speed(card.id, 'stop')"><span>停止</span></div>
@@ -896,14 +891,6 @@
     <!-- ファインダーの中をクリックしてフォーカスを合わせた点の印(中心がその点)。 -->
     <div class="camera-focus-mark" data-if="camera.focusShown" data-style-left="camera.focusX + 'px'" data-style-top="camera.focusY + 'px'"></div>
     <div class="camera-photo-target"></div>
-    <div class="camera-photo-preview-host" data-if="cameraPhoto.phase > 0"
-         data-style---photo-start-left="cameraPhoto.origin.left + 'px'" data-style---photo-start-top="cameraPhoto.origin.top + 'px'"
-         data-style---photo-start-width="cameraPhoto.origin.width + 'px'" data-style---photo-start-height="cameraPhoto.origin.height + 'px'"
-         data-style---photo-end-left="cameraPhoto.target.left + 'px'" data-style---photo-end-top="cameraPhoto.target.top + 'px'"
-         data-style---photo-end-width="cameraPhoto.target.width + 'px'" data-style---photo-end-height="cameraPhoto.target.height + 'px'">
-        <img class="camera-photo-preview" data-attr-src="cameraPhoto.source"
-             data-class-is-moving="cameraPhoto.phase >= 3" data-class-is-fading="cameraPhoto.phase == 5" />
-    </div>
     <button class="icon round-icon camera-back ic-chevron-left" title="カメラ画面を閉じる (Esc)" data-event-click="close_screen"></button>
     <div class="camera-settings">
         <div class="tab-title">カメラ設定</div>
@@ -961,6 +948,15 @@
             </div>
         </div>
     </div>
+    <!-- 撮影した写真のプレビュー。数値の行より上に重ねるため、カメラ画面の最後に置く。 -->
+    <div class="camera-photo-preview-host" data-if="cameraPhoto.phase > 0"
+         data-style---photo-start-left="cameraPhoto.origin.left + 'px'" data-style---photo-start-top="cameraPhoto.origin.top + 'px'"
+         data-style---photo-start-width="cameraPhoto.origin.width + 'px'" data-style---photo-start-height="cameraPhoto.origin.height + 'px'"
+         data-style---photo-end-left="cameraPhoto.target.left + 'px'" data-style---photo-end-top="cameraPhoto.target.top + 'px'"
+         data-style---photo-end-width="cameraPhoto.target.width + 'px'" data-style---photo-end-height="cameraPhoto.target.height + 'px'">
+        <img class="camera-photo-preview" data-attr-src="cameraPhoto.source"
+             data-class-is-moving="cameraPhoto.phase >= 3" data-class-is-fading="cameraPhoto.phase == 5" />
+    </div>
 </div>
 
 <!-- 重ね表示層。敷設エディタ・プラグイン設定パネルを置く(主メニュー・ゲーム設定は下の
@@ -977,14 +973,17 @@
          モードの遷移でWorkspaceShellが行い、イベントからは開閉しない(閉じるボタンも持たない)。
          選択のハイライトはdata-class-selectedが書き、位置合わせ(SyncSegmentIndicators)は
          RmlUiSegmented.cppが行う。 -->
-    <div class="float-window float-window-translucent float-window-laying" data-if="layingEditor.visible"
-         data-style-z-index="layingEditor.z">
+    <!-- ブラウザのカード(レール系プラグイン・敷設テンプレート)は、窓のどこへ落としても受ける(RmlUiLayingSetView::OnDrop)。 -->
+    <div class="float-window float-window-translucent float-window-laying" data-if="layingEditor.visible" data-class-is-minimized="layingMinimized"
+         data-style-z-index="layingEditor.z"
+         data-event-dragover="laying_set_drag_over" data-event-dragout="laying_set_drag_out"
+         data-event-dragdrop="laying_set_drop">
         <handle class="float-window-titlebar" move_target="#parent" edge_margin="0dp">敷設エディタ
             <!-- 最小化(本体を畳んでタイトルバーだけにする。もう一度押すと戻る。ウィンドウは閉じない)。 -->
             <button class="icon fold-button fold-vertical float-window-close" title="最小化・元に戻す" data-class-is-collapsed="layingMinimized" data-event-click="toggle_laying_minimized"></button>
         </handle>
         <div class="float-window-body" data-if="!layingMinimized">
-            <div class="segmented rail-tabs">
+            <div class="segmented fill rail-tabs">
                 <div class="segment-indicator"></div>
                 <div class="segment" data-class-selected="railTab == 'lay'" data-event-click="select_rail_tab('lay')"><span>敷設</span></div>
                 <div class="segment" data-class-selected="railTab == 'edit'" data-event-click="select_rail_tab('edit')"><span>編集</span></div>
@@ -1005,6 +1004,17 @@
                     <div class="form-unit">°</div>
                 </div>
                 <div class="form-row">
+                    <div class="form-label">高さスナップ</div>
+                    <input type="checkbox" class="toggle" data-attrif-checked="layingHeightSnapEnabled"
+                           data-event-change="commit_laying_field('layingHeightSnapEnabled')" />
+                    <input type="text" class="form-field" data-attr-value="layingHeightSnapMeters"
+                           data-event-focus="focus_laying_field('layingHeightSnapMeters')"
+                           data-event-change="commit_laying_field('layingHeightSnapMeters')"
+                           data-event-blur="commit_laying_field('layingHeightSnapMeters')"
+                           data-event-keydown="key_laying_field('layingHeightSnapMeters')" />
+                    <div class="form-unit">m</div>
+                </div>
+                <div class="form-row">
                     <div class="form-label">敷設本数</div>
                     <input type="text" class="form-field" data-attr-value="layingTrackCount"
                            data-event-focus="focus_laying_field('layingTrackCount')"
@@ -1021,6 +1031,11 @@
                            data-event-blur="commit_laying_field('layingTrackSpacing')"
                            data-event-keydown="key_laying_field('layingTrackSpacing')" />
                     <div class="form-unit">m</div>
+                </div>
+                <div class="form-row">
+                    <div class="form-label">カント</div>
+                    <input type="checkbox" class="toggle" data-attrif-checked="layingCantEnabled"
+                           data-event-change="commit_laying_field('layingCantEnabled')" />
                 </div>
                 <div class="form-row">
                     <div class="form-label">緩和曲線</div>
@@ -1135,7 +1150,9 @@
                         <button class="flat link" data-event-click="edge_edit_action('warp_cancel')">キャンセル</button>
                     </div>
                     <div class="form-row">
-                        <button class="flat link" data-event-click="edge_edit_action('warp_begin')">ワープを設定</button>
+                        <!-- ワープは線路の端(つながるレールが1本だけのnode)にだけ設定できる。 -->
+                        <button class="flat link" data-attrif-disabled="!edgeEdit.warpAllowed"
+                                data-event-click="edge_edit_action('warp_begin')">ワープを設定</button>
                         <button class="flat link" data-attrif-disabled="!edgeEdit.mergeAllowed"
                                 data-event-click="edge_edit_action('merge')">レールを結合</button>
                     </div>
@@ -1144,23 +1161,23 @@
             <!-- 敷設プラグインセット(§2.2): 敷設・編集の両タブで表示する。敷設タブでは次に敷設するテンプレート、
                  編集タブでは選択中の区間のセットを出す。左に合成プレビュー(固定)、右に一覧(長いときだけ縦にスクロール)を並べる。 -->
             <div class="laying-plugin-set" data-context-menu="layingset" data-context-id="layingSet"
-                 data-class-is-editing="templateSave.layingEditing"
-                 data-event-dragover="laying_set_drag_over" data-event-dragout="laying_set_drag_out"
-                 data-event-dragdrop="laying_set_drop">
+                 data-class-is-editing="templateSave.target == 'laying'">
                 <div class="tab-title">敷設プラグインセット</div>
                 <div class="laying-set-body">
                     <img class="laying-set-preview" data-if="layingSetImageVisible" data-attr-src="layingSetImage" />
                     <div class="laying-set-rows">
                         <div class="form-row ui-row" data-for="item : layingSetItems">
-                            <div class="form-label">{{ item.name }}</div>
+                            <div class="form-label" data-class-text-disabled="!item.enabled" data-attr-title="item.name">{{ item.name }}</div>
+                            <!-- 敷設タブだけ: 一覧に残したまま次の敷設で使わない。押すたびに有効・無効が入れ替わる。 -->
+                            <button class="icon row-action ic-disable" data-if="layingSetToggleVisible"
+                                    data-class-selected="!item.enabled" data-attr-title="item.enabled ? '無効にする' : '有効に戻す'"
+                                    data-event-click="laying_set_toggle(item.folder, !item.enabled)"></button>
                             <button class="icon row-action ic-trash" title="セットから外す" data-event-click="laying_set_remove(item.folder)"></button>
                         </div>
                     </div>
                 </div>
                 <!-- テンプレート名の入力欄。テンプレートとして保存するとき(.is-editing)だけ出す。 -->
-                <input type="text" class="formation-card-name-input" title="テンプレート名"
-                       data-event-change="template_save_edit" data-event-blur="template_save_edit"
-                       data-event-keydown="template_save_edit" />
+                <template src="template-save-input" />
             </div>
         </div>
     </div>
@@ -1178,30 +1195,48 @@
         <div class="float-window-body plugin-switch-list">
             <template src="plugin-switch-list" />
         </div>
-        <handle class="float-window-resize-handle" size_target="#parent" edge_margin="0dp"></handle>
     </div>
 
-    <!-- 見つからないプラグインの一覧(右上の警告バッジで開く)。値・イベントの結線は
-         src/app/rmlui/RmlUiMissingPluginsView.cpp、文言は翻訳キー(missing_plugin.*)からC++が入れる。
-         「ルートを追加」はルート管理ウィンドウと同じroot_addイベント。 -->
-    <div class="float-window float-window-translucent float-window-missingplugins" data-if="missingPlugins.visible"
-         data-style-z-index="missingPlugins.z">
+    <!-- 読み込みの問題(右上のバッジか、読込後の通知の[詳細]で開く)。タブは不足プラグイン・見た目に関わる警告・
+         その他の警告の3つ。値・イベントの結線は src/app/rmlui/RmlUiLoadProblemsView.cpp、文言は翻訳キー
+         (load_problem.*・missing_plugin.*)からC++が入れる。「ルートを追加」はルート管理ウィンドウと同じroot_addイベント。 -->
+    <div class="float-window float-window-loadproblems" data-if="loadProblems.visible"
+         data-style-z-index="loadProblems.z">
         <handle class="float-window-titlebar" move_target="#parent" edge_margin="0dp">{{ missingPluginText.title }}
-            <button class="flat float-window-close ic-close" title="閉じる" data-event-click="close_overlay('missingPlugins')"></button>
+            <button class="flat float-window-close ic-close" title="閉じる" data-event-click="close_overlay('loadProblems')"></button>
         </handle>
         <div class="float-window-body">
-            <div class="form-row">
-                <button data-attrif-disabled="pluginRootPicking || missingPluginPicking" data-event-click="root_add">{{ missingPluginText.addRoot }}</button>
-                <button data-event-click="missing_rescan">{{ missingPluginText.rescan }}</button>
+            <div class="browser-tabs">
+                <button class="flat browser-tab" data-if="problemTabLabels.showMissing" data-class-is-selected="problemTab == 0" data-event-click="problem_tab(0)">{{ problemTabLabels.missing }}</button>
+                <button class="flat browser-tab" data-if="problemTabLabels.showAppearance" data-class-is-selected="problemTab == 1" data-event-click="problem_tab(1)">{{ problemTabLabels.appearance }}</button>
+                <button class="flat browser-tab" data-if="problemTabLabels.showOther" data-class-is-selected="problemTab == 2" data-event-click="problem_tab(2)">{{ problemTabLabels.other }}</button>
             </div>
-            <div class="missing-list">
-                <div class="form-row" data-for="row, index : missingPluginRows">
-                    <div class="missing-name" data-attr-title="row.path">{{ row.name }}</div>
-                    <div class="missing-meta">{{ row.kind }}</div>
-                    <div class="missing-meta">{{ row.usage }}</div>
-                    <button data-attrif-disabled="pluginRootPicking || missingPluginPicking" data-event-click="missing_replace(index)">{{ missingPluginText.replace }}</button>
-                    <button data-if="row.deletable" data-event-click="missing_delete(index)">{{ missingPluginText.remove }}</button>
+            <div class="load-problems-scroll" data-if="problemTab == 0">
+                <div class="form-row">
+                    <button data-attrif-disabled="pluginRootPicking || missingPluginPicking" data-event-click="root_add">{{ missingPluginText.addRoot }}</button>
+                    <button data-event-click="missing_rescan">{{ missingPluginText.rescan }}</button>
                 </div>
+                <div class="missing-list">
+                    <div class="form-row" data-for="row, index : missingPluginRows">
+                        <div class="missing-name" data-attr-title="row.path">{{ row.name }}</div>
+                        <div class="missing-meta">{{ row.kind }}</div>
+                        <div class="missing-meta">{{ row.usage }}</div>
+                        <button data-attrif-disabled="pluginRootPicking || missingPluginPicking" data-event-click="missing_replace(index)">{{ missingPluginText.replace }}</button>
+                        <button data-if="row.deletable" data-event-click="missing_delete(index)">{{ row.removeLabel }}</button>
+                    </div>
+                </div>
+            </div>
+            <div class="load-problems-scroll" data-if="problemTab != 0">
+                <div class="form-row">
+                    <button data-event-click="problem_copy">{{ missingPluginText.copy }}</button>
+                </div>
+                <div class="missing-list">
+                    <div data-for="row : problemWarningRows" data-class-layout-warning-heading="row.heading" data-class-layout-warning-detail="!row.heading">{{ row.text }}</div>
+                </div>
+            </div>
+            <!-- 右下の確認ボタン。閉じて、次のレイアウトを読み込むまで右上のバッジも隠す(×は閉じるだけ)。 -->
+            <div class="confirm-dialog-buttons load-problems-footer">
+                <button data-event-click="load_problems_confirm">{{ missingPluginText.confirm }}</button>
             </div>
         </div>
     </div>
@@ -1210,7 +1245,8 @@
 <!-- モーダル層(主メニュー・ゲーム設定、§5.1)。どちらかが見えている間だけ出す。メニューボタンより
      手前(--z-modal)に置き、画面全体を覆う幕(.modal-scrim)がクリックを受け止めて、メニュー以外を
      押せなくする。幕は半透明の黒で背後を暗くする。Escは入力Action層で処理するので、この間も閉じられる。 -->
-<div class="modal-layer" data-if="modalVisible || pluginRoots.visible || helpWindow.visible">
+<div class="modal-layer" data-if="modalVisible || pluginRoots.visible || helpWindow.visible"
+     data-class-has-save-dialog="layoutFiles.visible && layoutFilesSaveMode">
     <div class="modal-scrim" data-if="modalVisible"></div>
 
     <div class="float-window float-window-translucent float-window-help" data-if="helpWindow.visible"
@@ -1310,6 +1346,7 @@
 
     <!-- レイアウトの一覧の画面(ロードと名前を付けて保存)。結線は src/app/rmlui/RmlUiLayoutFilesView.cpp。 -->
     <div class="float-window float-window-fixed-center layout-files-window" data-if="layoutFiles.visible"
+         data-class-is-save-mode="layoutFilesSaveMode"
          data-style-z-index="layoutFiles.z">
         <div class="float-window-titlebar">{{ layoutFilesTitle }}
             <button class="flat float-window-close ic-close" title="閉じる" data-event-click="close_overlay('layoutFiles')"></button>
@@ -1363,9 +1400,8 @@
                 </div>
                 </div>
             </div>
-            <!-- 下の行。左端に新規レイアウト。RailSim2 のレイアウトの画面では、検索欄を ほかの場所から開く の左に並べる。 -->
+            <!-- 下の行。右端に新規レイアウト、その左に ほかの場所から開く。RailSim2 のレイアウトの画面では、検索欄を ほかの場所から開く の左に並べる。 -->
             <div class="layout-files-footer recovery-footer" data-if="!layoutFilesSaveMode">
-                <button class="layout-new-button" data-attrif-disabled="layoutFilesPicking" data-event-click="layout_new">新規レイアウト</button>
                 <div class="search-box layout-rs2-search" data-if="layoutRs2Available && layoutFilesTab == 'rs2'">
                     <input type="text" class="search-input"
                            data-attr-value="layoutRs2Search" data-event-change="layout_rs2_search"
@@ -1373,6 +1409,7 @@
                     <div class="search-icon ic-search"></div>
                 </div>
                 <button data-attrif-disabled="layoutFilesPicking" data-event-click="layout_open_other">ほかの場所から開く</button>
+                <button data-attrif-disabled="layoutFilesPicking" data-event-click="layout_new">新規レイアウト</button>
             </div>
             <div class="layout-files-footer" data-if="layoutFilesSaveMode">
                 <input id="layout-file-name-input" type="text" class="layout-file-name-input"
@@ -1384,7 +1421,7 @@
         </div>
     </div>
 
-    <!-- ゲーム設定(一般・時間・描画のタブ)。値・イベントの結線は
+    <!-- ゲーム設定(一般・音・描画・操作・バージョン情報のタブ)。値・イベントの結線は
          src/app/rmlui/RmlUiGameSettingsView.cpp、文言は翻訳キー(game_settings.*)からC++が入れる。
          変数名は重ね表示の名前(gameSettings)と区別するためgsを付けている。 -->
     <div class="float-window float-window-fixed-center game-settings" data-if="gameSettings.visible"
@@ -1403,12 +1440,18 @@
             <!-- 一般タブ。FPS上限・VSyncは描画設定の表(RenderSettingsRows.cpp)の行で、tabが一般の行を並べる。 -->
             <div class="game-settings-scroll" data-if="gsTab == 'general'">
                 <div class="form-row">
+                    <input type="checkbox" data-attrif-checked="gsFullscreen == 'on'" data-event-change="gs_fullscreen" />
                     <div class="form-label">{{ gsFullscreenLabel }}</div>
-                    <input class="toggle" type="checkbox" data-attrif-checked="gsFullscreen == 'on'" data-event-change="gs_fullscreen" />
                 </div>
                 <div class="float-window-note">{{ gsFullscreenNote }}</div>
                 <div data-for="row : renderSettingRows" data-if="row.tab == 'general'">
                     <template src="render-setting-row" />
+                </div>
+                <div class="form-row">
+                    <div class="form-label">{{ gsInput.followRotationLabel }}</div>
+                    <select class="form-field-fill" data-value="gsInput.followRotationMode" data-event-change="gs_camera_follow_rotation">
+                        <option data-for="choice : gsInput.followRotationChoices" data-value="choice.key">{{ choice.label }}</option>
+                    </select>
                 </div>
                 <div class="form-row">
                     <div class="form-label">{{ gsText.theme }}</div>
@@ -1486,19 +1529,6 @@
                 </div>
             </div>
 
-            <div class="game-settings-scroll" data-if="gsTab == 'time'">
-                <div class="form-row">
-                    <div class="form-label">{{ gsText.dateTime }}</div>
-                    <div>{{ gsDateTime }}</div>
-                </div>
-                <div class="form-row">
-                    <div class="form-label">{{ gsText.timeScale }}</div>
-                    <input type="text" class="form-field" data-attr-value="gsTimeScale"
-                           data-event-focus="gs_time_scale_focus" data-event-change="gs_time_scale_commit"
-                           data-event-blur="gs_time_scale_commit" data-event-keydown="gs_time_scale_key" />
-                </div>
-            </div>
-
             <div class="game-settings-scroll" data-if="gsTab == 'input'">
                 <div class="form-row">
                     <div class="form-label">{{ gsInput.mouseLabel }}</div>
@@ -1522,7 +1552,9 @@
                     </div>
                     <div class="float-window-note input-settings-warning" data-if="row.warning">{{ gsInput.warningLabel }}</div>
                 </div>
-                <button data-event-click="gs_input_reset_all">{{ gsInput.resetAllLabel }}</button>
+                <div class="form-row input-settings-footer">
+                    <button data-event-click="gs_input_reset_all">{{ gsInput.resetAllLabel }}</button>
+                </div>
             </div>
 
             <!-- 描画タブ。行は表(src/app/action/RenderSettingsRows.cpp)から作った配列renderSettingRowsを、
@@ -1565,8 +1597,8 @@
                     <button data-event-click="gs_update_button">{{ gsText.openDownloadPage }}</button>
                 </div>
                 <label class="form-row">
+                    <input type="checkbox" data-attrif-checked="gsUpdateCheckEnabled" data-event-change="gs_update_check_enabled" />
                     <span class="form-field-fill">{{ gsText.updateCheckEnabled }}</span>
-                    <input class="toggle" type="checkbox" data-attrif-checked="gsUpdateCheckEnabled" data-event-change="gs_update_check_enabled" />
                 </label>
                 <div class="form-row">
                     <button data-attrif-disabled="!gsCanCheckUpdate" data-event-click="gs_check_update">{{ gsText.checkNow }}</button>
@@ -1577,21 +1609,16 @@
     </div>
 </div>
 
-<!-- レイアウトの読込中の表示。画面全体を覆う幕がクリックを受け止め、中央の箱に文言・進捗バー・件数を出す。
-     値はsrc/app/rmlui/RmlUiLoadingView.cpp、出し入れはLayoutDocumentController::UpdateLoadingDisplay。 -->
+<!-- レイアウトの読込中の表示(loading_layer.rml)。出し入れはLayoutDocumentController::UpdateLoadingDisplay。 -->
 <div class="loading-layer" data-if="loadingVisible">
-    <div class="loading-scrim"></div>
-    <div class="loading-box">
-        <div class="loading-label">{{ loadingLabel }}</div>
-        <progress class="loading-progress" data-attr-value="loadingFraction" max="1"></progress>
-        <div class="loading-count">{{ loadingCount }}</div>
-    </div>
+    <template src="loading-layer" />
 </div>
 
 <!-- 共通トースト。配列の順に、古い通知を上・新しい通知を下に並べる。
      data-for は外側の .toast-row に置く。data-for と同じ要素に data-class を付けると、通知が減ったときに
-     消える行の値を先に読みにいき、範囲外の警告が出る(RmlUi は同じ深さのビューの更新順を決めないため)。 -->
-<div class="toast-stack">
+     消える行の値を先に読みにいき、範囲外の警告が出る(RmlUi は同じ深さのビューの更新順を決めないため)。
+     読み込み画面の間は隠し、読み込みが終わってから出す(表示時間も止める。RmlUiWorkspaceView::Tick)。 -->
+<div class="toast-stack" data-if="!loadingVisible">
     <div class="toast-row" data-for="toast, i : toasts">
         <div class="toast-item" data-class-info="toast.severity == 'info'"
              data-class-warning="toast.severity == 'warning'" data-class-error="toast.severity == 'error'"

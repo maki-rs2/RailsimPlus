@@ -3,7 +3,7 @@
 //
 // 「敷設エディタのビューポート tick」:
 //   1. マウス/キーボード入力(ホバー・クリック・Undo/Redo・敷設面高さ追従)
-//   2. 背景 ImDrawList へのオーバーレイ描画(edge/node/敷設プレビュー)
+//   2. DebugDrawList へのオーバーレイ描画(edge/node/敷設プレビュー)
 //   3. revision 変化時のレール押し出しメッシュ再構築→GPU アップロード
 // いずれもウィンドウ描画専用で、ヘッドレス経路からは呼ばれない。
 //
@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include <windows.h>
 
 #include "../../render/mesh/Mesh.h"
 #include "../camera/CameraControl.h"
@@ -19,11 +20,14 @@
 #include "../plugin_session/Rs2SceneApplier.h"
 #include "../scene/TrackPluginPlacement.h"
 #include "UiPanels.h"
+#include "FormationPanel.h"
+#include "ViewMode.h"
 #include "PluginSettingsViewportLink.h"
 #include "SignalBlockViewportLink.h"
 #include "WireConnectPoints.h"
 #include "EditorViewportState.h"
 #include "../input/InputSource.h"
+#include "../settings/ViewOperationMode.h"
 
 namespace rs::editor {
 class Editor;
@@ -35,10 +39,13 @@ class SceneRegistry;
 
 namespace rs::app {
 
+namespace workspace { struct DiaCardSelection; }
+
 class App;
 class FormationAction;
 class PluginSelector;
 class SceneRenderer;
+class ToastQueue;
 struct LayoutSession;
 
 // TickEditorViewport の入出力。参照メンバは呼び出し側(main)の状態を直接読み書き
@@ -65,7 +72,6 @@ struct EditorViewportContext {
     uint64_t&                                  lastEntryRevision; // in/out
     uint64_t&                                  lastSceneRegistryRevision; // in/out(静的Scenery再構築トリガー)
     uint64_t&                                  lastSceneStructureRevision; // in/out(同、スイッチ値以外の変更。差分更新と全再構築の振り分け)
-    std::vector<std::string>&                  log;               // out(配置ログ追記)
 
     // 自動配置物(Pier/Pole)の直近CollectTrackPluginPlacements結果(needRebuild時
     // のみ更新、それ以外のフレームはそのまま保持)。個別ピッキング用のキャッシュ。呼び出し側(main.cpp)が
@@ -108,6 +114,9 @@ struct EditorViewportContext {
     // プラグイン設定パネルとの受け渡し(--rmlui-workspaceのときだけ渡す。nullptrなら何もしない)。
     PluginSettingsViewportLink*                pluginSettingsLink = nullptr;
     SignalBlockViewportLink*                   signalBlockLink = nullptr;
+    ViewOperationMode                         viewOperation = kDefaultViewOperationMode;
+    workspace::DiaCardSelection*               diaCardSelection = nullptr;
+    ToastQueue*                                toastQueue = nullptr;
 };
 
 void TickEditorViewport(const EditorViewportContext& ctx);

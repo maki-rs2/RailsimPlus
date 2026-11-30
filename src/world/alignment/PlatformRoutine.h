@@ -23,8 +23,7 @@ namespace rs::world {
 
 struct TrainRunInfo;
 
-// 駅での動作(DiaElement.Action)。挙動へ配線しているのはStopだけ
-// (Reverse、Passは配線していない)。
+// 駅での動作(DiaElement.Action)。Stop=停車、Reverse=折り返し、Pass=通過。
 enum class DiaAction {
     Stop = 0,
     Reverse = 1,
@@ -111,6 +110,8 @@ struct PlatformFormationRoutine {
 inline constexpr int kCommonRoutineLayerKey = -1;
 // Tag layers use -2 and below, avoiding the common layer (-1) and train layers (>= 0).
 inline int TagRoutineLayerKey(int tagId) { return -(tagId + 2); }
+// TagRoutineLayerKey の逆変換(タグの層のキーからタグ番号を求める)。
+inline int TagIdOfLayerKey(int layerKey) { return -(layerKey + 2); }
 
 struct ResolvedPlatformRoutine {
     const std::vector<PlatformRoutineElement>* routine = nullptr;

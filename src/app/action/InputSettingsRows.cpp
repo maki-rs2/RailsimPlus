@@ -26,6 +26,7 @@ constexpr RowLabels kRowLabels[] = {
     {input::InputAction::CameraRollLeft, "game_settings.input.camera", "game_settings.input.roll_left"},
     {input::InputAction::CameraRollRight, "", "game_settings.input.roll_right"},
     {input::InputAction::CameraRollReset, "", "game_settings.input.roll_reset"},
+    {input::InputAction::EditorAngleSnap, "game_settings.input.edit", "game_settings.input.angle_snap"},
 };
 
 constexpr bool LabelsMatchRebindableActions() {

@@ -27,6 +27,7 @@ std::vector<PointClaim> CollectPointClaims(
         // ワープをまたぐ境目はポイントではない。
         if (entry.warpHops != next.warpHops || entry.sceneIndex != next.sceneIndex) continue;
         if (next.distance > maxDistanceM) break;
+        if (!entry.exitMayBePoint) continue;
         const TrackGraph* graph = graphForScene(entry.sceneIndex);
         if (graph == nullptr) continue;
         const std::unordered_map<Guid, TrackEdge, GuidHash>::const_iterator edgeIt =

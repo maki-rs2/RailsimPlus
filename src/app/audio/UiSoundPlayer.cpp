@@ -4,8 +4,9 @@
 #include <string>
 #include <string_view>
 
-#include "../../platform/file/AssetPath.h"
-#include "../../platform/text/Encoding.h"
+#include <spdlog/spdlog.h>
+
+#include "../../platform/file/AssetData.h"
 #include "../../sim/audio/AudioEngine.h"
 
 namespace rs::app {
@@ -54,9 +55,10 @@ void UiSoundPlayer::Load(rs::sim::AudioEngine& engine) {
             loaded_[index] = loaded_[workspace::EnumIndex(kUiSoundFiles[first].sound)];
             continue;
         }
-        const std::string path = rs::platform_file::ResolveAssetPath(file.path);
-        if (path.empty()) continue;
-        loaded_[index] = engine.LoadSound(file.id, rs::platform_text::Utf8ToWide(path));
+        const std::optional<std::vector<std::uint8_t>> bytes = rs::platform_file::ReadAssetBytes(file.path);
+        loaded_[index] = bytes && engine.LoadSound(file.id, *bytes, file.path);
+        if (!loaded_[index]) spdlog::warn("[ui_sound] 効果音の読み込みに失敗しました: {}", file.path);
+        else spdlog::debug("[ui_sound] 効果音を読み込みました: {}", file.path);
     }
 }
 

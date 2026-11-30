@@ -43,7 +43,7 @@ bool IsCenterlineNodeMovable(const TrackGraph& graph, const Guid& nodeGuid) {
         const auto eit = graph.edges.find(link.edge);
         if (eit == graph.edges.end()) return false;
         const TrackEdge& e = eit->second;
-        if (!e.centerlineOnly) return false;  // 中心線以外のedgeと共有するノードは対象外
+        if (!rs::world::IsCenterlineOnlyEdge(e)) return false;  // 中心線以外のedgeと共有するノードは対象外
         if (e.trackEdges.size() < 2) return false;  // 追従できるメンバーが無い
         const bool nodeIsCenterA = (e.nodeA == nodeGuid);
         for (const Guid& memberGuid : e.trackEdges) {

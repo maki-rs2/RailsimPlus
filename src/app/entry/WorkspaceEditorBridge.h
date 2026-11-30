@@ -41,6 +41,7 @@ class CameraController;
 struct LayoutSession;
 struct ImportedWireSpan;
 class Localization;
+class UiSoundPlayer;
 
 namespace plugin_browser {
 class PluginBrowserService;
@@ -60,12 +61,12 @@ struct WorkspaceBridgeServices {
     SceneRenderer& sceneRenderer;
     // フォルダ選択ダイアログの親にするアプリのウィンドウ(HWND)。
     void* windowHandle;
-    // 情景配置の矢印キーの回転刻み[度]の持ち主(ImGui版の入力欄と同じ値。SceneryPlacementUiState::yawStepDeg)。
+    // 情景配置の矢印キーの回転刻み[度]の持ち主(SceneryPlacementUiState::yawStepDeg)。
     float& sceneryYawStepDeg;
     // 情景配置の連続配置の持ち主(SceneryPlacementUiState::continuousPlacement)。
     bool& sceneryContinuous;
     bool& scenerySnapToRail;
-    // 編成一覧(列車モードの左タブ下段)の操作の対象。ImGui版の編成パネルと同じ持ち主を指す。
+    // 編成一覧(列車モードの左タブ下段)の操作の対象。TrainPlacementUiStateを参照する。
     TrainPlacementUiState& trainPlacementUi;
     LayoutDocumentState& layoutDocument;
     CabinViewCamera& cabinCamera;
@@ -79,12 +80,13 @@ struct WorkspaceBridgeServices {
     std::vector<ImportedWireSpan>& importedWireSpans;
     // 画面の文言(翻訳キー)の引き先。
     const Localization& localization;
-    // ゲーム設定ウィンドウの操作の対象。ImGui版のゲーム設定パネルと同じ参照を指す。
+    // ゲーム設定ウィンドウの操作の対象。GameSettingsRefsを参照する。
     GameSettingsRefs gameSettings;
-    // ゲーム設定ウィンドウの描画タブの操作の対象。ImGui版の描画設定パネルと同じ参照を指す。
+    // ゲーム設定ウィンドウの描画タブの操作の対象。RenderSettingsRefsを参照する。
     RenderSettingsRefs renderSettings;
-    // シーン画面の一覧と操作の対象(ImGuiのセーブデータ画面と同じ操作を通る)。
+    // シーン画面の一覧と操作の対象(LayoutPersistenceActionを通る)。
     LayoutPersistenceAction& layoutAction;
+    UiSoundPlayer& uiSound;
 };
 
 class WorkspaceEditorBridge {
@@ -124,7 +126,7 @@ private:
     bool layingEditorAttached_ = false;
     bool pluginBrowserAttached_ = false;
     bool pluginRootsAttached_ = false;
-    bool missingPluginsAttached_ = false;
+    bool loadProblemsAttached_ = false;
     bool gameSettingsAttached_ = false;
     bool pluginSettingsAttached_ = false;
     bool sceneryYawStepAttached_ = false;

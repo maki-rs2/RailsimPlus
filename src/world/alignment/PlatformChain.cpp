@@ -20,7 +20,7 @@ namespace {
 void WarnUnresolvedPlatformChain(const TrackGraph& graph, const PlatformStopInfo& platform,
                                  const TrackPosition& scanStart, const Guid& entryEdge,
                                  size_t resolvedEdgeCount) {
-    spdlog::warn("[platform_chain] 番線チェーンを解決できません: 番線edge数={}, 解決edge数={}, "
+    spdlog::warn("[platform_chain] 番線チェーンを解決できませんでした: 番線edge数={}, 解決edge数={}, "
                  "scanStart.edge={:x}(graph内={}) entryEdge={:x}(番線内={})",
                  platform.railEdges.size(), resolvedEdgeCount, scanStart.edge[0],
                  graph.edges.find(scanStart.edge) != graph.edges.end(), entryEdge[0],
@@ -31,7 +31,8 @@ void WarnUnresolvedPlatformChain(const TrackGraph& graph, const PlatformStopInfo
 } // namespace
 
 PlatformChain ResolvePlatformChain(const TrackGraph& graph, const PlatformStopInfo& platform,
-                                   TrackPosition scanStart, Guid entryEdge, double maxSearchM) {
+                                   TrackPosition scanStart, Guid entryEdge, double maxSearchM,
+                                   const NodeSlotOverride* slotOverride) {
     PlatformChain chain;
     const std::unordered_set<Guid, GuidHash> platformEdges(platform.railEdges.begin(),
                                                             platform.railEdges.end());
@@ -40,7 +41,7 @@ PlatformChain ResolvePlatformChain(const TrackGraph& graph, const PlatformStopIn
         return chain;
     }
 
-    const std::vector<EdgeAhead> ahead = ScanEdgesAhead(graph, scanStart, maxSearchM);
+    const std::vector<EdgeAhead> ahead = ScanEdgesAhead(graph, scanStart, maxSearchM, nullptr, slotOverride);
     std::vector<EdgeAhead>::const_iterator entryIt = ahead.end();
     for (std::vector<EdgeAhead>::const_iterator it = ahead.begin(); it != ahead.end(); ++it) {
         if (it->edge == entryEdge) {
@@ -62,7 +63,7 @@ PlatformChain ResolvePlatformChain(const TrackGraph& graph, const PlatformStopIn
     if (platformEdges.find(scanStart.edge) != platformEdges.end()) {
         TrackPosition reverseStart = scanStart;
         reverseStart.direction = -reverseStart.direction;
-        const std::vector<EdgeAhead> behind = ScanEdgesAhead(graph, reverseStart, maxSearchM);
+        const std::vector<EdgeAhead> behind = ScanEdgesAhead(graph, reverseStart, maxSearchM, nullptr, slotOverride);
         std::vector<Guid> precedingEdges;
         double backwardLength = scanStart.direction >= 0 ? scanStart.s : 0.0;
 

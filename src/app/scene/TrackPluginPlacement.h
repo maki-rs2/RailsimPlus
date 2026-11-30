@@ -116,7 +116,6 @@ struct PierCarryRecord {
 // SceneRegistry Upsert方式ではなくInstanceBatchManager方式で反映するため)。
 std::vector<TrackPluginPlacementItem> CollectTrackPluginPlacements(
     const std::vector<TrackPluginEntry>& entries, const rs::world::TrackGraph& graph,
-    std::vector<std::string>& log,
     const std::vector<rs::world::RunAnchor>& runAnchors = {},
     std::vector<PierCarryRecord>* pierCarryRecords = nullptr);
 

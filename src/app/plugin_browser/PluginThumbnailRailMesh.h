@@ -9,6 +9,7 @@
 #pragma once
 
 #include "../../plugins/load/PluginLoader.h"
+#include "../../plugins/load/ExtrusionTransform.h"
 #include "../../render/mesh/Mesh.h"
 #include "BrowserKindCatalog.h"
 
@@ -16,10 +17,11 @@ namespace rs::app::plugin_browser {
 
 // trackLengthM は直線の長さ[m]。
 // Rail/Tie/Girder: 断面の押し出しと、Intervalのモデルの反復を、直線に沿って1メッシュにまとめる。
-// extraOffsetY は押し出しと反復の両方に足す上下の移動量(沈めるなら負)。
+// transformは押し出しと反復で共用する上下移動とカント回転軸。
 // 押し出し情報(RailInfo等)を持たない・メッシュが空なら false。
 bool BuildExtrudedThumbnailMesh(const rs::legacy_plugin::LoadedPlugin& plugin, float trackLengthM,
-                                  rs::render::Mesh& meshOut, float extraOffsetY = 0.0f);
+                                  rs::render::Mesh& meshOut,
+                                  const rs::legacy_plugin::ExtrusionTransform& transform = {});
 
 // Line: 直線の両端(0mと表の長さ)のトロリ線の間に張る架線。liftY は架線の基準点の持ち上げ量。
 // メッシュが空なら false。
@@ -28,9 +30,10 @@ bool BuildLineThumbnailMesh(const rs::legacy_plugin::LoadedPlugin& plugin, float
 
 // 種別表の作り方(ThumbnailMethod)に合わせて、上の2つのどちらかで直線へ押し出す。
 // サムネイルと単体表示(長さだけが違う)で共用する。Model(押し出さない種別)・失敗は false。
-// extrusionOffsetY は Extrude のときの沈め量、lineLiftY は Line のときの持ち上げ量(使わない種別では無視する)。
+// transformはExtrudeの上下移動とカント回転軸、lineLiftYはLineの持ち上げ量。
 bool BuildTrackKindMesh(ThumbnailMethod method, const rs::legacy_plugin::LoadedPlugin& plugin,
-                        float trackLengthM, rs::render::Mesh& meshOut, float extrusionOffsetY = 0.0f,
+                        float trackLengthM, rs::render::Mesh& meshOut,
+                        const rs::legacy_plugin::ExtrusionTransform& transform = {},
                         float lineLiftY = 0.0f);
 
 // 単体表示(プラグインビューアー・--openplugin)で、組立メッシュを持たないプラグインを見せるメッシュ。

@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "../../core/LayoutWarning.h"
 #include "PluginReferenceWalk.h"
 
 namespace rs::app {
@@ -29,6 +30,11 @@ using PluginExistsFn = std::function<bool(const std::string& folderUtf8)>;
 
 // 実際のファイルシステムでフォルダの有無を調べる(PluginExistsFnの標準の実装)。
 bool PluginFolderExists(const std::string& folderUtf8);
+
+// プラグインを読み込めなかったことの警告(見た目に関わる)。フォルダ自体が無いときは不足プラグインの
+// 一覧に載るので、missingPluginFolderを立てる。有無はPluginFolderExistsで判定する。
+rs::core::LayoutWarning PluginLoadFailedWarning(std::string summary, std::string detail,
+                                                const std::string& folderUtf8);
 
 // 現在のドキュメントの全参照を集める。保存処理(SaveRslLayout)と同じ範囲を見る。
 // ・全Scene: アクティブなSceneはライブ状態(editor・sceneRegistry・importedWireSpans)、

@@ -142,8 +142,8 @@ struct ComputeSelfTest::Impl {
         const D3D12_RANGE written = {0, 0};
         readback->Unmap(0, &written);
         const std::uint32_t total = kWidth * kHeight * kDepth;
-        if (mismatches == 0) spdlog::info("[compute] 確認OK {}テクセル", total);
-        else spdlog::error("[compute] 確認NG {}/{}テクセルが不一致", mismatches, total);
+        if (mismatches == 0) spdlog::info("[compute] 確認OK: {}テクセル", total);
+        else spdlog::error("[compute] 確認NG: {}/{}テクセルが一致しませんでした", mismatches, total);
     }
 };
 

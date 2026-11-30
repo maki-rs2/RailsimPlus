@@ -18,7 +18,12 @@ bool GpuContext::Init(HWND hwnd, UINT width, UINT height, UINT srvHeapDescriptor
     deviceLostReason_ = S_OK;
     width_ = width;
     height_ = height;
-    if (!CreateDeviceAndSwapChain(hwnd, width, height, srvHeapDescriptorCount)) return false;
+    if (!CreateDeviceContext()) return false;
+    if (!CreateCommandQueue()) return false;
+    if (!CreateSwapChain(hwnd, width, height)) return false;
+    if (!CreateDescriptorHeaps(srvHeapDescriptorCount)) return false;
+    if (!CreateCommandResources()) return false;
+    if (!CreateSyncResources()) return false;
     if (!CreateRenderTargets()) return false;
     // 失敗してもfalseは返さない(GPUパス別計測は診断機能であり、これが使えない
     // 環境でも本体の描画は継続できる。失敗時はGpuFrameTimer側で警告ログ済み)。
@@ -27,14 +32,13 @@ bool GpuContext::Init(HWND hwnd, UINT width, UINT height, UINT srvHeapDescriptor
 }
 
 bool GpuContext::FailInit(const std::string& what, HRESULT hr) {
-    spdlog::error("{} failed (HRESULT 0x{:08X})", what, static_cast<unsigned>(hr));
+    spdlog::error("[d3d12] {}に失敗しました(HRESULT 0x{:08X})", what, static_cast<unsigned>(hr));
     initFailure_.kind = GpuInitFailure::Kind::Other;
     initFailure_.hr = hr;
     return false;
 }
 
-bool GpuContext::CreateDeviceAndSwapChain(HWND hwnd, UINT width, UINT height,
-                                          UINT srvHeapDescriptorCount) {
+bool GpuContext::CreateDeviceContext() {
     UINT factoryFlags = 0;
 #if defined(_DEBUG)
     {
@@ -42,7 +46,7 @@ bool GpuContext::CreateDeviceAndSwapChain(HWND hwnd, UINT width, UINT height,
         if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&dbg)))) {
             dbg->EnableDebugLayer();
             factoryFlags |= DXGI_CREATE_FACTORY_DEBUG;
-            spdlog::info("D3D12 debug layer enabled");
+            spdlog::info("[d3d12] D3D12のデバッグレイヤーを有効にしました");
         }
     }
 #endif
@@ -59,7 +63,7 @@ bool GpuContext::CreateDeviceAndSwapChain(HWND hwnd, UINT width, UINT height,
         if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&dredSettings)))) {
             dredSettings->SetAutoBreadcrumbsEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
             dredSettings->SetPageFaultEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
-            spdlog::info("DRED (auto-breadcrumbs + page fault reporting) enabled");
+            spdlog::info("[d3d12] DRED(auto-breadcrumbsとページフォルトの報告)を有効にしました");
         }
     }
     const InitClock::time_point tFactory0 = InitClock::now();
@@ -81,13 +85,21 @@ bool GpuContext::CreateDeviceAndSwapChain(HWND hwnd, UINT width, UINT height,
                      ms(tDred0, tFactory0), ms(tFactory0, tAdapter0), ms(tAdapter0, now));
     }
     if (SUCCEEDED(device_.As(&infoQueue_))) {
-        spdlog::info("D3D12 info queue attached (validation messages -> spdlog)");
+        spdlog::info("[d3d12] D3D12のinfo queueを接続しました(検証メッセージをspdlogへ出力)");
     }
+    return true;
+}
+
+bool GpuContext::CreateCommandQueue() {
     D3D12_COMMAND_QUEUE_DESC qd = {};
     qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
     if (const HRESULT hr = device_->CreateCommandQueue(&qd, IID_PPV_ARGS(&queue_)); FAILED(hr))
         return FailInit("CreateCommandQueue", hr);
 
+    return true;
+}
+
+bool GpuContext::CreateSwapChain(HWND hwnd, UINT width, UINT height) {
     DXGI_SWAP_CHAIN_DESC1 sd = {};
     sd.BufferCount = kFrameCount;
     sd.Width = width;
@@ -114,6 +126,10 @@ bool GpuContext::CreateDeviceAndSwapChain(HWND hwnd, UINT width, UINT height,
     sc1.As(&swapChain_);
     frameIndex_ = swapChain_->GetCurrentBackBufferIndex();
 
+    return true;
+}
+
+bool GpuContext::CreateDescriptorHeaps(UINT srvHeapDescriptorCount) {
     D3D12_DESCRIPTOR_HEAP_DESC rd = {};
     rd.NumDescriptors = kFrameCount * 2;
     rd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
@@ -131,6 +147,10 @@ bool GpuContext::CreateDeviceAndSwapChain(HWND hwnd, UINT width, UINT height,
     srvStride_ =
         device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
 
+    return true;
+}
+
+bool GpuContext::CreateCommandResources() {
     for (UINT i = 0; i < kFrameCount; ++i) {
         if (const HRESULT hr = device_->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,
                                                                IID_PPV_ARGS(&cmdAlloc_[i]));
@@ -142,6 +162,10 @@ bool GpuContext::CreateDeviceAndSwapChain(HWND hwnd, UINT width, UINT height,
         FAILED(hr)) return FailInit("CreateCommandList", hr);
     cmdList_->Close();
 
+    return true;
+}
+
+bool GpuContext::CreateSyncResources() {
     if (const HRESULT hr = device_->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence_));
         FAILED(hr)) return FailInit("CreateFence", hr);
     fenceEvent_ = CreateEvent(nullptr, FALSE, FALSE, nullptr);
@@ -176,8 +200,11 @@ ID3D12GraphicsCommandList* GpuContext::ResetCmdList() {
     return cmdList_.Get();
 }
 
-void GpuContext::CloseAndExecuteCmdList() {
+void GpuContext::CloseCmdList() {
     cmdList_->Close();
+}
+
+void GpuContext::ExecuteCmdList() {
     ID3D12CommandList* lists[] = {cmdList_.Get()};
     queue_->ExecuteCommandLists(1, lists);
 }

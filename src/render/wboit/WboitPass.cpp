@@ -105,7 +105,7 @@ bool WboitPass::Impl::Init(ID3D12Device* device, ID3D12DescriptorHeap* srvHeap, 
     rh.NumDescriptors = 2; // accum, reveal
     rh.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
     if (FAILED(device->CreateDescriptorHeap(&rh, IID_PPV_ARGS(&rtvHeap_)))) {
-        spdlog::error("[wboit] rtv heap");
+        spdlog::error("[wboit] RTVヒープの作成に失敗しました");
         return false;
     }
     rtvSize_ = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
@@ -135,7 +135,7 @@ bool WboitPass::Impl::CreateCompositePipeline(ID3D12Device* device, DXGI_FORMAT 
     ComPtr<ID3DBlob> sig, err;
     if (FAILED(D3D12SerializeRootSignature(&rs, D3D_ROOT_SIGNATURE_VERSION_1, &sig,
                                            &err))) {
-        if (err) spdlog::error("[wboit] rootsig: {}",
+        if (err) spdlog::error("[wboit] ルートシグネチャのシリアライズに失敗しました: {}",
                                (const char*)err->GetBufferPointer());
         return false;
     }
@@ -175,7 +175,7 @@ bool WboitPass::Impl::CreateCompositePipeline(ID3D12Device* device, DXGI_FORMAT 
     pd.SampleDesc.Count = 1;
     if (FAILED(device->CreateGraphicsPipelineState(&pd,
                                                    IID_PPV_ARGS(&compositePso_)))) {
-        spdlog::error("[wboit] composite PSO");
+        spdlog::error("[wboit] composite PSOの作成に失敗しました");
         return false;
     }
     return true;
@@ -214,11 +214,11 @@ bool WboitPass::Impl::CreateTargets(ID3D12Device* device, UINT width, UINT heigh
     const float accumClear[4] = {0, 0, 0, 0};
     const float revealClear[4] = {1, 0, 0, 0}; // reveal=Π(1-a) は1で初期化
     if (!makeRt(kWboitAccumFormat, accumClear, accum_)) {
-        spdlog::error("[wboit] accum target");
+        spdlog::error("[wboit] accumターゲットの作成に失敗しました");
         return false;
     }
     if (!makeRt(kWboitRevealFormat, revealClear, reveal_)) {
-        spdlog::error("[wboit] reveal target");
+        spdlog::error("[wboit] revealターゲットの作成に失敗しました");
         return false;
     }
 
@@ -234,7 +234,7 @@ bool WboitPass::Impl::CreateTargets(ID3D12Device* device, UINT width, UINT heigh
     if (FAILED(device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &bd,
                                                D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, nullptr,
                                                IID_PPV_ARGS(&background_)))) {
-        spdlog::error("[wboit] background copy target");
+        spdlog::error("[wboit] 背景コピー用ターゲットの作成に失敗しました");
         return false;
     }
 
@@ -319,7 +319,7 @@ void WboitPass::Composite(const rs::rhi::CommandList& commandList, rs::rhi::CpuD
     std::swap(copyBarrier.Transition.StateBefore, copyBarrier.Transition.StateAfter);
     cmdList->ResourceBarrier(1, &copyBarrier);
     if (!copied) {
-        spdlog::error("[wboit] シーンターゲットのコピーに失敗(大きさか形式が合わない)");
+        spdlog::error("[wboit] シーンターゲットのコピーに失敗しました(大きさか形式が合いません)");
         return;
     }
 

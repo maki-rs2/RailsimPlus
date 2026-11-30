@@ -12,6 +12,7 @@
 #include "Command.h"
 #include "Editor.h"
 #include "EdgeSplitMergeCommand.h"
+#include "../../world/alignment/TrackTraversal.h"
 
 namespace rs::editor {
 
@@ -22,9 +23,9 @@ using rs::world::TrackEdge;
 Guid FindOwningCenterlineGroup(const rs::world::TrackGraph& graph, const Guid& edgeGuid) {
     const auto it = graph.edges.find(edgeGuid);
     if (it == graph.edges.end()) return NilGuid();
-    if (it->second.centerlineOnly) return edgeGuid;
+    if (rs::world::IsCenterlineOnlyEdge(it->second)) return edgeGuid;
     for (const std::pair<const Guid, TrackEdge>& kv : graph.edges) {
-        if (!kv.second.centerlineOnly) continue;
+        if (!rs::world::IsCenterlineOnlyEdge(kv.second)) continue;
         const std::vector<Guid>& members = kv.second.trackEdges;
         if (std::find(members.begin(), members.end(), edgeGuid) != members.end())
             return kv.first;
@@ -40,7 +41,7 @@ bool SplitCenterlineGroupAt(Editor& ed, const Guid& centerlineGuid, double sCent
         rs::world::EdgeSplitRefusal::None)
         return false;
     if (centerBefore.spline.empty()) return false;
-    const double lenCenter = static_cast<double>(centerBefore.spline.back().s);
+    const double lenCenter = rs::world::EdgeLength(centerBefore);
     if (lenCenter <= rs::core::kDegenerateVectorEps) return false;
 
     // 各memberの対応するs(中心線との弧長比で比例配分)を求め、実行前に全member+
@@ -56,7 +57,7 @@ bool SplitCenterlineGroupAt(Editor& ed, const Guid& centerlineGuid, double sCent
         if (mIt == ed.graph.edges.end()) return false;
         const TrackEdge& member = mIt->second;
         if (member.spline.empty()) return false;
-        const double lenMember = static_cast<double>(member.spline.back().s);
+        const double lenMember = rs::world::EdgeLength(member);
         const double memberS = sCenter * (lenMember / lenCenter);
         if (rs::world::CheckEdgeSplit(ed.graph, member, memberS) !=
             rs::world::EdgeSplitRefusal::None)

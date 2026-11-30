@@ -1,8 +1,8 @@
 //
 // RmlUiGameSettingsView.h - ゲーム設定ウィンドウ(一般・描画・操作のタブ)を、データモデル"workspace"へ結ぶ。
 //
-// RmlUiMissingPluginsViewと同じ形で、RmlUiWorkspaceViewがメンバとして持ち、RegisterModelで変数と
-// イベントを足す。値の書き込みはGameSettingsActionを通す(ImGui版と同じ呼び出し)。画面に出す文字と
+// RmlUiLoadProblemsViewと同じ形で、RmlUiWorkspaceViewがメンバとして持ち、RegisterModelで変数と
+// イベントを足す。値の書き込みはGameSettingsActionを通す。画面に出す文字と
 // 選択肢はGameSettingsScreenModel.hの純粋関数が作り、ここは入れるだけにする。
 // 変数名は重ね表示の名前(gameSettings)と衝突しないよう、すべて接頭辞gsを付ける。
 //
@@ -32,6 +32,9 @@
 #include "../../platform/file/ShellPickerDialog.h"
 
 namespace rs::app::rmlui {
+
+// 設定画面のタブを表すバインド名(View と Events が共有する)。
+inline constexpr const char* kGameSettingsTabKey = "gsTab";
 
 using workspace::GameSettingsModel;
 
@@ -67,10 +70,6 @@ private:
     void OnVolumeCommit();
     void OnAudioDeviceChange(Rml::Event& event);
     void OnBrowseLayoutDirectory();
-    void OnTimeScaleCommit(Rml::Event& event);
-    void OnTimeScaleKey(Rml::Event& event);
-    // 時刻の入力欄の文字を今のTimeScaleの表示に戻す。
-    void ResetTimeScaleText(Rml::Element& element);
     void RefreshTexts();
     void RefreshAudioDevices();
 
@@ -92,10 +91,8 @@ private:
     std::string defaultLayoutFolder_;
     // 音量を反映してから保存していない間true。
     bool volumeUncommitted_ = false;
-    bool timeScaleFocused_ = false;
     // 画面に出している更新のボタン(押されたときに何をするかの元)。
     UpdateButton updateButton_ = UpdateButton::None;
-    bool suppressTimeScaleBlurCommit_ = false;
     ToastQueue& queue_;
     workspace::GameSettingsPresentation presentation_;
     RmlUiInputSettingsView inputSettings_;

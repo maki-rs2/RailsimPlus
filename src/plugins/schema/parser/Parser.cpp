@@ -25,7 +25,7 @@ public:
             } else {
                 const Token& t = Cur();
                 diag_.Warn(t.line, t.column,
-                           "unexpected token at top level: '" + t.text + "'");
+                           "トップレベルの想定外のトークンを読み飛ばします: '" + t.text + "'");
                 Advance();
             }
         }
@@ -67,7 +67,7 @@ private:
         // 1 トークンだけ読み飛ばして継続（後続ブロックを巻き込まない）。
         const Token& t = Cur();
         diag_.Warn(t.line, t.column,
-                   "top-level token ignored: '" + t.text + "'");
+                   "トップレベルの裸の識別子を読み飛ばします: '" + t.text + "'");
         Advance();
         return false;
     }
@@ -84,14 +84,14 @@ private:
         if (!Accept(TokenKind::LBrace)) {
             const Token& t = Cur();
             diag_.Error(t.line, t.column,
-                        "expected '{' after block '" + b.name + "'");
+                        "ブロック名の後に'{'がありません: '" + b.name + "'");
             return b;
         }
         ParseMembers(b);
         if (!Accept(TokenKind::RBrace)) {
             const Token& t = Cur();
             diag_.Error(t.line, t.column,
-                        "expected '}' to close block '" + b.name + "'");
+                        "ブロックを閉じる'}'がありません: '" + b.name + "'");
         }
         return b;
     }
@@ -145,7 +145,7 @@ private:
         if (!Accept(TokenKind::RBrace)) {
             const Token& t = Cur();
             diag_.Error(t.line, t.column,
-                        "expected '}' to close conditional block '" + b.name + "'");
+                        "条件付きブロックを閉じる'}'がありません: '" + b.name + "'");
         }
         return b;
     }
@@ -168,7 +168,7 @@ private:
                     }
                     if (!Accept(TokenKind::Colon)) {
                         const Token& t = Cur();
-                        diag_.Warn(t.line, t.column, "expected ':' after Case label");
+                        diag_.Warn(t.line, t.column, "Caseラベルの後に':'がありません");
                     }
                     PiMember m;
                     m.kind = PiMember::Kind::CaseLabel;
@@ -228,7 +228,7 @@ private:
             // 想定外トークンはスキップ（継続）
             const Token& t = Cur();
             diag_.Warn(t.line, t.column,
-                       "skipping unexpected token '" + t.text + "'");
+                       "想定外のトークンを読み飛ばします: '" + t.text + "'");
             Advance();
         }
     }
@@ -250,7 +250,7 @@ private:
         if (!Accept(TokenKind::Equals)) {
             const Token& t = Cur();
             diag_.Warn(t.line, t.column,
-                       "expected '=' or ';' after key '" + a.key + "'");
+                       "キーの後に'='か';'がありません: '" + a.key + "'");
             SkipToSemicolonOrBrace();
             return;
         }
@@ -262,7 +262,7 @@ private:
         if (!Accept(TokenKind::Semicolon)) {
             const Token& t = Cur();
             diag_.Warn(t.line, t.column,
-                       "expected ';' after assignment '" + a.key + "'");
+                       "代入の後に';'がありません: '" + a.key + "'");
         }
         size_t idx = b.assignments.size();
         b.assignments.push_back(std::move(a));
@@ -305,7 +305,7 @@ private:
         case TokenKind::LParen:
             return ParseTuple();
         default:
-            diag_.Warn(t.line, t.column, "unexpected value token '" + t.text + "'");
+            diag_.Warn(t.line, t.column, "値の位置に想定外のトークンがあります: '" + t.text + "'");
             Advance();
             return v;
         }
@@ -321,7 +321,7 @@ private:
         }
         if (!Accept(TokenKind::RParen)) {
             const Token& t = Cur();
-            diag_.Warn(t.line, t.column, "expected ')' to close tuple");
+            diag_.Warn(t.line, t.column, "タプルを閉じる')'がありません");
         }
         return v;
     }
@@ -351,7 +351,7 @@ PiDocument ParseFile(const std::wstring& path, Diagnostics& diag) {
     bool ok = false;
     std::string utf8 = platform_text::ReadFileAsUtf8(path, ok);
     if (!ok) {
-        diag.Error(0, 0, "cannot open file");
+        diag.Error(0, 0, "ファイルを開けません");
         return {};
     }
     return Parse(utf8, diag);

@@ -5,6 +5,8 @@
 //
 #pragma once
 
+#include "../../core/LayoutWarning.h"
+
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -55,7 +57,7 @@ struct PendingPointTrainRoutine {
 };
 
 BuiltLinks BuildNodeLinks(const Rs2RailConnector& conn, const AddressMap& addrMap,
-                          std::vector<std::string>& warnings);
+                          std::vector<rs::core::LayoutWarning>& warnings);
 
 // 分岐ノードの throat(幹線側) と現在の開通先を解決する。
 // RailSim II のRailConnectorは2面構成で走行は必ず一方の面から他方の面へ抜けるため、
@@ -63,18 +65,18 @@ BuiltLinks BuildNodeLinks(const Rs2RailConnector& conn, const AddressMap& addrMa
 // 開通先は PointList.Point(=編成別ルーチンの方針値)ではなく TrailPoint(=保存された
 // 現在スロット)から取る。
 void ResolvePointLinks(const Rs2RailConnector& conn, const BuiltLinks& built,
-                       rs::world::TrackNode& node, std::vector<std::string>& warnings);
+                       rs::world::TrackNode& node, std::vector<rs::core::LayoutWarning>& warnings);
 
 // PointList.Point(ポイントルーチンの各要素、1=左/2=右)を PointRoutineElement::hand
 // (0=左/1=右)へ変換して node.pointRoutine 等へ積む。面ごとの解決は行わない
 // (実際にどちらのリンクへ解決されるかは、通過するたびに出口面の幾何で決まる。
 // rs::world::ResolveHandToOrdinal、TrackTraversal.h参照)。
 void ResolvePointRoutine(const Rs2RailConnector& conn, const BuiltLinks& built,
-                         rs::world::TrackNode& node, std::vector<std::string>& warnings,
+                         rs::world::TrackNode& node, std::vector<rs::core::LayoutWarning>& warnings,
                          std::vector<PendingPointTrainRoutine>* outPending = nullptr);
 
 rs::world::TrackNode BuildNode(const Rs2RailConnector& conn, const AddressMap& addrMap,
-                               std::vector<std::string>& warnings,
+                               std::vector<rs::core::LayoutWarning>& warnings,
                                std::vector<PendingPointTrainRoutine>* outPending = nullptr);
 
 } // namespace rs::legacy_layout

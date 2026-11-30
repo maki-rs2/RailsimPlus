@@ -44,6 +44,25 @@ void RemoveSpeedSignalCommand::Revert(rs::world::TrackGraph& graph) {
     }
 }
 
+namespace {
+
+using rs::world::SpeedSignal;
+
+// Apply と Revert が同じ一覧を使う。
+struct SpeedSignalFields {
+    template <class Visit>
+    void operator()(Visit visit) const {
+        visit(MakeFieldLink(&SpeedSignalPropertyDelta::edge, &SpeedSignal::edge));
+        visit(MakeFieldLink(&SpeedSignalPropertyDelta::block, &SpeedSignal::block));
+        visit(MakeFieldLink(&SpeedSignalPropertyDelta::s, &SpeedSignal::s));
+        visit(MakeFieldLink(&SpeedSignalPropertyDelta::direction, &SpeedSignal::direction));
+        visit(MakeFieldLink(&SpeedSignalPropertyDelta::stages, &SpeedSignal::stages));
+        visit(MakeFieldLink(&SpeedSignalPropertyDelta::switchOptions, &SpeedSignal::switchOptions));
+    }
+};
+
+} // namespace
+
 SetSpeedSignalPropertyCommand::SetSpeedSignalPropertyCommand(rs::world::Guid signalId,
                                                              SpeedSignalPropertyDelta delta)
     : signalId_(signalId), delta_(std::move(delta)) {}
@@ -55,12 +74,7 @@ void SetSpeedSignalPropertyCommand::Apply(rs::world::TrackGraph& graph) {
     if (hadOld_) {
         rs::world::SpeedSignal& signal = graph.speedSignals[index];
         oldValues_ = {};
-        ApplyOptionalField(delta_.edge, signal.edge, oldValues_.edge);
-        ApplyOptionalField(delta_.block, signal.block, oldValues_.block);
-        ApplyOptionalField(delta_.s, signal.s, oldValues_.s);
-        ApplyOptionalField(delta_.direction, signal.direction, oldValues_.direction);
-        ApplyOptionalField(delta_.stages, signal.stages, oldValues_.stages);
-        ApplyOptionalField(delta_.switchOptions, signal.switchOptions, oldValues_.switchOptions);
+        ApplyFieldLinks(delta_, signal, oldValues_, SpeedSignalFields{});
     }
 }
 
@@ -69,12 +83,7 @@ void SetSpeedSignalPropertyCommand::Revert(rs::world::TrackGraph& graph) {
         FindIndexByMember(graph.speedSignals, &rs::world::SpeedSignal::guid, signalId_);
     if (hadOld_ && index < graph.speedSignals.size()) {
         rs::world::SpeedSignal& signal = graph.speedSignals[index];
-        RestoreOptionalField(oldValues_.edge, signal.edge);
-        RestoreOptionalField(oldValues_.block, signal.block);
-        RestoreOptionalField(oldValues_.s, signal.s);
-        RestoreOptionalField(oldValues_.direction, signal.direction);
-        RestoreOptionalField(oldValues_.stages, signal.stages);
-        RestoreOptionalField(oldValues_.switchOptions, signal.switchOptions);
+        RestoreFieldLinks(oldValues_, signal, SpeedSignalFields{});
     }
 }
 

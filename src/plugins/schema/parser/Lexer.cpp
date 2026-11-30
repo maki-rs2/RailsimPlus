@@ -77,7 +77,7 @@ void SkipTrivia(Cursor& c, Diagnostics& diag) {
                 }
                 c.Get();
             }
-            if (!closed) diag.Warn(sl, sc, "unterminated block comment");
+            if (!closed) diag.Warn(sl, sc, "ブロックコメントが閉じていません");
             continue;
         }
         return;
@@ -128,7 +128,7 @@ bool TryLexSymbol(Cursor& c, Diagnostics& diag, std::vector<Token>& out, char ch
             push(TokenKind::HexColor, std::move(hex), tl, tc);
             return true;
         }
-        diag.Warn(tl, tc, "unexpected character '#'");
+        diag.Warn(tl, tc, "想定外の文字を読み飛ばします: '#'");
         c.Get();
         return true;
     }
@@ -174,23 +174,17 @@ void LexString(Cursor& c, Diagnostics& diag, std::vector<Token>& out, int tl, in
             break;
         }
         if (q == '\\' && !c.Eof()) {
-            char e = c.Get();
-            switch (e) {
-            case 'n': val.push_back('\n'); break;
-            case 't': val.push_back('\t'); break;
-            case '"': val.push_back('"'); break;
-            case '\\': val.push_back('\\'); break;
-            default:
-                val.push_back('\\');
-                val.push_back(e);
-                break;
-            }
+            // RailSim II は '\' をそのまま残すので、定義のパス(`tex\a.png`)は区切りとして読む。
+            // `\"` と `\\` の2つだけは1文字にする(旧形式の定義の変換が、名前をこの形で書き出す)。
+            const char e = c.Get();
+            if (e != '"' && e != '\\') val.push_back('\\');
+            val.push_back(e);
             continue;
         }
         if (q == '\n') break; // 文字列は改行を跨がない
         val.push_back(q);
     }
-    if (!closed) diag.Error(tl, tc, "unterminated string literal");
+    if (!closed) diag.Error(tl, tc, "文字列が閉じていません");
     Push(out, TokenKind::String, std::move(val), tl, tc);
 }
 
@@ -260,7 +254,7 @@ void LexNumber(Cursor& c, Diagnostics& diag, std::vector<Token>& out, int tl, in
         while (std::isdigit(static_cast<unsigned char>(c.Peek()))) num.push_back(c.Get());
     }
     if (!hasDigit) {
-        diag.Error(tl, tc, "malformed number");
+        diag.Error(tl, tc, "数値の形式が不正です");
         c.Get(); // 前進して無限ループ回避
         return;
     }
@@ -318,7 +312,7 @@ std::vector<Token> Tokenize(const std::string& utf8, Diagnostics& diag) {
         }
 
         // 未知文字はスキップして継続
-        diag.Warn(tl, tc, std::string("unexpected character '") + ch + "'");
+        diag.Warn(tl, tc, std::string("想定外の文字を読み飛ばします: '") + ch + "'");
         c.Get();
     }
 

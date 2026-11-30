@@ -13,6 +13,7 @@ WarpNodeKey KeyOf(const WarpEndpoint& endpoint) {
 } // namespace
 
 void WarpLinkTable::AddLink(const WarpEndpoint& endpointA, const WarpEndpoint& endpointB) {
+    generation_ = NewIndexGeneration();
     const WarpNodeKey keyA = KeyOf(endpointA);
     const WarpNodeKey keyB = KeyOf(endpointB);
 
@@ -39,6 +40,7 @@ void WarpLinkTable::AddLink(const WarpEndpoint& endpointA, const WarpEndpoint& e
 }
 
 void WarpLinkTable::RemoveLink(const WarpEndpoint& endpointA, const WarpEndpoint& endpointB) {
+    generation_ = NewIndexGeneration();
     const WarpNodeKey keyA = KeyOf(endpointA);
     const WarpNodeKey keyB = KeyOf(endpointB);
 
@@ -65,6 +67,7 @@ std::optional<WarpEndpoint> WarpLinkTable::Find(size_t sceneIndex, const Guid& n
 }
 
 void WarpLinkTable::Clear() {
+    generation_ = NewIndexGeneration();
     links_.clear();
     lookup_.clear();
 }

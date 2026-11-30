@@ -51,31 +51,14 @@ using rs::app::plugin_browser::PluginCatalogEntry;
 namespace {
 
 // 登録(RegisterModel)と更新(Refresh*)の両方で使うバインド名。
-constexpr const char* kTabsKey = "browserTabs";
 constexpr const char* kSearchKey = "browserSearch";
-constexpr const char* kSortByAuthorKey = "browserSortByAuthor";
-constexpr const char* kSortDescendingKey = "browserSortDescending";
-constexpr const char* kFilterOptionsKey = "browserFilterOptions";
 constexpr const char* kFilterPanelOpenKey = "browserFilterPanelOpen";
-constexpr const char* kFilterActiveKey = "browserFilterActive";
-constexpr const char* kCardsKey = "browserCards";
-constexpr const char* kTopSpaceKey = "browserTopSpace";
-constexpr const char* kBottomSpaceKey = "browserBottomSpace";
-constexpr const char* kStatusKey = "browserStatus";
-constexpr const char* kScanningKey = "browserScanning";
 constexpr const char* kSetButtonsKey = "browserSetButtons";
 constexpr const char* kPlacementOptionsKey = "browserPlacementOptions";
 constexpr const char* kSceneryContinuousKey = "sceneryContinuous";
 constexpr const char* kScenerySnapToRailKey = "scenerySnapToRail";
 constexpr const char* kSceneryTransformShownKey = "sceneryTransformShown";
-constexpr const char* kDetailKey = "browserDetail";
 constexpr const char* kCardSizeKey = "browserCardSize";
-constexpr const char* kCardWidthKey = "browserCardWidth";
-constexpr const char* kThumbHeightKey = "browserThumbHeight";
-constexpr const char* kNameFontSizeKey = "browserCardNameFontSize";
-constexpr const char* kAuthorFontSizeKey = "browserCardAuthorFontSize";
-constexpr const char* kHoverNameKey = "browserHoverName";
-constexpr const char* kHoverDetailKey = "browserHoverDetail";
 constexpr const char* kSelectedNameKey = "browserSelectedName";
 
 // 状態の文言(仮。ローカライズ基盤より前)。何も出せないときは、理由ごとに別の文を出す。
@@ -88,7 +71,8 @@ void RmlUiPluginBrowserView::Attach(PluginBrowserService& service, rs::editor::E
                                     PluginSelector& selector, UserSettingsData& userSettings,
                                     SceneRenderer& sceneRenderer, rs::world::SceneRegistry& sceneRegistry,
                                     bool& sceneryContinuous, bool& scenerySnapToRail,
-                                    const rs::editor::PlacePreview& preview, ToastQueue& queue) {
+                                    const rs::editor::PlacePreview& preview, ToastQueue& queue,
+                                    const Localization& localization) {
     continuousPlacement_ = &sceneryContinuous;
     snapToRail_ = &scenerySnapToRail;
     service_ = &service;
@@ -99,6 +83,7 @@ void RmlUiPluginBrowserView::Attach(PluginBrowserService& service, rs::editor::E
     selector_ = &selector;
     userSettings_ = &userSettings;
     toastQueue_ = &queue;
+    localization_ = &localization;
     folder_.Attach(service.State(), queue);
 }
 
@@ -114,7 +99,7 @@ void RmlUiPluginBrowserView::RegisterModel(Rml::DataModelConstructor& constructo
     constructor.Bind(kFilterOptionsKey, &model_->filterOptions);
     constructor.Bind(kFilterPanelOpenKey, &model_->filterPanelOpen);
     constructor.Bind(kFilterActiveKey, &model_->filterActive);
-    constructor.Bind(kCardsKey, &model_->cards);
+    constructor.Bind(kBrowserCardsKey, &model_->cards);
     constructor.Bind(kTopSpaceKey, &model_->topSpace);
     constructor.Bind(kBottomSpaceKey, &model_->bottomSpace);
     constructor.Bind(kStatusKey, &model_->status);
@@ -124,6 +109,7 @@ void RmlUiPluginBrowserView::RegisterModel(Rml::DataModelConstructor& constructo
     constructor.Bind(kSceneryContinuousKey, &model_->continuousShown);
     constructor.Bind(kScenerySnapToRailKey, &model_->scenerySnapToRail);
     constructor.Bind(kSceneryTransformShownKey, &model_->sceneryTransformShown);
+    constructor.Bind("sceneryTemplatePlacing", &model_->sceneryTemplatePlacing);
     constructor.Bind(kSceneryXKey, &model_->sceneryX);
     constructor.Bind(kSceneryYKey, &model_->sceneryY);
     constructor.Bind(kSceneryZKey, &model_->sceneryZ);
@@ -207,14 +193,14 @@ void RmlUiPluginBrowserView::RegisterModel(Rml::DataModelConstructor& constructo
                                   [this](Rml::DataModelHandle, Rml::Event& event, const Rml::VariantList&) {
                                       const Rml::Element* element = event.GetCurrentElement();
                                       if (element == nullptr || continuousPlacement_ == nullptr) return;
-                                      *continuousPlacement_ = element->HasAttribute("checked");
+                                      *continuousPlacement_ = IsChecked(element);
                                       model_->continuousShown = *continuousPlacement_;
                                   });
     constructor.BindEventCallback("toggle_scenery_snap_to_rail",
                                   [this](Rml::DataModelHandle, Rml::Event& event, const Rml::VariantList&) {
                                       const Rml::Element* element = event.GetCurrentElement();
                                       if (element == nullptr || snapToRail_ == nullptr) return;
-                                      *snapToRail_ = element->HasAttribute("checked");
+                                      *snapToRail_ = IsChecked(element);
                                       model_->scenerySnapToRail = *snapToRail_;
                                   });
     constructor.BindEventCallback("commit_scenery_transform",
@@ -241,7 +227,9 @@ void RmlUiPluginBrowserView::Refresh(Rml::ElementDocument& document) {
     PluginBrowserState& state = service_->State();
     const BrowserProfileTraits& traits = plugin_browser::GetBrowserProfile(state.Profile());
     UpdateVariable(modelHandle_, kSetButtonsKey, model_->setButtons, traits.cardAction == BrowserCardAction::ToggleSet);
-    const bool hasTransformSelection = traits.profile == BrowserProfile::Scenery && editor_->HasSelectedSceneEntity();
+    const bool templatePlacing = editor_->IsPlacingSceneryTemplate();
+    const bool hasTransformSelection = traits.profile == BrowserProfile::Scenery && editor_->HasSelectedSceneEntity() && !templatePlacing;
+    UpdateVariable(modelHandle_, "sceneryTemplatePlacing", model_->sceneryTemplatePlacing, templatePlacing);
     UpdateVariable(modelHandle_, kPlacementOptionsKey, model_->placementOptions,
                    traits.showPlacementOptions && !hasTransformSelection);
     UpdateVariable(modelHandle_, kSceneryTransformShownKey, model_->sceneryTransformShown, hasTransformSelection);
@@ -275,7 +263,8 @@ void RmlUiPluginBrowserView::Refresh(Rml::ElementDocument& document) {
     }
     state.Refilter(service_->Catalog(), PluginFavoriteAction(*userSettings_).Favorites(), service_->Trees(),
                    service_->TreesRevision(), filterContext);
-    RefreshSortAndFilter(tracksSet);
+    RefreshSort();
+    RefreshFilter(tracksSet);
     RefreshTabs();
     RefreshCards(document);
     RefreshDetail();
@@ -294,6 +283,8 @@ void RmlUiPluginBrowserView::OnSelectTab(const Rml::VariantList& arguments) {
     }
     operationError_.clear();
     service_->State().SelectTab(*tab);
+    if (service_->State().CurrentTab().IncludesTemplates())
+        service_->Templates().Reload();
     ApplyTabPlacementMode(*tab);
     scrollToTopPending_ = true;
     hoveredEntry_.reset();
@@ -393,6 +384,9 @@ void RmlUiPluginBrowserView::OnSelectCardSize(const Rml::VariantList& arguments)
 void RmlUiPluginBrowserView::OnHoverCard(const Rml::VariantList& arguments) {
     if (service_ == nullptr) return;
     hoveredEntry_ = ReadEntryId(arguments, *service_);
+    const int id = FirstEventArgument<int>(arguments, -1);
+    if (id >= 0 && service_->State().TemplateCard(static_cast<EntryId>(id)) != nullptr)
+        hoveredEntry_ = static_cast<EntryId>(id);
 }
 
 } // namespace rs::app::rmlui

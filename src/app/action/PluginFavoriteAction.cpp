@@ -28,7 +28,7 @@ void PluginFavoriteAction::Toggle(const std::string& relativeKey) {
     } else {
         favorites.push_back(relativeKey);
     }
-    SaveUserSettingsOrWarn(userSettings_, "Failed to save user settings after toggling a favorite plugin.");
+    SaveUserSettingsOrWarn(userSettings_, "ユーザー設定の保存に失敗しました(お気に入りの切り替え後)");
 }
 
 } // namespace rs::app

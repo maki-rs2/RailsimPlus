@@ -92,7 +92,7 @@ bool VolumetricFogSkyPass::Init(const rs::rhi::Device& device, const rs::rhi::Sr
     rootDesc.pStaticSamplers = &sampler;
     ComPtr<ID3DBlob> signature, error;
     if (FAILED(D3D12SerializeRootSignature(&rootDesc, D3D_ROOT_SIGNATURE_VERSION_1, &signature, &error))) {
-        if (error) spdlog::error("[volumetric_fog] rootsig: {}", static_cast<const char*>(error->GetBufferPointer()));
+        if (error) spdlog::error("[volumetric_fog] ルートシグネチャのシリアライズに失敗しました: {}", static_cast<const char*>(error->GetBufferPointer()));
         return false;
     }
     if (FAILED(native->CreateRootSignature(0, signature->GetBufferPointer(), signature->GetBufferSize(),
@@ -132,7 +132,7 @@ bool VolumetricFogSkyPass::Init(const rs::rhi::Device& device, const rs::rhi::Sr
     pd.RTVFormats[0] = kSceneHdrFormat;
     pd.SampleDesc.Count = 1;
     if (FAILED(native->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&impl->pso)))) {
-        spdlog::error("[volumetric_fog] 空のパスの PSO");
+        spdlog::error("[volumetric_fog] 空のパスのPSOの作成に失敗しました");
         return false;
     }
     impl_ = std::move(impl);

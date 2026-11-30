@@ -14,28 +14,16 @@ namespace rs::world {
 
 namespace {
 
-// edgeがいずれかの閉塞に入っているか(閉塞はedge全長を覆う)。
-bool IsCoveredByBlocks(const TrackGraph& graph, const Guid& edge) {
-    return !FindBlocksOnEdge(graph, edge).empty();
-}
-
 // span上の走査開始位置から距離distanceMまでの線路が、途切れなく閉塞に入っているか。
-bool IsPathCoveredByBlocks(const std::function<const TrackGraph*(size_t)>& graphForScene,
-                           const ForwardScanSpan& span, double distanceM) {
+bool IsPathCoveredByBlocks(const ForwardScanSpan& span, double distanceM) {
     for (const EdgeAheadAcrossScenes& entry : span.entries) {
         if (entry.distance >= distanceM) break;
-        const TrackGraph* graph = graphForScene(entry.sceneIndex);
-        if (graph == nullptr) return false;
-        const std::unordered_map<Guid, TrackEdge, GuidHash>::const_iterator edgeIt =
-            graph->edges.find(entry.edge);
-        if (edgeIt == graph->edges.end()) return false;
         const double travelM = distanceM - entry.distance;
-        const double edgeLengthM = EdgeLength(edgeIt->second);
-        const double endS = entry.alongEdgeDir ? std::min(edgeLengthM, entry.entryS + travelM)
+        const double endS = entry.alongEdgeDir ? std::min(entry.edgeLengthM, entry.entryS + travelM)
                                                : std::max(0.0, entry.entryS - travelM);
         // 走る距離が0のedgeは通らないのと同じなので数えない。
         if (endS == entry.entryS) continue;
-        if (!IsCoveredByBlocks(*graph, entry.edge)) return false;
+        if (!SpanEntryHas(entry, kEdgeInBlock)) return false;
     }
     return true;
 }
@@ -67,15 +55,9 @@ bool IsForwardCandidate(const TrackGraph& graph, const SpeedSignal& candidate,
 
 } // namespace
 
-double ContiguousBlockCoveredM(const std::function<const TrackGraph*(size_t)>& graphForScene,
-                               const ForwardScanSpan& span) {
+double ContiguousBlockCoveredM(const ForwardScanSpan& span) {
     for (const EdgeAheadAcrossScenes& entry : span.entries) {
-        const TrackGraph* graph = graphForScene(entry.sceneIndex);
-        if (graph == nullptr) return entry.distance;
-        const std::unordered_map<Guid, TrackEdge, GuidHash>::const_iterator edgeIt =
-            graph->edges.find(entry.edge);
-        if (edgeIt == graph->edges.end()) return entry.distance;
-        if (!IsCoveredByBlocks(*graph, entry.edge)) return entry.distance;
+        if (!SpanEntryHas(entry, kEdgeInBlock)) return entry.distance;
     }
     return span.scannedM;
 }
@@ -85,6 +67,7 @@ std::vector<SpeedSignalAhead> CollectSignalsAhead(
     int relativeSign, const Guid& excludeGuid, double maxSearchM) {
     std::vector<SpeedSignalAhead> signals;
     for (const EdgeAheadAcrossScenes& entry : span.entries) {
+        if (!SpanEntryHas(entry, kEdgeHasSpeedSignal)) continue;
         const TrackGraph* graph = graphForScene(entry.sceneIndex);
         if (graph == nullptr) continue;
         const std::unordered_map<Guid, std::vector<size_t>, GuidHash>::const_iterator signalIt =
@@ -103,8 +86,9 @@ std::vector<SpeedSignalAhead> CollectSignalsAhead(
             signals.push_back(SpeedSignalAhead{entry.sceneIndex, candidate.guid, distanceM});
         }
     }
-    std::sort(signals.begin(), signals.end(),
-              [](const SpeedSignalAhead& a, const SpeedSignalAhead& b) { return a.distanceM < b.distanceM; });
+    // 安定ソートにして、距離の上限を下げた結果が、上げた結果の先頭と同じ並びになるようにする。
+    std::stable_sort(signals.begin(), signals.end(),
+                     [](const SpeedSignalAhead& a, const SpeedSignalAhead& b) { return a.distanceM < b.distanceM; });
     return signals;
 }
 
@@ -154,13 +138,13 @@ SpeedSignalForwardResult SearchForwardSpeedSignalAcrossScenes(
     std::optional<SpeedSignalAhead> nearest;
     if (!candidates.empty()) nearest = candidates.front();
     SpeedSignalForwardResult result;
-    result.coveredToM = ContiguousBlockCoveredM(graphForScene, span);
+    result.coveredToM = ContiguousBlockCoveredM(span);
     result.routeNotAligned = HasUnalignedTrailingPoint(
         graphForScene, span,
         std::min(result.coveredToM, nearest.has_value() ? nearest->distanceM : span.scannedM));
     if (nearest.has_value()) {
         // 閉塞に入っていない線路をはさんだ先の信号は、前方として参照しない(何も無い扱い)。
-        if (IsPathCoveredByBlocks(graphForScene, span, nearest->distanceM)) result.ahead = nearest;
+        if (IsPathCoveredByBlocks(span, nearest->distanceM)) result.ahead = nearest;
         return result;
     }
     // 信号が無いとき、閉塞が途切れずに行き止まりまで続くなら、行き止まりを前方の赤とみなす。

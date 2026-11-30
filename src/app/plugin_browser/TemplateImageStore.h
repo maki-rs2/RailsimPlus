@@ -22,15 +22,20 @@
 #include "../plugin_session/TrainGroupTemplateParse.h"
 #include "PluginImageWorker.h"
 
-namespace rs::app::plugin_browser {
+namespace rs::legacy_layout { struct SceneryTemplateParseResult; }
 
-enum class TemplateImageKind { Train, Rail };
+namespace rs::app::plugin_browser {
 
 // 撮るテンプレート1本。pathUtf8 はテンプレートのファイル、rootUtf8 はプラグインのルート(空ならファイルの親の親)。
 struct TemplateImageSource {
     TemplateImageKind kind = TemplateImageKind::Train;
     std::string pathUtf8;
     std::string rootUtf8;
+    std::vector<std::string> pluginRoots;
+    std::vector<std::string> Roots() const {
+        if (!pluginRoots.empty()) return pluginRoots;
+        return rootUtf8.empty() ? std::vector<std::string>{} : std::vector<std::string>{rootUtf8};
+    }
 };
 
 using TemplateImageKey = std::uint64_t;
@@ -42,6 +47,8 @@ TemplateImageKey MakeTemplateImageKey(const TemplateImageSource& source);
 // MakeTemplateImageKey(kind=Train)と同じ値になる。
 TemplateImageKey MakeTrainTemplateImageKey(const TemplateImageSource& source,
                                            const TrainGroupTemplateParseResult& parsed);
+TemplateImageKey MakeSceneryTemplateImageKey(const TemplateImageSource& source,
+                                             const rs::legacy_layout::SceneryTemplateParseResult& parsed);
 
 // RmlUiのテクスチャの名前。キーと相互に変換する。名前でなければ nullopt。
 std::string MakeTemplateImageName(TemplateImageKey key);

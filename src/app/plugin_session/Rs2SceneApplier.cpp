@@ -4,6 +4,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "MissingPluginCatalog.h"
 #include "PluginSelector.h"
 #include "RailTieHeights.h"
 #include "Rs2PlacementNormalize.h"
@@ -13,7 +14,6 @@
 #include "../scene/TrackPluginPlacement.h"
 
 namespace rs::app {
-
 namespace {
 
 // Struct/Station/Pier/Pole/Surface(標準配置)は全てSceneEntityCategory::Scenery。
@@ -46,7 +46,7 @@ void NormalizeImportedGroundBasis(rs::world::TrackGraph& graph, const PluginSele
     for (auto& [guid, edge] : graph.edges) {
         const std::vector<std::string> folders = rs::world::ActiveFolders(edge);
         const RailTieHeights h = ComputeRailTieHeights(folders, selector);
-        const float baseLift = h.maxRailHeight + h.maxTieHeight;
+        const float baseLift = h.TopLift();
         edgeBaseLift.emplace(guid, baseLift);
         if (baseLift == 0.0f) continue;
         for (rs::world::TrackNodeSample& smp : edge.spline) smp.pos.y -= baseLift;
@@ -105,7 +105,7 @@ public:
         } else {
             ++result_.pluginFoldersFailed;
             result_.failedPluginFolders.push_back(folder);
-            result_.warnings.push_back("trackPlugins読込失敗: " + folder + " (" + err + ")");
+            result_.warnings.push_back(PluginLoadFailedWarning("線路のプラグインを読み込めません", folder + "(" + err + ")", folder));
         }
         const std::string resolved = registered.value_or(folder);
         loadedFolders_.emplace(folder, resolved);
@@ -249,7 +249,7 @@ void NormalizeWireLines(const rs::legacy_layout::Rs2Scene& scene,
         const PoleByAddress::const_iterator itA = poleByAddress.find(l.link0.connector);
         const PoleByAddress::const_iterator itB = poleByAddress.find(l.link1.connector);
         if (itA == poleByAddress.end() || itB == poleByAddress.end()) {
-            result.warnings.push_back("Line " + l.address + ": Pole Address解決失敗、架線スパンをスキップ");
+            result.warnings.push_back({"架線柱が見つからない架線があります", "Line " + l.address, true});
             continue;
         }
         const std::string lineFolder = selector.RegisteredTrackPluginFolder(
@@ -291,7 +291,7 @@ Rs2SceneImportResult ImportRs2Scene(const rs::legacy_layout::Rs2Scene& scene,
                                     const std::string& installRootUtf8, PluginSelector& selector) {
     Rs2SceneImportResult result;
 
-    std::vector<std::string> importWarnings;
+    std::vector<rs::core::LayoutWarning> importWarnings;
     // 駅の動く部品に追従するレールがあるときだけ、SplitListとコネクタを休止ワールドにそろえた複製で取り込む。
     const std::vector<rs::legacy_layout::ParentedRailWay> parented =
         rs::legacy_layout::FindParentedRailWays(scene, MakeStationParentLookup(installRootUtf8),
@@ -309,7 +309,7 @@ Rs2SceneImportResult ImportRs2Scene(const rs::legacy_layout::Rs2Scene& scene,
     ApplyParentLinksToGraph(result.graph, result.addresses, parented, scene.address);
     result.warnings.insert(result.warnings.end(), importWarnings.begin(), importWarnings.end());
 
-    std::vector<std::string> placementWarnings;
+    std::vector<rs::core::LayoutWarning> placementWarnings;
     std::vector<rs::legacy_layout::ImportedPlacement> placements =
         rs::legacy_layout::ImportPlacements(scene, installRootUtf8, placementWarnings);
     result.warnings.insert(result.warnings.end(), placementWarnings.begin(), placementWarnings.end());

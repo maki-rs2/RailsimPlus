@@ -73,6 +73,19 @@ bool InstanceBatchManager::AddInstance(const std::string& basePath, const float 
     return impl_.AddInstance(basePath, {partTransform}, {}, ContinuityKeyOfMatrix(partTransform.world));
 }
 
+void InstanceBatchManager::ReplaceInstances(const std::string& basePath,
+                                            std::span<const OrientedInstance> instances) {
+    TrainInstanceBatch* batch = impl_.FindBatch(basePath);
+    if (batch == nullptr) return;
+    batch->ClearInstances();
+    std::vector<PartXform> partTransform(1);
+    for (const OrientedInstance& instance : instances) {
+        std::memcpy(partTransform[0].world, instance.world, sizeof(instance.world));
+        std::memcpy(partTransform[0].normalMat, instance.world, sizeof(instance.world));
+        batch->AddInstance(partTransform, {}, ContinuityKeyOfMatrix(instance.placement));
+    }
+}
+
 void InstanceBatchManager::ClearInstances() {
     impl_.ClearInstances();
 }

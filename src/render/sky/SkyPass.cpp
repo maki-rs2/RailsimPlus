@@ -110,7 +110,7 @@ bool SkyPass::Init(const rs::rhi::Device& device) {
     // 深度テスト・書き込みともにOFF(不透明パス/WBOITより前に全画面描画する前提)。
     impl->pso = CreateAtmosphereFullscreenPso(native, impl->rootSig.Get(), vs.Get(), ps.Get(), kSceneHdrFormat);
     if (!impl->pso) {
-        spdlog::error("[sky] PSO");
+        spdlog::error("[sky] PSOの作成に失敗しました");
         return false;
     }
     impl_ = std::move(impl);

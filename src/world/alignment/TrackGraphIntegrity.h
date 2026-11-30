@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../../core/LayoutWarning.h"
+
 #include <unordered_set>
 #include <string>
 #include <vector>
@@ -16,9 +18,9 @@ inline constexpr double kLinkEndpointToleranceM = 1.0;
 using TrackGraphGuids = std::unordered_set<Guid, GuidHash>;
 
 // 配列をmapへ入れる前にも使い、重複した後続レコードの上書き消失を防ぐ。
-void SanitizeTrackGraphGuid(Guid& guid, TrackGraphGuids& used, std::vector<std::string>& warnings);
+void SanitizeTrackGraphGuid(Guid& guid, TrackGraphGuids& used, std::vector<rs::core::LayoutWarning>& warnings);
 
-std::vector<std::string> ValidateTrackGraph(const TrackGraph& graph);
-std::vector<std::string> SanitizeTrackGraph(TrackGraph& graph);
+std::vector<rs::core::LayoutWarning> ValidateTrackGraph(const TrackGraph& graph);
+std::vector<rs::core::LayoutWarning> SanitizeTrackGraph(TrackGraph& graph);
 
 } // namespace rs::world

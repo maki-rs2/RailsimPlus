@@ -41,10 +41,6 @@ constexpr std::array<const char*, 5> kEarthRevolutionTextKeys{
     "game_settings.earth_revolution.winter"};
 static_assert(kEarthRevolutionTextKeys.size() == rs::world::kEarthRevolutionKeys.size());
 
-constexpr std::array<const char*, 7> kWeekdayTextKeys{
-    "game_settings.weekday.0", "game_settings.weekday.1", "game_settings.weekday.2", "game_settings.weekday.3",
-    "game_settings.weekday.4", "game_settings.weekday.5", "game_settings.weekday.6"};
-
 std::string DefaultPathText(const std::string& folder, const Localization& localization) {
     return ExpandMissingPluginText(localization.Text("game_settings.default_path"), 0, folder);
 }
@@ -66,10 +62,6 @@ GameSettingsTexts BuildGameSettingsTexts(const Localization& localization) {
     texts.layoutSaveDirectory = localization.Text("game_settings.layout_save_directory");
     texts.browse = localization.Text("game_settings.browse");
     texts.resetToDefault = localization.Text("game_settings.reset_to_default");
-    texts.camera = localization.Text("game_settings.camera");
-    texts.resetCamera = localization.Text("game_settings.reset_camera");
-    texts.dateTime = localization.Text("game_settings.date_time");
-    texts.timeScale = localization.Text("game_settings.time_scale");
     texts.fpsDisplay = localization.Text("game_settings.fps_display");
     texts.effectsVolume = localization.Text("game_settings.effects_volume");
     texts.version = localization.Text("game_settings.about.version");
@@ -138,13 +130,6 @@ bool FindLanguageByKey(const std::string& key, Language& out) {
     return false;
 }
 
-std::string FormatGameDateTime(const GameSettingsViewModel& viewModel, const Localization& localization) {
-    const int dayOfWeek = std::clamp(viewModel.dayOfWeek, 0, static_cast<int>(kWeekdayTextKeys.size()) - 1);
-    return std::format("{:04d}-{:02d}-{:02d}({}) {:02d}:{:02d}:{:02d}", viewModel.year, viewModel.month, viewModel.day,
-                       localization.Text(kWeekdayTextKeys[static_cast<std::size_t>(dayOfWeek)]), viewModel.hour,
-                       viewModel.minute, viewModel.second);
-}
-
 std::string FormatFramerate(float framesPerSecond) {
     const float milliseconds = framesPerSecond > 0.0f ? 1000.0f / framesPerSecond : 0.0f;
     return std::format("{:.1f} fps ({:.2f} ms)", framesPerSecond, milliseconds);
@@ -157,10 +142,6 @@ int VolumeToPercent(float volume) {
 
 float PercentToVolume(float percent) {
     return UserSettingsData::ClampAudioVolume(percent / UserSettingsData::kVolumePercentScale);
-}
-
-std::string FormatTimeScale(float scale) {
-    return std::format("{:.1f}", scale);
 }
 
 std::vector<std::string> BuildAudioDeviceNames(const std::vector<std::string>& enumerated,

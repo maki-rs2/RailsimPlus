@@ -22,6 +22,8 @@
 #include "RmlUiContextMenu.h"
 #include "RmlUiDataEventArgs.h"
 #include "RmlUiFormationImages.h"
+#include "RmlUiFormationListInternal.h"
+#include "RmlUiFormationTagInput.h"
 #include "RmlUiUpdateVariable.h"
 #include "RmlUiTemplateSaveView.h"
 #include "../../world/alignment/GuidJson.h"
@@ -31,99 +33,11 @@
 
 namespace rs::app::rmlui {
 
-// カード内の車両1両。反転車両は印を付けて示す。
-struct FormationCarModel {
-    Rml::String label;
-    bool reversed = false;
-    bool focused = false;
-    // 車両の絵のソース名("pbimg:..."、反転車両は反対側から撮った画像)。届くまでは空。
-    Rml::String image;
-    bool operator==(const FormationCarModel&) const = default;
-};
-
-// 編成カードのタグ1つ。idはタグの定義のid(外すときの引数)。
-struct FormationTagModel {
-    int id = 0;
-    Rml::String label;
-    bool operator==(const FormationTagModel&) const = default;
-};
-
-// 編成カード1枚。indexはイベントselect_formationの引数、idは編成のguid(16進)で、
-// 削除・名前編集・右クリックメニューの対象に使う。
-struct FormationCardModel {
-    int index = 0;
-    Rml::String id;
-    Rml::String name;
-    int carCount = 0;
-    bool selected = false;
-    // この編成から置いた列車があるか(カードに「配置済み」を出す)。
-    bool placed = false;
-    // 先頭車のアイコンのソース名(先頭が反転していれば進行方向の前面が写る向き)。車両が無い・届くまでは空。
-    Rml::String icon;
-    Rml::Vector<FormationCarModel> cars;
-    Rml::Vector<FormationTagModel> tags;
-    // まだ付いていないタグ(追加の候補)。
-    Rml::Vector<FormationTagModel> freeTags;
-    bool operator==(const FormationCardModel&) const = default;
-};
-
-struct FormationListModel {
-    bool sectionVisible = false;
-    bool panelVisible = false;
-    Rml::Vector<FormationCardModel> cards;
-    bool placementReversedHead = false;
-    // 名前を編集中のカードのid。編集中でなければ空。
-    Rml::String editingId;
-    // タグの追加欄を開いているカードのid。閉じていれば空。
-    Rml::String tagPickerId;
-};
-
 namespace {
-
-// 登録(RegisterModel)と更新(Refresh)の両方で使うバインド名。
-constexpr const char* kSectionVisibleKey = "formationSectionVisible";
-constexpr const char* kPanelVisibleKey = "formationPanelVisible";
-constexpr const char* kCardsKey = "formationCards";
-constexpr const char* kPlacementReversedHeadKey = "placementReversedHead";
-constexpr const char* kEditingIdKey = "formationEditingId";
-constexpr const char* kTagPickerIdKey = "formationTagPickerId";
 
 // 編成一覧の外枠と、名前の編集中の入力欄を見つけるためのセレクタ(workspace.rmlのクラス名)。
 constexpr const char* kSectionClass = "formation-section";
 constexpr const char* kEditingInputSelector = ".formation-card.is-editing .formation-card-name-input";
-
-// カードのidは編成のguidの16進文字列。
-std::optional<rs::world::Guid> ParseCardId(const std::string& cardId) {
-    return rs::world::GuidFromHex(cardId);
-}
-
-void RegisterModelTypes(Rml::DataModelConstructor& constructor) {
-    if (Rml::StructHandle<FormationCarModel> handle = constructor.RegisterStruct<FormationCarModel>()) {
-        handle.RegisterMember("label", &FormationCarModel::label);
-        handle.RegisterMember("reversed", &FormationCarModel::reversed);
-        handle.RegisterMember("focused", &FormationCarModel::focused);
-        handle.RegisterMember("image", &FormationCarModel::image);
-    }
-    constructor.RegisterArray<Rml::Vector<FormationCarModel>>();
-    if (Rml::StructHandle<FormationTagModel> handle = constructor.RegisterStruct<FormationTagModel>()) {
-        handle.RegisterMember("id", &FormationTagModel::id);
-        handle.RegisterMember("label", &FormationTagModel::label);
-    }
-    constructor.RegisterArray<Rml::Vector<FormationTagModel>>();
-    if (Rml::StructHandle<FormationCardModel> handle = constructor.RegisterStruct<FormationCardModel>()) {
-        handle.RegisterMember("index", &FormationCardModel::index);
-        handle.RegisterMember("id", &FormationCardModel::id);
-        handle.RegisterMember("name", &FormationCardModel::name);
-        handle.RegisterMember("carCount", &FormationCardModel::carCount);
-        handle.RegisterMember("selected", &FormationCardModel::selected);
-        handle.RegisterMember("placed", &FormationCardModel::placed);
-        handle.RegisterMember("icon", &FormationCardModel::icon);
-        handle.RegisterMember("cars", &FormationCardModel::cars);
-        handle.RegisterMember("tags", &FormationCardModel::tags);
-        handle.RegisterMember("freeTags", &FormationCardModel::freeTags);
-    }
-    constructor.RegisterArray<Rml::Vector<FormationCardModel>>();
-}
 
 Rml::Vector<FormationCardModel> ToCardModels(const FormationViewModel& viewModel, RmlUiFormationImages& images,
                                               int focusedCarIndex) {
@@ -143,8 +57,9 @@ Rml::Vector<FormationCardModel> ToCardModels(const FormationViewModel& viewModel
             const bool assigned = std::ranges::any_of(def.tags, [&](const TrainTagViewModel& own) { return own.id == tag.id; });
             if (!assigned) card.freeTags.push_back({tag.id, tag.label});
         }
-        card.cars.reserve(def.cars.size());
-        for (std::size_t carIndex = 0; carIndex < def.cars.size(); ++carIndex) {
+        // 車両の一覧を使うのは選択中の編成のパネルだけ。ほかのカードにも入れると、隠れた車両の分まで要素が作られる。
+        if (def.selected) card.cars.reserve(def.cars.size());
+        for (std::size_t carIndex = 0; def.selected && carIndex < def.cars.size(); ++carIndex) {
             const FormationCarViewModel& car = def.cars[carIndex];
             // 反転した車両は反対側の側面から撮った画像。
             const plugin_browser::ThumbnailView view =
@@ -163,7 +78,8 @@ Rml::Vector<FormationCardModel> ToCardModels(const FormationViewModel& viewModel
 
 } // namespace
 
-RmlUiFormationListView::RmlUiFormationListView() : model_(std::make_unique<FormationListModel>()) {}
+RmlUiFormationListView::RmlUiFormationListView()
+    : model_(std::make_unique<FormationListModel>()), tags_(std::make_unique<RmlUiFormationTagInput>(*model_)) {}
 RmlUiFormationListView::~RmlUiFormationListView() = default;
 
 void RmlUiFormationListView::Attach(const FormationRefs& refs, plugin_browser::PluginBrowserService& browser,
@@ -172,96 +88,6 @@ void RmlUiFormationListView::Attach(const FormationRefs& refs, plugin_browser::P
     cars_.Attach(refs, browser, queue);
 }
 
-void RmlUiFormationListView::RegisterModel(Rml::DataModelConstructor& constructor) {
-    RegisterModelTypes(constructor);
-    constructor.Bind(kSectionVisibleKey, &model_->sectionVisible);
-    constructor.Bind(kPanelVisibleKey, &model_->panelVisible);
-    constructor.Bind(kCardsKey, &model_->cards);
-    constructor.Bind(kPlacementReversedHeadKey, &model_->placementReversedHead);
-    constructor.Bind(kEditingIdKey, &model_->editingId);
-    constructor.Bind(kTagPickerIdKey, &model_->tagPickerId);
-
-    constructor.BindEventCallback(
-        "select_formation", [this](Rml::DataModelHandle, Rml::Event&, const Rml::VariantList& arguments) {
-            if (!refs_) return;
-            const int index = EventArgumentAt<int>(arguments, 0, -1);
-            if (index >= 0) FormationAction(*refs_).SelectFormation(static_cast<std::size_t>(index));
-        });
-    constructor.BindEventCallback(
-        "add_formation", [this](Rml::DataModelHandle, Rml::Event&, const Rml::VariantList&) {
-            if (refs_) FormationAction(*refs_).AddFormation();
-        });
-    constructor.BindEventCallback(
-        "toggle_placement_reversed", [this](Rml::DataModelHandle, Rml::Event&, const Rml::VariantList&) {
-            if (refs_) FormationAction(*refs_).SetPlacementReversedHead(!refs_->uiState.reversedHead);
-        });
-
-    constructor.BindEventCallback(
-        "remove_formation_card", [this](Rml::DataModelHandle, Rml::Event& event, const Rml::VariantList& arguments) {
-            // カード全体のクリック(選択)へ伝えない。
-            event.StopPropagation();
-            RequestRemove(FirstEventArgument<Rml::String>(arguments, Rml::String()));
-        });
-    // カードのタグの`×`。その編成からタグを外す(カードの選択へは伝えない)。
-    constructor.BindEventCallback(
-        "remove_formation_tag", [this](Rml::DataModelHandle, Rml::Event& event, const Rml::VariantList& arguments) {
-            event.StopPropagation();
-            if (!refs_) return;
-            const std::optional<rs::world::Guid> guid = ParseCardId(FirstEventArgument<Rml::String>(arguments, Rml::String()));
-            const int tagId = EventArgumentAt<int>(arguments, 1, -1);
-            if (guid.has_value() && tagId >= 0) FormationAction(*refs_).SetFormationTagAssigned(*guid, tagId, false);
-        });
-    // タグの追加欄の開閉(同じカードをもう一度押すと閉じる)。
-    constructor.BindEventCallback(
-        "toggle_formation_tag_picker", [this](Rml::DataModelHandle, Rml::Event& event, const Rml::VariantList& arguments) {
-            event.StopPropagation();
-            const Rml::String cardId = FirstEventArgument<Rml::String>(arguments, Rml::String());
-            model_->tagPickerId = model_->tagPickerId == cardId ? Rml::String() : cardId;
-            modelHandle_.DirtyVariable(kTagPickerIdKey);
-        });
-    // 既にあるタグをその編成へ付ける。
-    constructor.BindEventCallback(
-        "assign_formation_tag", [this](Rml::DataModelHandle, Rml::Event& event, const Rml::VariantList& arguments) {
-            event.StopPropagation();
-            if (!refs_) return;
-            const std::optional<rs::world::Guid> guid = ParseCardId(FirstEventArgument<Rml::String>(arguments, Rml::String()));
-            const int tagId = EventArgumentAt<int>(arguments, 1, -1);
-            if (guid.has_value() && tagId >= 0) FormationAction(*refs_).SetFormationTagAssigned(*guid, tagId, true);
-        });
-    // 新しいタグを作って、その編成へ付ける(Enterで確定)。
-    constructor.BindEventCallback(
-        "create_formation_tag", [this](Rml::DataModelHandle, Rml::Event& event, const Rml::VariantList& arguments) {
-            event.StopPropagation();
-            if (!refs_ || !event.GetParameter<bool>("linebreak", false)) return;
-            Rml::ElementFormControl* const control = rmlui_dynamic_cast<Rml::ElementFormControl*>(event.GetCurrentElement());
-            const std::optional<rs::world::Guid> guid = ParseCardId(FirstEventArgument<Rml::String>(arguments, Rml::String()));
-            if (control == nullptr || !guid.has_value()) return;
-            const std::string label = control->GetValue();
-            control->SetValue("");
-            if (label.empty()) return;
-            FormationAction action(*refs_);
-            const int tagId = action.AddTrainTag(label);
-            if (tagId >= 0) action.SetFormationTagAssigned(*guid, tagId, true);
-        });
-    constructor.BindEventCallback(
-        "begin_rename_formation", [this](Rml::DataModelHandle, Rml::Event& event, const Rml::VariantList& arguments) {
-            OnBeginRename(event, FirstEventArgument<Rml::String>(arguments, Rml::String()));
-        });
-    constructor.BindEventCallback(
-        "commit_formation_name",
-        [this](Rml::DataModelHandle, Rml::Event& event, const Rml::VariantList&) { OnCommitName(event); });
-    constructor.BindEventCallback(
-        "key_formation_name",
-        [this](Rml::DataModelHandle, Rml::Event& event, const Rml::VariantList&) { OnKeyName(event); });
-    constructor.BindEventCallback(
-        "stop_card_click", [](Rml::DataModelHandle, Rml::Event& event, const Rml::VariantList&) {
-            // 名前の入力欄の中のクリックでカードの選択を動かさない。
-            event.StopPropagation();
-        });
-
-    cars_.RegisterModel(constructor);
-    modelHandle_ = constructor.GetModelHandle();
-}
 
 void RmlUiFormationListView::RegisterPopups(RmlUiContextMenu& menu, RmlUiConfirmDialog& dialog,
                                            RmlUiTemplateSaveView& templateSave) {
@@ -302,12 +128,12 @@ bool RmlUiFormationListView::IsItemEnabled(workspace::ContextMenuKind, std::stri
     return true;
 }
 
-void RmlUiFormationListView::OnItemChosen(workspace::ContextMenuKind, std::string_view itemId,
+void RmlUiFormationListView::OnItemChosen(workspace::ContextMenuKind kind, std::string_view itemId,
                                           const std::string& targetId) {
     if (!refs_) return;
     if (itemId == "addToTemplate" && templateSave_ != nullptr) {
         EndEditing();
-        templateSave_->Begin(workspace::TemplateSaveTarget::Formation, targetId);
+        templateSave_->OnItemChosen(kind, itemId, targetId);
         return;
     }
     if (itemId == "remove") {
@@ -346,7 +172,7 @@ void RmlUiFormationListView::RequestRemove(const std::string& cardId) {
 }
 
 void RmlUiFormationListView::OnBeginRename(Rml::Event& event, const std::string& cardId) {
-    if (templateSave_ != nullptr && templateSave_->IsEditingFormation()) return;
+    if (templateSave_ != nullptr && templateSave_->IsUsingNameInput(workspace::ContextMenuKind::FormationCard)) return;
     if (!refs_) return;
     const std::optional<rs::world::Guid> guid = ParseCardId(cardId);
     if (!guid.has_value()) return;
@@ -374,7 +200,7 @@ void RmlUiFormationListView::FocusEditingInput() {
 }
 
 void RmlUiFormationListView::OnCommitName(Rml::Event& event) {
-    if (templateSave_ != nullptr && templateSave_->IsEditingFormation()) {
+    if (templateSave_ != nullptr && templateSave_->IsUsingNameInput(workspace::ContextMenuKind::FormationCard)) {
         templateSave_->OnEdit(event);
         return;
     }
@@ -398,7 +224,7 @@ void RmlUiFormationListView::OnCommitName(Rml::Event& event) {
 }
 
 void RmlUiFormationListView::OnKeyName(Rml::Event& event) {
-    if (templateSave_ != nullptr && templateSave_->IsEditingFormation()) {
+    if (templateSave_ != nullptr && templateSave_->IsUsingNameInput(workspace::ContextMenuKind::FormationCard)) {
         templateSave_->OnEdit(event);
         return;
     }
@@ -421,9 +247,8 @@ void RmlUiFormationListView::Refresh(bool sectionVisible, bool panelVisible, Rml
     if (!sectionVisible) {
         pendingFocus_ = false;
         UpdateVariable(modelHandle_, kEditingIdKey, model_->editingId, Rml::String());
-        UpdateVariable(modelHandle_, kTagPickerIdKey, model_->tagPickerId, Rml::String());
     }
-    if (!panelVisible) return;
+    if (!panelVisible) { tags_->Refresh(false); return; }
 
     const FormationViewModel viewModel = FormationAction(*refs_).ViewModel();
     // 編集中のカードが消えたら(削除など)、編集をやめる。
@@ -434,7 +259,8 @@ void RmlUiFormationListView::Refresh(bool sectionVisible, bool panelVisible, Rml
     }
     if (pendingFocus_) FocusEditingInput();
     const Rml::Vector<FormationCardModel> cards = ToCardModels(viewModel, images, cars_.FocusedCarIndex());
-    UpdateVariable(modelHandle_, kCardsKey, model_->cards, cards);
+    UpdateVariable(modelHandle_, kFormationCardsKey, model_->cards, cards);
+    tags_->Refresh(sectionVisible);
     UpdateVariable(modelHandle_, kPlacementReversedHeadKey, model_->placementReversedHead,
                    viewModel.placementReversedHead);
 }

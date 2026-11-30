@@ -243,14 +243,14 @@ Overlay2DPass::Settings ParseSettings() {
         rs::embedded::kOverlay2DJson, rs::embedded::kOverlay2DJsonSize, "Overlay2D",
         [](const nlohmann::json& root) {
             Overlay2DPass::Settings settings;
-            settings.occludedAlphaScale = root.value("occludedAlphaScale", settings.occludedAlphaScale);
-            settings.aaSmoothingWidthPx = root.value("aaSmoothingWidthPx", settings.aaSmoothingWidthPx);
-            settings.dashDuty = root.value("dashDuty", settings.dashDuty);
-            settings.attenuationReferenceDistance =
-                root.value("attenuationReferenceDistance", settings.attenuationReferenceDistance);
-            settings.attenuationMinScale = root.value("attenuationMinScale", settings.attenuationMinScale);
-            settings.textPixelSize = root.value("textPixelSize", settings.textPixelSize);
-            settings.atlasInitialSize = root.value("atlasInitialSize", settings.atlasInitialSize);
+            rs::core::ReadFields(root, settings,
+                "occludedAlphaScale", &Overlay2DPass::Settings::occludedAlphaScale,
+                "aaSmoothingWidthPx", &Overlay2DPass::Settings::aaSmoothingWidthPx,
+                "dashDuty", &Overlay2DPass::Settings::dashDuty,
+                "attenuationReferenceDistance", &Overlay2DPass::Settings::attenuationReferenceDistance,
+                "attenuationMinScale", &Overlay2DPass::Settings::attenuationMinScale,
+                "textPixelSize", &Overlay2DPass::Settings::textPixelSize,
+                "atlasInitialSize", &Overlay2DPass::Settings::atlasInitialSize);
             return settings;
         });
     settings.occludedAlphaScale = std::clamp(settings.occludedAlphaScale, 0.0f, 1.0f);

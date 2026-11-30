@@ -14,12 +14,13 @@ TrackPluginPlacementTuning ParseEmbedded() {
         rs::embedded::kTrackPluginPlacementJson, rs::embedded::kTrackPluginPlacementJsonSize, "TrackPluginPlacementTuning",
         [](const nlohmann::json& root) {
             TrackPluginPlacementTuning tuning;
-            tuning.walkStepM = root.value("walkStepM", tuning.walkStepM);
-            tuning.yev = root.value("yev", tuning.yev);
-            tuning.deflectionScale = root.value("deflectionScale", tuning.deflectionScale);
-            tuning.defaultMaxIntervalM = root.value("defaultMaxIntervalM", tuning.defaultMaxIntervalM);
-            tuning.defaultMaxDeflectionM = root.value("defaultMaxDeflectionM", tuning.defaultMaxDeflectionM);
-            tuning.defaultPierIntervalM = root.value("defaultPierIntervalM", tuning.defaultPierIntervalM);
+            rs::core::ReadFields(root, tuning,
+                "walkStepM", &TrackPluginPlacementTuning::walkStepM,
+                "yev", &TrackPluginPlacementTuning::yev,
+                "deflectionScale", &TrackPluginPlacementTuning::deflectionScale,
+                "defaultMaxIntervalM", &TrackPluginPlacementTuning::defaultMaxIntervalM,
+                "defaultMaxDeflectionM", &TrackPluginPlacementTuning::defaultMaxDeflectionM,
+                "defaultPierIntervalM", &TrackPluginPlacementTuning::defaultPierIntervalM);
             return tuning;
         });
 }

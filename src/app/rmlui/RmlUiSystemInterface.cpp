@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "../../platform/text/Encoding.h"
+#include "../../platform/file/AssetKey.h"
 
 // IMM(Input Method Manager)API。RmlUi_Platform_Win32.cppと同じ理由でここでリンクする。
 #ifdef _MSC_VER
@@ -123,6 +124,19 @@ RmlUiSystemInterface::RmlUiSystemInterface(HWND windowHandle)
 
 double RmlUiSystemInterface::GetElapsedTime() {
     return std::chrono::duration<double>(std::chrono::steady_clock::now() - startTime_).count();
+}
+
+void RmlUiSystemInterface::JoinPath(Rml::String& translatedPath, const Rml::String& documentPath,
+                                   const Rml::String& path) {
+    if (rs::platform_file::IsAssetUrl(path)) {
+        translatedPath = rs::platform_file::MakeAssetUrl(path);
+    } else if (rs::platform_file::IsAssetUrl(documentPath) && path.find(':') == Rml::String::npos &&
+               (path.empty() || (path.front() != '/' && path.front() != '\\'))) {
+        const std::size_t lastSlash = documentPath.find_last_of('/');
+        translatedPath = rs::platform_file::MakeAssetUrl(documentPath.substr(0, lastSlash + 1) + path);
+    } else {
+        Rml::SystemInterface::JoinPath(translatedPath, documentPath, path);
+    }
 }
 
 void RmlUiSystemInterface::SetClipboardText(const Rml::String& text) {

@@ -1,8 +1,8 @@
 //
-// TrackLayingText.h - 敷設設定・敷設プレビューの表示用の文と表(ImGui版・RmlUi版で共用)
+// TrackLayingText.h - 敷設設定・敷設プレビューの表示用の文と表
 //
-// どちらのUIにも依存しない。文はstd::stringで返し、色付けはTextSeverityだけを返して
-// 各UIが自分の色へ引く。TrackLayingViewModel(TrackLayingAction.h)から文を作るだけで、
+// UIライブラリに依存しない。文はstd::stringで返し、色付けはTextSeverityだけを返して
+// 表示側が色へ引く。TrackLayingViewModel(TrackLayingAction.h)から文を作るだけで、
 // 状態は持たない。
 //
 #pragma once
@@ -41,8 +41,6 @@ static_assert(kTransitionChoiceCount ==
 const TransitionChoice& TransitionChoiceAt(int comboIndex);
 // (緩和の有無, 形状)から添字を引く。enabled==falseなら形状によらず0。
 int TransitionComboIndexOf(bool enabled, rs::world::AlignmentSegment::TransitionShape shape);
-// ImGui::Comboなど、ラベルのconst char*配列が欲しい所向け(kTransitionChoicesと同じ並び)。
-extern const std::array<const char*, kTransitionChoiceCount> kTransitionLabels;
 
 enum class TextSeverity { Normal, Warning, Error };
 
@@ -63,8 +61,9 @@ inline constexpr std::array<PreviewLegendEntry, 3> kPreviewLegend = {{
     {rs::world::AlignmentSegment::Kind::Arc, "円弧"},
 }};
 
-// 数値入力欄の小数点以下の桁数(ImGui版・RmlUi版で同じにする)。
+// 数値入力欄の小数点以下の桁数。
 inline constexpr int kAngleSnapDecimals = 1;
+inline constexpr int kHeightSnapDecimals = 2;
 inline constexpr int kTrackSpacingDecimals = 2;
 inline constexpr int kTransitionLengthDecimals = 1;
 inline constexpr int kPlaceHeightDecimals = 2;

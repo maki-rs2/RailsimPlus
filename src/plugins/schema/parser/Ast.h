@@ -6,12 +6,13 @@
 //
 #pragma once
 
-#include <cctype>
 #include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "../../../platform/text/AsciiCase.h"
 
 namespace rs::legacy_pi {
 
@@ -36,10 +37,7 @@ struct PiValue {
 
 private:
     bool EqualsIgnoreCase(std::string_view lower) const {
-        if (text.size() != lower.size()) return false;
-        for (size_t i = 0; i < text.size(); ++i)
-            if (std::tolower(static_cast<unsigned char>(text[i])) != lower[i]) return false;
-        return true;
+        return text.size() == lower.size() && rs::platform_text::ToAsciiLower(text) == lower;
     }
 
 public:

@@ -21,6 +21,7 @@
 #include "../../core/Math.h"
 #include "AlignmentSegment.h"
 #include "Guid.h"
+#include "IndexGeneration.h"
 #include "IntervalList.h"
 #include "PlatformRoutine.h"
 #include "PlatformStopInfo.h"
@@ -56,6 +57,12 @@ struct TrackGraph {
     std::unordered_map<Guid, std::vector<size_t>, GuidHash> edgeToSpeedSignals;
     // 担当閉塞のguid → speedSignalsのindex配列(主信号だけ)。信号だけから決まるので、閉塞の編集では作り直さない。
     std::unordered_map<Guid, std::vector<size_t>, GuidHash> blockToSpeedSignals;
+    // edgeごとの静的なフラグ(EdgeIndex.h)。上の索引から作り直す表で、フラグが無いedgeは載せない。
+    std::unordered_map<Guid, uint8_t, GuidHash> edgeIndex;
+    // グラフを作ったとき、edgeIndexを作り直すたびに、プロセス全体で一意な新しい値になる(IndexGeneration.h)。
+    // 同じ値なら、閉塞・信号・番線の登録は変わっていない。作ったばかりのグラフどうしも値が違うので、
+    // シーンの並べ替えで、並びが変わったことが分かる。
+    uint64_t indexGeneration = NewIndexGeneration();
 };
 
 } // namespace rs::world

@@ -8,6 +8,8 @@
 //
 #pragma once
 
+#include "../../core/LayoutWarning.h"
+
 #include <optional>
 #include <string>
 #include <vector>
@@ -47,6 +49,6 @@ std::optional<Rs2TrainRestore> BuildRs2TrainRestore(
     const rs::legacy_layout::Rs2TrainGroupRunState& runState, rs::world::TrainId trainId,
     size_t sceneIndex, const rs::world::PlatformStopInfo* platform, double nowAbsSeconds,
     double doorCloseLeadSeconds,
-    const std::string& groupName, std::vector<std::string>& warnings);
+    const std::string& groupName, std::vector<rs::core::LayoutWarning>& warnings);
 
 }  // namespace rs::app

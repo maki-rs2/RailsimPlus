@@ -1,68 +1,89 @@
 {
   "camera.photo.directory_failed": {"ja": "写真の保存先フォルダを作れませんでした", "en": "Could not create the photo folder"},
-  "camera.photo.readback_failed": {"ja": "カメラの画像を読み戻せませんでした", "en": "Could not capture the camera image"},
-  "camera.photo.write_failed": {"ja": "写真をPNGで保存できませんでした", "en": "Could not save the photo as PNG"},
+  "camera.photo.readback_failed": {"ja": "写真を撮れませんでした", "en": "Could not take the photo"},
+  "camera.photo.write_failed": {"ja": "写真を保存できませんでした", "en": "Could not save the photo"},
   "layout.document.untitled": {"ja": "無題のレイアウト", "en": "Untitled layout"},
   "layout.document.close": {"ja": "閉じる", "en": "Close"},
   "layout.document.cancel": {"ja": "キャンセル", "en": "Cancel"},
-  "layout.document.delete": {"ja": "消す", "en": "Delete"},
+  "layout.document.delete": {"ja": "削除", "en": "Delete"},
   "layout.document.save": {"ja": "保存する", "en": "Save"},
   "layout.document.dont_save": {"ja": "保存しない", "en": "Don't save"},
   "layout.document.overwrite": {"ja": "上書き", "en": "Overwrite"},
   "layout.document.quit": {"ja": "終了", "en": "Quit"},
-  "layout.document.discard_recovery": {"ja": "「{}」の復元データを消しますか?", "en": "Delete the recovery data for \"{}\"?"},
-  "layout.document.save_changes": {"ja": "「{}」の変更を保存しますか?", "en": "Save changes to \"{}\"?"},
-  "layout.document.confirm_overwrite": {"ja": "「{}」はすでにあります。上書きしますか?", "en": "\"{}\" already exists. Overwrite it?"},
-  "layout.document.confirm_quit": {"ja": "ゲームを終了しますか?", "en": "Quit the game?"},
-  "layout.load.warnings": {"ja": "警告が{}件あります(読込ログで確認できます)", "en": "{} warning(s) while loading (see the load log)"},
-  "layout.loading.pending": {"ja": "レイアウトを読み込んでいます...", "en": "Loading the layout..."},
-  "layout.loading.prefetch": {"ja": "アセットを読込中...", "en": "Loading assets..."},
-  "layout.loading.checking": {"ja": "配置物を確認中...", "en": "Checking placements..."},
-  "layout.loading.applying": {"ja": "レイアウトを読込中...", "en": "Loading the layout..."},
+  "layout.document.discard_recovery": {"ja": "「{}」の復元データを削除しますか？", "en": "Delete the recovery data for \"{}\"?"},
+  "layout.document.save_changes": {"ja": "「{}」の変更を保存しますか？", "en": "Save changes to \"{}\"?"},
+  "layout.document.confirm_overwrite": {"ja": "「{}」はすでにあります。上書きしますか？", "en": "\"{}\" already exists. Overwrite it?"},
+  "layout.document.confirm_quit": {"ja": "ゲームを終了しますか？", "en": "Quit the game?"},
+  "layout.warning.toast": {"ja":"{}({}件)","en":"{} ({})"},
+  "layout.warning.others": {"ja":"ほかの警告{}件","en":"Other warnings: {}"},
+  "layout.warning.group": {"ja":"{}({}件)","en":"{} ({})"},
+  "layout.warning.missing_toast": {"ja":"見つからないプラグインが{}件あります","en":"Missing plugins: {}"},
+  "layout.warning.copy": {"ja":"コピー","en":"Copy"},
+  "layout.loading.pending": {"ja": "レイアウトを読み込んでいます…", "en": "Loading the layout…"},
+  "layout.loading.prefetch": {"ja": "プラグインを読み込んでいます…", "en": "Loading plugins…"},
+  "layout.loading.checking": {"ja": "確認しています…", "en": "Checking…"},
+  "layout.loading.applying": {"ja": "レイアウトを読み込んでいます…", "en": "Loading the layout…"},
   "layout.loading.percent": {"ja": "{}%", "en": "{}%"},
+  "plugin.loading.startup": {"ja": "プラグインを読み込んでいます…", "en": "Loading the plugin…"},
   "action.layout.file_not_found": {
     "ja": "ファイルを開けませんでした",
     "en": "Could not open the file"
   },
   "action.layout.file_write_failed": {
-    "ja": "ファイルへ書き込めませんでした",
-    "en": "Could not write to the file"
+    "ja": "ファイルを保存できませんでした",
+    "en": "Could not save the file"
   },
   "action.layout.invalid_format": {
-    "ja": "レイアウトファイルの内容が不正です",
-    "en": "The layout file is invalid"
+    "ja": "このファイル形式を開けません",
+    "en": "This file format cannot be opened"
   },
   "action.layout.import_failed": {
-    "ja": "レイアウトの読込に失敗しました",
-    "en": "Failed to load the layout"
+    "ja": "レイアウトを読み込めませんでした",
+    "en": "Could not load the layout"
   },
   "action.layout.classifier_missing": {
-    "ja": "プラグイン種別の判定を利用できません",
-    "en": "The plugin type classifier is unavailable"
+    "ja": "プラグインの種類を調べられないため、保存できませんでした",
+    "en": "Could not save because plugin types could not be checked"
   },
   "action.layout.busy": {
-    "ja": "レイアウトを読込中です。完了までお待ちください",
-    "en": "A layout is currently loading. Please wait until it finishes"
+    "ja": "レイアウトを読み込んでいます…",
+    "en": "Loading the layout…"
   },
   "action.layout.unexpected": {
     "ja": "予期しないエラーが発生しました",
     "en": "An unexpected error occurred"
   },
-  "missing_plugin.title": {
-    "ja": "見つからないプラグイン",
-    "en": "Missing plugins"
+  "load_problem.title": {
+    "ja": "読み込みの問題",
+    "en": "Loading problems"
   },
-  "missing_plugin.badge_title": {
-    "ja": "見つからないプラグインがあります",
-    "en": "Some plugins are missing"
+  "load_problem.badge_title": {
+    "ja": "読み込みの問題があります",
+    "en": "There are loading problems"
+  },
+  "load_problem.confirm": {
+    "ja": "OK",
+    "en": "OK"
+  },
+  "load_problem.tab_missing": {
+    "ja": "不足プラグイン({count}件)",
+    "en": "Missing plugins ({count})"
+  },
+  "load_problem.tab_appearance": {
+    "ja": "正しく表示できていないもの({count}件)",
+    "en": "Display problems ({count})"
+  },
+  "load_problem.tab_other": {
+    "ja": "その他の問題({count}件)",
+    "en": "Other problems ({count})"
   },
   "missing_plugin.add_root": {
-    "ja": "ルートを追加",
+    "ja": "プラグインフォルダを追加",
     "en": "Add plugin folder"
   },
   "missing_plugin.rescan": {
-    "ja": "再走査",
-    "en": "Rescan"
+    "ja": "再読み込み",
+    "en": "Reload"
   },
   "missing_plugin.replace": {
     "ja": "差し替え",
@@ -73,12 +94,20 @@
     "en": "Delete"
   },
   "missing_plugin.delete_confirm": {
-    "ja": "「{detail}」を使っている{count}件を削除します。よろしいですか？",
-    "en": "Delete {count} item(s) that use \"{detail}\". Are you sure?"
+    "ja": "「{detail}」がある{count}件を削除します。よろしいですか？",
+    "en": "Delete the {count} item(s) that use \"{detail}\"?"
   },
   "missing_plugin.usage": {
-    "ja": "{count}件で使用",
-    "en": "Used {count}x"
+    "ja": "{count}件配置",
+    "en": "Placed: {count}"
+  },
+  "missing_plugin.detach": {
+    "ja": "外す",
+    "en": "Remove"
+  },
+  "missing_plugin.detach_confirm": {
+    "ja": "「{detail}」を{count}か所の線路から外します。線路は残ります。よろしいですか？",
+    "en": "Remove \"{detail}\" from {count} track section(s)? The track itself stays."
   },
   "missing_plugin.picker_title": {
     "ja": "差し替え先のフォルダを選択",
@@ -118,18 +147,22 @@
   },
   "missing_plugin.notice.replaced": {
     "ja": "{count}件を差し替えました",
-    "en": "Replaced {count} reference(s)"
+    "en": "Replaced {count} item(s)"
   },
   "missing_plugin.notice.deleted": {
     "ja": "{count}件を削除しました",
-    "en": "Deleted {count} reference(s)"
+    "en": "Deleted {count} item(s)"
+  },
+  "missing_plugin.notice.detached": {
+    "ja": "{count}か所の線路から外しました",
+    "en": "Removed from {count} track section(s)"
   },
   "missing_plugin.notice.nothing_to_replace": {
-    "ja": "対象の参照がもう無いので、一覧を更新しました",
-    "en": "That reference no longer exists, so the list was refreshed"
+    "ja": "対象がすでになくなっていたため、一覧を更新しました",
+    "en": "That item no longer exists, so the list was refreshed"
   },
   "missing_plugin.notice.same_as_source": {
-    "ja": "元と同じフォルダです。別のフォルダを選んでください",
+    "ja": "同じフォルダです。別のフォルダを選んでください",
     "en": "That is the same folder. Choose a different one"
   },
   "missing_plugin.notice.load_failed": {
@@ -138,27 +171,23 @@
   },
   "missing_plugin.notice.type_mismatch": {
     "ja": "ここには使えない種類のプラグインです({detail})",
-    "en": "This kind of plugin cannot be used here ({detail})"
+    "en": "This type of plugin cannot be used here ({detail})"
   },
   "missing_plugin.notice.env_outside_roots": {
-    "ja": "環境プラグインは、プラグインルートの Env フォルダの中にあるものだけ選べます",
-    "en": "Environment plugins must be inside an Env folder of a plugin root"
+    "ja": "環境はプラグインフォルダの Env の中にあるものが選べます",
+    "en": "Only environment plugins in a plugin folder's Env folder can be chosen"
   },
   "missing_plugin.notice.not_deletable": {
     "ja": "環境プラグインは削除できません",
     "en": "Environment plugins cannot be deleted"
   },
   "game_settings.title": {
-    "ja": "ゲーム設定",
-    "en": "Game settings"
+    "ja": "設定",
+    "en": "Settings"
   },
   "game_settings.tab.general": {
     "ja": "一般",
     "en": "General"
-  },
-  "game_settings.tab.time": {
-    "ja": "時間",
-    "en": "Time"
   },
   "game_settings.tab.render": {
     "ja": "描画",
@@ -201,8 +230,8 @@
     "en": "Trains"
   },
   "game_settings.environment_volume": {
-    "ja": "環境",
-    "en": "Environment"
+    "ja": "環境音",
+    "en": "Environment sounds"
   },
   "game_settings.output_device": {
     "ja": "出力デバイス",
@@ -213,20 +242,20 @@
     "en": "System default"
   },
   "game_settings.refresh_devices": {
-    "ja": "更新",
-    "en": "Refresh"
+    "ja": "再読み込み",
+    "en": "Reload"
   },
   "game_settings.plugin_roots": {
-    "ja": "プラグインルート",
-    "en": "Plugin roots"
+    "ja": "プラグインフォルダ",
+    "en": "Plugin folders"
   },
   "game_settings.plugin_roots_count": {
-    "ja": "{count} 件を登録",
+    "ja": "{count}件を登録",
     "en": "{count} registered"
   },
   "game_settings.manage_roots": {
-    "ja": "ルートを管理…",
-    "en": "Manage roots..."
+    "ja": "フォルダを管理…",
+    "en": "Manage folders…"
   },
   "game_settings.layout_save_directory": {
     "ja": "レイアウト保存先",
@@ -238,7 +267,7 @@
   },
   "game_settings.browse": {
     "ja": "参照…",
-    "en": "Browse..."
+    "en": "Browse…"
   },
   "game_settings.reset_to_default": {
     "ja": "既定に戻す",
@@ -248,33 +277,17 @@
     "ja": "既定: {detail}",
     "en": "Default: {detail}"
   },
-  "game_settings.camera": {
-    "ja": "カメラ",
-    "en": "Camera"
-  },
-  "game_settings.reset_camera": {
-    "ja": "原点へ",
-    "en": "To origin"
-  },
-  "game_settings.date_time": {
-    "ja": "日時",
-    "en": "Date and time"
-  },
-  "game_settings.time_scale": {
-    "ja": "TimeScale",
-    "en": "TimeScale"
-  },
   "game_settings.earth_rotation.auto": {
-    "ja": "時刻連動",
-    "en": "Follow time"
+    "ja": "自動",
+    "en": "Auto"
   },
   "game_settings.earth_rotation.day": {
-    "ja": "常に昼",
-    "en": "Always day"
+    "ja": "昼",
+    "en": "Day"
   },
   "game_settings.earth_rotation.night": {
-    "ja": "常に夜",
-    "en": "Always night"
+    "ja": "夜",
+    "en": "Night"
   },
   "game_settings.earth_revolution.auto": {
     "ja": "自動",
@@ -296,54 +309,6 @@
     "ja": "冬",
     "en": "Winter"
   },
-  "game_settings.weekday.0": {
-    "ja": "日",
-    "en": "Sun"
-  },
-  "game_settings.weekday.1": {
-    "ja": "月",
-    "en": "Mon"
-  },
-  "game_settings.weekday.2": {
-    "ja": "火",
-    "en": "Tue"
-  },
-  "game_settings.weekday.3": {
-    "ja": "水",
-    "en": "Wed"
-  },
-  "game_settings.weekday.4": {
-    "ja": "木",
-    "en": "Thu"
-  },
-  "game_settings.weekday.5": {
-    "ja": "金",
-    "en": "Fri"
-  },
-  "game_settings.weekday.6": {
-    "ja": "土",
-    "en": "Sat"
-  },
-  "render_settings.section.display": {
-    "ja": "表示",
-    "en": "Display"
-  },
-  "render_settings.section.sky": {
-    "ja": "空と光",
-    "en": "Sky and lighting"
-  },
-  "render_settings.section.post": {
-    "ja": "ポストプロセス",
-    "en": "Post-processing"
-  },
-  "render_settings.section.shadow": {
-    "ja": "影",
-    "en": "Shadows"
-  },
-  "render_settings.section.lens_flare": {
-    "ja": "レンズフレア",
-    "en": "Lens flare"
-  },
   "render_settings.render_distance": {
     "ja": "描画距離",
     "en": "Render distance"
@@ -361,16 +326,16 @@
     "en": "Unlimited"
   },
   "render_settings.fps_limit.vsync_note": {
-    "ja": "VSync オンのときは画面の更新に合わせます",
-    "en": "With VSync on, the frame rate follows the display refresh"
+    "ja": "VSync がオンのときは、画面のリフレッシュレートに合わせます",
+    "en": "With VSync on, the frame rate follows the display's refresh rate"
   },
   "render_settings.atmospheric_perspective": {
-    "ja": "大気遠近(遠くが空の色にかすむ)",
-    "en": "Atmospheric perspective (distant objects fade into the sky color)"
+    "ja": "大気遠近",
+    "en": "Atmospheric perspective"
   },
   "render_settings.height_fog": {
-    "ja": "高さフォグ(低い所に溜まる霧)",
-    "en": "Height fog (mist that settles in low places)"
+    "ja": "高さフォグ",
+    "en": "Height fog"
   },
   "render_settings.tonemap": {
     "ja": "トーンマップ",
@@ -413,15 +378,35 @@
     "en": "High"
   },
   "render_settings.bloom": {
-    "ja": "ブルーム(明るい光のまわりの滲み)",
-    "en": "Bloom (glow around bright lights)"
+    "ja": "ブルーム",
+    "en": "Bloom"
   },
   "render_settings.motion_blur": {
-    "ja": "モーションブラー(動くものの流れる滲み)",
-    "en": "Motion blur (streaks on moving objects)"
+    "ja": "モーションブラー",
+    "en": "Motion blur"
+  },
+  "render_settings.cloud_quality": {
+    "ja": "雲の品質",
+    "en": "Cloud quality"
+  },
+  "render_settings.cloud_quality.none": {
+    "ja": "なし",
+    "en": "Off"
+  },
+  "render_settings.cloud_quality.low": {
+    "ja": "低",
+    "en": "Low"
+  },
+  "render_settings.cloud_quality.medium": {
+    "ja": "中",
+    "en": "Medium"
+  },
+  "render_settings.cloud_quality.high": {
+    "ja": "高",
+    "en": "High"
   },
   "render_settings.shadow_quality": {
-    "ja": "シャドウ品質",
+    "ja": "影の品質",
     "en": "Shadow quality"
   },
   "render_settings.shadow_quality.none": {
@@ -441,7 +426,7 @@
     "en": "High"
   },
   "render_settings.shadow_distance": {
-    "ja": "シャドウ距離",
+    "ja": "影の描画距離",
     "en": "Shadow distance"
   },
   "render_settings.shadow_distance.near": {
@@ -457,20 +442,32 @@
     "en": "Far"
   },
   "render_settings.sun_lens_flare": {
-    "ja": "太陽のフレア",
-    "en": "Sun flare"
+    "ja": "レンズフレア(太陽)",
+    "en": "Lens flare (sun)"
   },
   "render_settings.sun_whiteout": {
     "ja": "太陽の白飛び",
     "en": "Sun whiteout"
   },
   "render_settings.misc_lens_flare": {
-    "ja": "灯具のフレア",
-    "en": "Light flare"
+    "ja": "レンズフレア(ライト)",
+    "en": "Lens flare (lights)"
+  },
+  "render_settings.local_lights": {
+    "ja": "光源の周りの光",
+    "en": "Light around light sources"
   },
   "render_settings.misc_particle": {
     "ja": "パーティクル",
     "en": "Particles"
+  },
+  "render_settings.pink_missing_texture": {
+    "ja": "読み込めないテクスチャをわかりやすい色で表示する",
+    "en": "Highlight textures that fail to load"
+  },
+  "render_settings.restart_note": {
+    "ja": "再起動時に反映されます",
+    "en": "Takes effect after restart"
   },
   "game_settings.tab.input": {
     "ja": "操作",
@@ -479,14 +476,6 @@
   "game_settings.fullscreen": {
     "ja": "全画面表示",
     "en": "Fullscreen"
-  },
-  "game_settings.off": {
-    "ja": "オフ",
-    "en": "Off"
-  },
-  "game_settings.on": {
-    "ja": "オン",
-    "en": "On"
   },
   "game_settings.quality_preset": {
     "ja": "画質プリセット",
@@ -520,12 +509,28 @@
     "ja": "ドラッグ",
     "en": "Drag"
   },
+  "game_settings.camera_follow": {
+    "ja": "フォーカス時のカメラ連動",
+    "en": "Camera follow while focused"
+  },
+  "game_settings.camera_follow.none": {
+    "ja": "位置のみ",
+    "en": "Position only"
+  },
+  "game_settings.camera_follow.yaw": {
+    "ja": "位置と向き",
+    "en": "Position and heading"
+  },
+  "game_settings.camera_follow.all": {
+    "ja": "位置と回転すべて",
+    "en": "Position and full rotation"
+  },
   "game_settings.key_operations": {
     "ja": "キー操作",
     "en": "Key bindings"
   },
   "game_settings.input_waiting": {
-    "ja": "入力待ち… (Escで取り消し)",
+    "ja": "入力待ち…(Escで取り消し)",
     "en": "Waiting for input… (Esc to cancel)"
   },
   "game_settings.reset_all_bindings": {
@@ -541,12 +546,12 @@
     "en": "Unassigned"
   },
   "game_settings.input_conflict_message": {
-    "ja": "同時に使う操作に同じ入力が割り当てられています。相手の操作を未割り当てにして変更しますか？",
-    "en": "This input is assigned to another simultaneous operation. Unassign it and continue?"
+    "ja": "{key}は「{operation}」で使われています。入れ替えますか？",
+    "en": "{key} is used by \"{operation}\". Swap them?"
   },
   "game_settings.input_confirm": {
-    "ja": "割り当てる",
-    "en": "Assign"
+    "ja": "入れ替える",
+    "en": "Swap"
   },
   "game_settings.input_cancel": {
     "ja": "キャンセル",
@@ -557,12 +562,12 @@
     "en": "Reset all key bindings to their defaults?"
   },
   "game_settings.input_reserved_key": {
-    "ja": "このキーは別の操作に使われているので割り当てられません。",
-    "en": "This key is used by another operation and cannot be assigned."
+    "ja": "このキーは、割り当てを変えられない操作で使っています。",
+    "en": "This key is used by an operation whose binding cannot be changed."
   },
   "game_settings.input_unassignable_key": {
-    "ja": "割り当てられないキーです。",
-    "en": "This key cannot be assigned."
+    "ja": "この入力は割り当てられません。",
+    "en": "This input cannot be assigned."
   },
   "app.gpu_init_failed.title": {
     "ja": "グラフィックスの初期化に失敗しました",
@@ -601,20 +606,40 @@
     "en": "RailsimPlus could not start"
   },
   "app.startup_failed.body": {
-    "ja": "起動中にエラーが起きたため、RailsimPlus を終了します。\n\n理由: {}",
-    "en": "An error occurred during startup, so RailsimPlus will close.\n\nReason: {}"
+    "ja": "起動中にエラーが発生しました。\n\n理由: {}",
+    "en": "An error occurred during startup.\n\nReason: {}"
   },
   "app.startup_failed.reason_window": {
     "ja": "ウィンドウを作れませんでした(エラー {})",
     "en": "Could not create the window (error {})"
+  },
+  "app.open_plugin_failed.title": {
+    "ja": "RailsimPlus",
+    "en": "RailsimPlus"
+  },
+  "app.startup_failed.reason_input_file": {
+    "ja": "この種類のファイルは、RailsimPlus では開けません\n{}",
+    "en": "This kind of file cannot be opened in RailsimPlus\n{}"
+  },
+  "app.startup_failed.reason_plugin_header": {
+    "ja": "プラグインの定義ファイルを読めませんでした\n{}",
+    "en": "Could not read the plugin definition file\n{}"
+  },
+  "app.startup_failed.reason_plugin_type": {
+    "ja": "({})プラグインは RailsimPlus では開けません\n{}",
+    "en": "({}) plugins cannot be opened in RailsimPlus\n{}"
+  },
+  "app.startup_failed.plugin_type_missing": {
+    "ja": "種類の指定なし",
+    "en": "no type specified"
   },
   "app.device_lost.title": {
     "ja": "グラフィックスデバイスのエラー",
     "en": "Graphics device error"
   },
   "app.device_lost.body": {
-    "ja": "グラフィックスデバイスが失われたため、アプリを終了します。ドライバの更新や再起動で直ることがあります。",
-    "en": "The graphics device was lost, so the app will close. Updating the driver or restarting the PC may fix this."
+    "ja": "グラフィックスデバイスが使えなくなったため、RailsimPlus を終了します。ドライバの更新やPCの再起動で直ることがあります。",
+    "en": "The graphics device is no longer available, so RailsimPlus will close. Updating the driver or restarting the PC may fix this."
   },
   "app.device_lost.backup_saved": {
     "ja": "未保存のレイアウトはバックアップに保存しました。次に起動したときに復元できます。",
@@ -649,16 +674,20 @@
     "en": "Move right"
   },
   "game_settings.input.roll_left": {
-    "ja": "反時計回りに傾ける (カメラ画面)",
-    "en": "Roll counterclockwise (camera screen)"
+    "ja": "反時計回りに傾ける(カメラ画面)",
+    "en": "Tilt counterclockwise (camera screen)"
   },
   "game_settings.input.roll_right": {
-    "ja": "時計回りに傾ける (カメラ画面)",
-    "en": "Roll clockwise (camera screen)"
+    "ja": "時計回りに傾ける(カメラ画面)",
+    "en": "Tilt clockwise (camera screen)"
   },
   "game_settings.input.roll_reset": {
-    "ja": "傾きを戻す (カメラ画面)",
-    "en": "Reset roll (camera screen)"
+    "ja": "傾きを戻す(カメラ画面)",
+    "en": "Reset tilt (camera screen)"
+  },
+  "game_settings.input.angle_snap": {
+    "ja": "角度スナップ(押している間)",
+    "en": "Angle snap (hold)"
   },
   "game_settings.input.edit": {
     "ja": "編集",
@@ -676,37 +705,21 @@
     "ja": "削除",
     "en": "Delete"
   },
-  "game_settings.input.select": {
-    "ja": "選択",
-    "en": "Select"
-  },
-  "game_settings.input.menu": {
-    "ja": "メニュー選択",
-    "en": "Mode selection"
-  },
-  "game_settings.input.rail": {
-    "ja": "レール",
-    "en": "Rail"
-  },
-  "game_settings.input.train": {
-    "ja": "列車",
-    "en": "Train"
-  },
-  "game_settings.input.signal": {
-    "ja": "信号",
-    "en": "Signal"
-  },
-  "game_settings.input.dia": {
-    "ja": "ダイヤ",
-    "en": "Dia"
-  },
-  "game_settings.input.scenery": {
-    "ja": "情景",
-    "en": "Scenery"
-  },
   "game_settings.fps_display": {
     "ja": "FPS",
     "en": "FPS"
+  },
+  "signal.plugin.sidecar_unreadable": {
+    "ja": "信号の設定ファイルを読み込めませんでした",
+    "en": "Could not read the signal settings file"
+  },
+  "signal.plugin.no_speed_table": {
+    "ja": "このプラグインには信号の速度表がありません",
+    "en": "This plugin has no signal speed table"
+  },
+  "signal.plugin.no_usable_stage": {
+    "ja": "信号の速度表に使える段がありません",
+    "en": "The signal speed table has no usable aspects"
   },
   "game_settings.effects_volume": {
     "ja": "効果音",
@@ -721,8 +734,8 @@
     "en": "Version"
   },
   "game_settings.about.copyright": {
-    "ja": "© 2026 @maki",
-    "en": "© 2026 @maki"
+    "ja": "© 2026 maki",
+    "en": "© 2026 maki"
   },
   "game_settings.about.unchecked": {
     "ja": "確認していません",
@@ -733,15 +746,15 @@
     "en": "Checking…"
   },
   "game_settings.about.current": {
-    "ja": "最新の版です",
+    "ja": "最新のバージョンです",
     "en": "You are up to date"
   },
   "game_settings.about.available": {
-    "ja": "新しい版 {} があります",
+    "ja": "新しいバージョン {} があります",
     "en": "Version {} is available"
   },
   "game_settings.about.failed": {
-    "ja": "確認できませんでした",
+    "ja": "更新を確認できませんでした",
     "en": "Could not check for updates"
   },
   "game_settings.about.open_download_page": {
@@ -757,7 +770,7 @@
     "en": "Check now"
   },
   "game_settings.about.update_toast": {
-    "ja": "新しい版 {} があります。",
+    "ja": "新しいバージョン {} があります。",
     "en": "Version {} is available."
   },
   "game_settings.about.update_button": {
@@ -777,7 +790,7 @@
     "en": "Try again"
   },
   "game_settings.about.downloading": {
-    "ja": "ダウンロード中… {}%({} / {} MB)",
+    "ja": "ダウンロード中… {}%({} / {}MB)",
     "en": "Downloading… {}% ({} / {} MB)"
   },
   "game_settings.about.extracting": {
@@ -785,7 +798,7 @@
     "en": "Extracting…"
   },
   "game_settings.about.prepared": {
-    "ja": "{} の更新を準備しました",
+    "ja": "{} に更新する準備ができました",
     "en": "Update to {} is ready"
   },
   "game_settings.about.prepare_failed": {
@@ -793,64 +806,66 @@
     "en": "Could not prepare the update: {}"
   },
   "game_settings.about.not_writable_note": {
-    "ja": "このフォルダには書き込めないため、手動で更新してください",
-    "en": "This folder is not writable, so please update manually"
+    "ja": "RailsimPlus のあるフォルダに書き込めないため、ダウンロードページから手動でダウンロードしてください",
+    "en": "The RailsimPlus folder is not writable, so please download it manually from the download page"
   },
   "game_settings.about.failure_download": {
     "ja": "ダウンロードに失敗しました",
     "en": "The download failed"
   },
   "game_settings.about.failure_verify": {
-    "ja": "ファイルの確認に失敗しました",
-    "en": "The file could not be verified"
+    "ja": "ダウンロードしたファイルが正しくありません",
+    "en": "The downloaded file is invalid"
   },
   "game_settings.about.failure_extract": {
-    "ja": "展開に失敗しました",
-    "en": "Extraction failed"
+    "ja": "ファイルの展開に失敗しました",
+    "en": "Could not extract the files"
   },
   "game_settings.about.failure_space": {
     "ja": "空き容量が足りません",
     "en": "Not enough free disk space"
   },
   "game_settings.about.failure_not_writable": {
-    "ja": "このフォルダには書き込めません",
-    "en": "This folder is not writable"
+    "ja": "RailsimPlus のあるフォルダに書き込めません",
+    "en": "The RailsimPlus folder is not writable"
   },
   "game_settings.about.download_ready_toast": {
     "ja": "更新の準備ができました。",
     "en": "The update is ready."
   },
   "game_settings.about.update_failed_toast": {
-    "ja": "更新のダウンロードに失敗しました。",
-    "en": "Could not download the update."
+    "ja": "更新の準備に失敗しました。",
+    "en": "Could not prepare the update."
   },
   "game_settings.about.update_toast_downloading": {
-    "ja": "更新をダウンロード中… {}%({} / {} MB)",
+    "ja": "更新をダウンロード中… {}%({} / {}MB)",
     "en": "Downloading the update… {}% ({} / {} MB)"
   },
   "game_settings.about.update_toast_checking": {
-    "ja": "更新を確認中…",
-    "en": "Verifying the update…"
+    "ja": "ダウンロードしたファイルを確認中…",
+    "en": "Verifying the downloaded file…"
   },
   "game_settings.about.update_toast_extracting": {
-    "ja": "更新を展開中…",
-    "en": "Extracting the update…"
+    "ja": "更新を準備中…",
+    "en": "Preparing the update…"
   },
   "game_settings.about.updated_toast": {
     "ja": "{} に更新しました。",
     "en": "Updated to version {}."
   },
   "game_settings.about.rolled_back_toast": {
-    "ja": "更新に失敗したので、前の版に戻しました。",
+    "ja": "更新に失敗したため、前のバージョンに戻しました。",
     "en": "The update failed, so the previous version was restored."
   },
-  "scene.delete.confirm": {"ja": "「{}」を削除します。", "en": "Delete \"{}\"."},
-  "scene.delete.contents": {"ja": "ワープ {} 本と列車 {} 編成も一緒に消えます。", "en": "{} warp(s) and {} train(s) in it will also be removed."},
+  "scene.delete.confirm": {"ja": "「{}」を削除します。", "en": "\"{}\" will be deleted."},
+  "scene.delete.contents": {"ja": "ワープ{}箇所と列車{}編成も削除されます。", "en": "{} warp(s) and {} train(s) in it will also be removed."},
+  "scene.delete.contents_warps": {"ja": "ワープ{}箇所も削除されます。", "en": "{} warp(s) in it will also be removed."},
+  "scene.delete.contents_trains": {"ja": "列車{}編成も削除されます。", "en": "{} train(s) in it will also be removed."},
   "scene.delete.confirm_button": {"ja": "削除", "en": "Delete"},
-  "scene.delete.done": {"ja": "シーン『{}』を削除しました", "en": "Deleted scene \"{}\""},
+  "scene.delete.done": {"ja": "シーン「{}」を削除しました", "en": "Deleted scene \"{}\""},
   "scene.delete.undo": {"ja": "元に戻す", "en": "Undo"},
-  "scene.delete.last_scene": {"ja": "シーンが1つしか無いので削除できません", "en": "The last scene cannot be deleted"},
+  "scene.delete.last_scene": {"ja": "シーンが1つしかないため削除できません", "en": "The last scene cannot be deleted"},
   "scene.delete.failed": {"ja": "シーンを削除できませんでした", "en": "Could not delete the scene"},
-  "scene.restore.done": {"ja": "シーン『{}』を元に戻しました", "en": "Restored scene \"{}\""},
+  "scene.restore.done": {"ja": "シーン「{}」を元に戻しました", "en": "Restored scene \"{}\""},
   "scene.restore.failed": {"ja": "シーンを元に戻せませんでした", "en": "Could not restore the scene"}
 }

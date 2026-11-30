@@ -4,6 +4,7 @@
 #include <fstream>
 
 #include "ExecutableDirectory.h"
+#include "../text/Encoding.h"
 
 #ifndef RS_PROJECT_SOURCE_DIR
 #define RS_PROJECT_SOURCE_DIR "."
@@ -13,7 +14,7 @@ namespace rs::platform_file {
 
 namespace {
 
-bool IsReadable(const std::string& path) {
+bool IsReadable(const std::filesystem::path& path) {
     std::ifstream file(path, std::ios::binary);
     return file.good();
 }
@@ -21,12 +22,15 @@ bool IsReadable(const std::string& path) {
 }  // namespace
 
 std::string ResolveAssetPath(std::string_view relativePath) {
-    const std::filesystem::path packaged = ExecutableDirectory() / std::filesystem::path(relativePath);
-    if (IsReadable(packaged.string())) return packaged.string();
-    const std::string primary = std::string(RS_PROJECT_SOURCE_DIR) + "/" + std::string(relativePath);
-    if (IsReadable(primary)) return primary;
-    const std::string fallback(relativePath);
-    if (IsReadable(fallback)) return fallback;
+    const std::filesystem::path relative(rs::platform_text::Utf8ToWide(std::string(relativePath)));
+    const std::filesystem::path candidates[] = {
+        ExecutableDirectory() / relative,
+        std::filesystem::path(rs::platform_text::Utf8ToWide(RS_PROJECT_SOURCE_DIR)) / relative,
+        relative,
+    };
+    for (const std::filesystem::path& candidate : candidates) {
+        if (IsReadable(candidate)) return rs::platform_text::WideToUtf8(candidate.wstring());
+    }
     return std::string();
 }
 

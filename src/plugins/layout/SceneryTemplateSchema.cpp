@@ -31,7 +31,7 @@ SceneryTemplateEntry ParseEntry(const PiBlock& block, const KindNames& names) {
 }  // namespace
 
 SceneryTemplateDef ParseSceneryTemplate(const rs::legacy_pi::PiDocument& doc,
-                                        std::vector<std::string>& warnings) {
+                                        std::vector<rs::core::LayoutWarning>& warnings) {
     SceneryTemplateDef out;
 
     const PiBlock* header = nullptr;
@@ -50,9 +50,9 @@ SceneryTemplateDef ParseSceneryTemplate(const rs::legacy_pi::PiDocument& doc,
             out.kind = SceneryTemplateKind::Struct;
         }
     }
-    if (!header) warnings.push_back("DatafileHeader が見つかりません");
+    if (!header) warnings.push_back({"ファイルの先頭部分が欠けています", "DatafileHeader", false});
     if (!box) {
-        warnings.push_back("StationBuildTemplate / StructBuildTemplate ブロックが見つかりません");
+        warnings.push_back({"情景テンプレートの定義がありません", "StationBuildTemplate / StructBuildTemplate", false});
         return out;
     }
 

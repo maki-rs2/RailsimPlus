@@ -7,7 +7,6 @@
 //
 #pragma once
 
-#include <windows.h>
 #include "../input/InputSource.h"
 
 #include "../../core/Math.h"
@@ -15,6 +14,7 @@
 #include "../../world/scene/TrainId.h"
 #include "../gpu/CameraMath.h"
 #include "FlyCamera.h"
+#include "CameraFollowRotation.h"
 
 namespace rs::app {
 
@@ -31,6 +31,9 @@ public:
     // ボタンのドラッグでは注目点を動かさない(Shift+左ドラッグの高さ調節はこれによらず使える)。
     bool middleDragMovesTarget = false;
     bool leftDragMovesTarget = false;
+    // Shift+左ドラッグを範囲選択に使うモードでは偽。
+    bool shiftLeftDragMovesTarget = true;
+    CameraFollowRotationMode followRotationMode = kDefaultCameraFollowRotationMode;
 
     // カメラをAABBへフィットさせる。
     void FitToAabb(const float mn[3], const float mx[3]);
@@ -44,15 +47,16 @@ public:
     // あると移動をやめ、その時点の fly.target から操作を続ける。
     void FlyTo(const rs::core::Vec3& target);
 
-    // 列車 trainId の追跡を始める。基準点は毎フレーム UpdateFollow が渡す座標へ合わせる(最初はFlyToと同じ
-    // 動きで寄り、寄っている間も目標を更新する)。向き・距離・視野角は変えない。
+    // 列車内の車両を固定して追跡する。最初はFlyToと同じ動きで寄り、寄っている間も目標を更新する。
+    // 寄り終わると位置の差と設定に応じた回転の差を加える。距離・視野角は変えない。
     // WASD・高さドラッグ・FitToAabb・ResetActive・SnapToTarget・StopFollow でやめる(回転とズームは続ける)。
-    void BeginFollow(const rs::world::TrainId& trainId, const rs::core::Vec3& anchor);
+    void BeginFollow(const rs::world::TrainId& trainId, const rs::world::Guid& carEntityId, const CarFollowPose& pose);
     void StopFollow() { followTrainId_ = rs::world::NilGuid(); }
     bool IsFollowing() const { return !rs::world::GuidIsNil(followTrainId_); }
     const rs::world::TrainId& FollowedTrainId() const { return followTrainId_; }
-    // 追跡中の毎フレーム、追跡先の座標を渡す。Ease より前に呼ぶ。
-    void UpdateFollow(const rs::core::Vec3& anchor);
+    const rs::world::Guid& FollowedCarEntityId() const { return followCarEntityId_; }
+    // 追跡中の毎フレーム、追跡先の姿勢を渡す。Ease より前に呼ぶ。
+    void UpdateFollow(const CarFollowPose& pose);
     // 基準点(カメラ中心)をSurfaceの範囲の中へ押し戻す。寄っている最中は、寄り先も押し戻す。
     void ClampTargetToSurface(const rs::world::SurfaceBounds& bounds);
 
@@ -76,6 +80,8 @@ public:
     bool HeightDragging() const { return moveDrag_ == MoveDragPhase::Moving; }
     // fastDown は倍率キー(Ctrl)の押下。基準点の移動中の倍率に使う。
     void OnMouseMove(int x, int y, bool fastDown);
+    void ApplyLayingPointerDelta(const input::InputSource& input);
+    void CancelPointerDrags();
     void OnWheel(float delta, bool shiftDown);
 
     // ---- 毎フレーム ----
@@ -106,6 +112,8 @@ private:
     }
 
     rs::world::TrainId followTrainId_ = rs::world::NilGuid();
+    rs::world::Guid followCarEntityId_ = rs::world::NilGuid();
+    CarFollowPose previousFollowPose_;
     bool rolling_ = false;
 
     FlyCamera smoothed_;
@@ -122,7 +130,8 @@ private:
     // 押したボタンが button のときだけ移動ドラッグを終え、そのボタンが捕捉していたら true を返す。
     bool EndMoveDrag(rs::app::input::PointerButton button);
     // 移動ドラッグの1回分(dx, dy はpx)。
-    void ApplyMoveDrag(float dx, float dy, bool fastDown);
+    void ApplyMoveDrag(double dx, double dy, bool vertical, bool fastDown, double distanceMeters);
+    void ApplyRotateDrag(double dx, double dy);
 
     // ドラッグ操作の状態(右ドラッグ=回転 / 左・中ドラッグ=基準点の移動)
     enum class MoveDragPhase { None, Pending, Moving };
@@ -132,7 +141,12 @@ private:
     rs::app::input::PointerButton moveDragButton_ = rs::app::input::PointerButton::Left;
     // 垂直(高さ)に動かすか。水平なら false。押した時点で決まる。
     bool moveDragVertical_ = false;
-    POINT lastDragPos_ = {0, 0};
+    // 前回のドラッグ位置(クライアント座標のpx)。Win32の型を公開ヘッダに出さないため自前の組にしている。
+    struct DragPos {
+        int x = 0;
+        int y = 0;
+    };
+    DragPos lastDragPos_;
 };
 
 } // namespace rs::app

@@ -58,6 +58,10 @@ private:
     void OpenActiveTarget(bool branch, const rs::world::Guid& id);
     void ProcessNavigation();
     void Rebuild();
+    void DirtyPanel() {
+        presentation_.RefreshViewTargets();
+        modelHandle_.DirtyVariable("dia");
+    }
     void SyncSelectedPlatform();
     bool Attached() const { return editor_ != nullptr; }
 

@@ -24,6 +24,8 @@ constexpr std::array<std::string_view, 2> kTabButtonClasses = {"browser-tab", "g
 // 子のsegmentがタブになる入れ物のクラス(segmentedで作ったタブ)。
 constexpr std::array<std::string_view, 2> kTabSegmentedClasses = {"layout-files-tabs", "rail-tabs"};
 constexpr std::string_view kSegmentClass = "segment";
+// segmentの入れ物のクラス(disabled属性はここに付く)。
+constexpr std::string_view kSegmentedClass = "segmented";
 // トグルとして鳴らすinputのtype(rangeなど連続操作は鳴らさない)。
 constexpr std::array<std::string_view, 2> kToggleInputTypes = {"checkbox", "radio"};
 
@@ -53,9 +55,11 @@ ElementSound SoundOf(const Rml::Element& element) {
         if (element.HasAttribute("disabled")) return {std::nullopt, true};
         return {UiSound::Toggle, true};
     }
-    if (element.IsClassSet(Rml::String(kSegmentClass)) && element.GetParentNode() != nullptr &&
-        HasAnyClass(*element.GetParentNode(), kTabSegmentedClasses)) {
-        return {UiSound::TabSwitch, true};
+    if (element.IsClassSet(Rml::String(kSegmentClass)) && element.GetParentNode() != nullptr) {
+        const Rml::Element& parent = *element.GetParentNode();
+        if (parent.IsClassSet(Rml::String(kSegmentedClass)) && parent.HasAttribute("disabled")) return {std::nullopt, true};
+        if (HasAnyClass(parent, kTabSegmentedClasses)) return {UiSound::TabSwitch, true};
+        return {UiSound::Toggle, true};
     }
     return {};
 }
@@ -63,15 +67,16 @@ ElementSound SoundOf(const Rml::Element& element) {
 
 RmlUiClickSound::RmlUiClickSound(Rml::ElementDocument& document, std::function<void(UiSound)> onSound)
     : document_(document), onSound_(std::move(onSound)) {
-    document_.AddEventListener("click", this, false);
+    document_.AddEventListener("click", this, true);
 }
 
 RmlUiClickSound::~RmlUiClickSound() {
-    document_.RemoveEventListener("click", this, false);
+    document_.RemoveEventListener("click", this, true);
 }
 
-// labelを押したときは、RmlUiがlabelの対象(input)へ押下を転送し、元の押下は止める。
-// そのため、ここで受けるのは転送後のinputの押下だけで、トグルは二重に鳴らない。
+// 親へ伝わる前(捕捉段階)に受けるので、押された要素の処理が伝播を止めても鳴る。
+// labelを押したときは、labelから親へは音の対象が無いまま、RmlUiが対象のinputへ押下を転送する。
+// 音が出るのは転送後のinputの押下だけなので、トグルは二重に鳴らない。
 void RmlUiClickSound::ProcessEvent(Rml::Event& event) {
     for (Rml::Element* element = event.GetTargetElement(); element != nullptr; element = element->GetParentNode()) {
         const ElementSound result = SoundOf(*element);

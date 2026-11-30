@@ -21,7 +21,7 @@ public:
     void SetActive(bool active);
     void CancelCapture();
     bool HandleKeyDown(unsigned int virtualKey, bool repeat);
-    bool HandleMouseDown(int button);
+    bool HandleMouseDown();
     void RefreshTexts(const Localization& localization);
 
 private:

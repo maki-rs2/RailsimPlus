@@ -6,9 +6,11 @@
 #include <cstddef>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "../../world/alignment/EdgeSplitMerge.h"
 #include "../../world/alignment/Guid.h"
+#include "../../world/alignment/TrackEdge.h"
 
 namespace rs::editor { class Editor; }
 
@@ -18,7 +20,9 @@ struct LayoutSession;
 class PluginSelector;
 
 // 軌間が分からないときの既定値[mm](狭軌)。
-inline constexpr float kDefaultGaugeMm = 1067.0f;
+inline constexpr float kDefaultGaugeMm = rs::world::TrackEdge::kDefaultGaugeMm;
+
+double ResolveCantGaugeMm(const std::vector<std::string>& folders, const PluginSelector& selector);
 
 struct EdgePropertyViewModel {
     bool visible = false;

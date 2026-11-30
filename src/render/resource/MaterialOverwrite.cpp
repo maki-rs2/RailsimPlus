@@ -89,7 +89,7 @@ std::string ResolveImage(const std::string& matDirUtf8, const std::string& file,
     const fs::path normalized = joined.lexically_normal();
     std::error_code ec;
     if (!fs::exists(normalized, ec)) {
-        log.push_back("[mat][warn] missing texture: " + file);
+        log.push_back("[mat][warn] テクスチャが見つかりません: " + file);
         return {};
     }
     return rs::platform_text::WideToUtf8(normalized.wstring());
@@ -137,7 +137,7 @@ void ApplyMaterialOverwriteText(const std::string& utf8, const std::string& matD
     rs::legacy_pi::Diagnostics diag;
     const rs::legacy_pi::PiDocument doc = rs::legacy_pi::Parse(utf8, diag);
     for (const rs::legacy_pi::Diagnostic& d : diag.Items())
-        log.push_back("[mat][warn] line " + std::to_string(d.line) + ": " + d.message);
+        log.push_back("[mat][warn] " + std::to_string(d.line) + "行目: " + d.message);
     for (const rs::legacy_pi::PiBlock& block : doc.nodes) {
         if (block.name == "Material") ApplyMaterialBlock(block, mesh);
         else if (block.name == "Texture") ApplyTextureBlock(block, matDirUtf8, mesh, log);
@@ -151,13 +151,13 @@ void ApplyMaterialOverwriteFor(const std::wstring& xPath, rs::render::Mesh& mesh
     bool ok = false;
     const std::string text = rs::platform_text::ReadFileAsUtf8(matPath, ok);
     if (!ok) {
-        log.push_back("[mat][warn] cannot read .mat");
+        log.push_back("[mat][warn] .matを読めませんでした");
         return;
     }
     const std::string dir =
         rs::platform_text::WideToUtf8(fs::path(matPath).parent_path().wstring());
     ApplyMaterialOverwriteText(text, dir, mesh, log);
-    log.push_back("[mat] applied material overwrite");
+    log.push_back("[mat] 材質の上書きを適用しました");
 }
 
 } // namespace rs::legacy_x

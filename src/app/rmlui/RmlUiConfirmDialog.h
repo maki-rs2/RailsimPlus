@@ -46,7 +46,7 @@ class RmlUiConfirmDialog : public Rml::EventListener {
 public:
 
     // documentに #confirm-dialog が無ければ何もしないダイアログになる(開かない)。
-    explicit RmlUiConfirmDialog(Rml::ElementDocument& document);
+    explicit RmlUiConfirmDialog(Rml::ElementDocument& document, std::function<void()> onConfirmSound);
     ~RmlUiConfirmDialog() override;
     RmlUiConfirmDialog(const RmlUiConfirmDialog&) = delete;
     RmlUiConfirmDialog& operator=(const RmlUiConfirmDialog&) = delete;
@@ -73,6 +73,7 @@ private:
     bool IsInside(Rml::Element* target, const Rml::Element* element) const;
 
     Rml::ElementDocument& document_;
+    std::function<void()> onConfirmSound_;
     Rml::Element* root_ = nullptr; // 文書内に固定。nullなら無効
     Rml::Element* message_ = nullptr;
     Rml::Element* cancelButton_ = nullptr;

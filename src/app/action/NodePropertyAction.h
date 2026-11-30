@@ -21,6 +21,7 @@ struct NodePropertyViewModel {
     float elevation = 0.0f;
     std::size_t linkCount = 0;
     bool hasWarpPending = false;
+    bool warpAllowed = false; // 線路の端で、ワープを設定できる
     // 選択nodeがワープ端点として確定済みか。trueなら相手のScene番号を持つ。
     bool hasWarpLink = false;
     std::size_t warpPartnerScene = 0;

@@ -27,4 +27,8 @@ ThumbnailRecipeResult BuildRailTemplateRecipe(const std::string& templatePathUtf
                                               std::uint32_t width, std::uint32_t height,
                                               std::stop_token stopToken = {});
 
+ThumbnailRecipeResult BuildSceneryTemplateRecipe(const std::string& templatePathUtf8,
+    const std::vector<std::string>& pluginRoots, std::uint32_t width, std::uint32_t height,
+    std::stop_token stopToken = {});
+
 } // namespace rs::app::plugin_browser

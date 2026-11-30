@@ -3,7 +3,9 @@
 #include <AL/al.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <deque>
+#include <span>
 #include <string>
 #include <unordered_map>
 
@@ -15,6 +17,7 @@ namespace rs::sim {
 class AudioSourceManager {
 public:
     bool LoadSound(const std::string& id, const std::wstring& wavPath);
+    bool LoadSound(const std::string& id, std::span<const std::uint8_t> bytes, const std::string& label);
     void PlaySound(const std::string& id, float volume, float pitch, float pan);
     void CollectFinishedSources();
     void ReleaseOpenAlResources();
@@ -31,7 +34,9 @@ private:
     static constexpr std::size_t kMaxActiveSources = kMaxActiveAudioSources;
 
     bool CreateBuffer(LoadedSound& sound);
-    void StopAndDeleteOldestSource();
+    bool RegisterSound(const std::string& id, DecodedSound decoded);
+    ALuint StopOldestSource();
+    void DeleteSource(ALuint source);
 
     std::unordered_map<std::string, LoadedSound> sounds_;
     std::deque<ALuint> activeSources_;

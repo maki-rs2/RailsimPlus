@@ -9,7 +9,6 @@
 
 #include <spdlog/spdlog.h>
 
-#include "imgui.h"
 
 #include "../../platform/font/UiFont.h"
 #include "../../render/postprocess/PostProcessFormats.h"
@@ -38,7 +37,7 @@ bool FrameRenderer::EnsureSceneSlotCapacity(GpuContext& gpu, UINT slot) {
             // 連続警告を避けて1回だけ出す(MeshPipelineRecord::warnCbOverflow等と同じ
             // 抑制パターン)。
             if (!warnedScenePoolExhaustion_) {
-                spdlog::warn("[frame_renderer] scene SRV pool exhausted at slot {}",
+                spdlog::warn("[frame_renderer] SRVプールを使い切りました: slot={}",
                             scenePipelines_.size());
                 warnedScenePoolExhaustion_ = true;
             }
@@ -110,7 +109,7 @@ void FrameRenderer::SetSceneDynamicVertices(UINT slot,
     if (slot >= scenePipelines_.size()) return;
     SceneDynamicVertices& dynamic = sceneDynamicVertices_[slot];
     if (dynamic.expectedCount == 0 || vertices.size() != dynamic.expectedCount) {
-        spdlog::warn("[frame_renderer] slot {} の書き換える頂点の個数が合わない: 渡された{}、期待{}",
+        spdlog::warn("[frame_renderer] slot {} の書き換える頂点の個数が合いません: 渡された{}、期待{}",
                      slot, vertices.size(), dynamic.expectedCount);
         return;
     }

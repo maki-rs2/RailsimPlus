@@ -81,7 +81,7 @@ void SceneSlotSynchronizer::ResolveExactReviveOne(SyncContext& ctx, const rs::wo
     if (entity.category == rs::world::SceneEntityCategory::Scenery &&
         rs::world::MayUseStaticInstancing(entity)) {
         const rs::render::Mesh* instancedMesh = nullptr;
-        if (ctx.staticMeshCache.TryGetStaticInstanceMesh(entity.folderUtf8, entity.switchOptions, ctx.log,
+        if (ctx.staticMeshCache.TryGetStaticInstanceMesh(entity.folderUtf8, entity.switchOptions,
                                      &instancedMesh, entity.isSignalModel, entity.definitionFile))
             return;
     }
@@ -91,7 +91,7 @@ void SceneSlotSynchronizer::ResolveExactReviveOne(SyncContext& ctx, const rs::wo
     const std::string contentKey = MakeSlotContentKey(entity);
 
     // 復活(revive)経路: 同じ内容(folderUtf8+definitionFile+switchOptions+category)のparkedスロットが
-    // あれば、LoadFolder/ApplySwitchOptionsAndBake/GPUアップロードを全てスキップして
+    // あれば、LoadFolder/BakeSwitchMaterials/GPUアップロードを全てスキップして
     // そのまま使い回す(session/GPUジオメトリ・テクスチャプールは保管時のまま)。
     const int revived = slotPool_.TakeParkedSlot(entity.category, contentKey);
     if (revived >= 0) {
@@ -173,13 +173,12 @@ namespace {
 // 空きスロット/evict/新規成長で確保したスロットへ、プラグインを読み込んでスイッチを焼き込む
 // (reusedSessionでない経路)。読込に失敗した(または組立メッシュが無い)ときはログを積み、
 // sessionを空へ戻してfalseを返す。後始末(スロット除去・失敗記録)は呼び出し側が行う。
-bool LoadAndBakeNewSession(SyncContext& ctx, SceneSlotPool::Slot& s,
-                           const rs::world::SceneEntity& entity) {
+bool LoadNewSession(SyncContext& ctx, SceneSlotPool::Slot& s, const rs::world::SceneEntity& entity) {
     using ProfClock = std::chrono::steady_clock;
     if (ctx.profileEnabled) ++ctx.profile.reviveNew;
     const ProfClock::time_point tLoad0 = ProfClock::now();
     const bool cacheHit = ctx.staticMeshCache.ParsedPlugins().LoadInto(
-        s.session, PluginSource(entity.folderUtf8, entity.definitionFile), ctx.log);
+        s.session, PluginSource(entity.folderUtf8, entity.definitionFile));
     // 外から表示メッシュを渡された配置物(押し出し表示など)は、そのメッシュを組立メッシュとして使う。
     if (const std::shared_ptr<const rs::render::Mesh> external = ctx.externalMeshes.Find(entity.guid)) {
         rs::legacy_plugin::AdoptMeshAsAssembly(s.session.plugin, *external);
@@ -194,12 +193,14 @@ bool LoadAndBakeNewSession(SyncContext& ctx, SceneSlotPool::Slot& s,
         ++ctx.profile.loadCount;
     }
     if (!s.session.plugin.ok || !s.session.plugin.hasAssembly) {
-        ctx.log.push_back("[scene] プラグイン読込失敗、または組立メッシュ無し: " +
-                      entity.folderUtf8);
         s.session = PluginSession{};
         return false;
     }
 
+    return true;
+}
+
+void BakeNewSession(SyncContext& ctx, SceneSlotPool::Slot& s, const rs::world::SceneEntity& entity) {
     // 可動部/時間経過アニメを持つため静的インスタンス化対象から外れたScenery
     // (発車標プラグイン等)も、.rs2のスイッチ確定値は1回だけ焼き込む。
     // TrainもLoadFolder直後にここで1回焼き込む(以降のswitchOptions変更は、
@@ -208,7 +209,6 @@ bool LoadAndBakeNewSession(SyncContext& ctx, SceneSlotPool::Slot& s,
         entity.category == rs::world::SceneEntityCategory::Car) {
         BakeSwitchOptionsWithProfile(ctx, s, entity);
     }
-    return true;
 }
 
 } // namespace
@@ -267,10 +267,13 @@ void SceneSlotSynchronizer::ResolveOneEntity(SyncContext& ctx, const rs::world::
     if (reusedSession) {
         // セッション(ディスク読込済みプラグイン)はそのまま、スイッチだけ焼き直す。
         meshKept = RebakeReusedSlot(ctx, entity, static_cast<size_t>(slot));
-    } else if (!LoadAndBakeNewSession(ctx, s, entity)) {
-        if (grown) slots.pop_back();
-        slotPool_.MarkEntityFailed(entity.guid, contentKey);
-        return;
+    } else {
+        if (!LoadNewSession(ctx, s, entity)) {
+            if (grown) slots.pop_back();
+            slotPool_.MarkEntityFailed(entity.guid, contentKey);
+            return;
+        }
+        BakeNewSession(ctx, s, entity);
     }
 
     // TakeParkedSlotByFolder経由(reusedSession)は既にそちら側でgenerationを
@@ -317,8 +320,6 @@ void SceneSlotSynchronizer::ResolveOneEntity(SyncContext& ctx, const rs::world::
         ensuredCapacity = ctx.app.EnsureSceneSlotCapacity(static_cast<UINT>(slot));
     }
     if (!ensuredCapacity) {
-        ctx.log.push_back("[scene] GPU常駐スロットの空きが無いため配置できません: " +
-                      entity.folderUtf8);
         s = Slot{};
         if (grown) slots.pop_back();
         slotPool_.MarkEntityFailed(entity.guid, contentKey);
@@ -330,14 +331,15 @@ void SceneSlotSynchronizer::ResolveOneEntity(SyncContext& ctx, const rs::world::
 
     // geometryKeyはfolder単独ではなくfolder+スイッチ確定値にする: GeometryManagerは
     // このキーだけでGPU頂点/インデックスバッファを使い回すため、同じfolderでも
-    // ApplySwitchOptionsAndBake(ChangeModel)で頂点数が変わる別配置(コンビニの
+    // BakeSwitchMaterials(ChangeModel)で頂点数が変わる別配置(コンビニの
     // ブランド違い等)がfolder単独キーを共有すると、後から呼ばれた側の
     // vbView_.SizeInBytesが先勝ちの(サイズの異なる)共有バッファを越えて指す
     // 不整合になり、DXGI device lost(DEVICE_HUNG)を起こす
     // (D3D12デバッグレイヤーでは IASetVertexBuffers exceeds end of virtual address
     // range と報告される)。EditorViewport.cppのGPUインスタンスバッチ経路と同じ
     // SceneRenderer::MakeStaticInstanceKeyで揃える。
-    ctx.pendingUploads.push_back({static_cast<size_t>(slot), entity.guid, entity.folderUtf8, MakePluginMeshKey(contentKey)});
+    ctx.pendingUploads.push_back({static_cast<size_t>(slot), entity.guid, entity.folderUtf8,
+                                  MakePluginGeometryKey(contentKey, s.session)});
 }
 
 void SceneSlotSynchronizer::TransitionToFinalize(SyncContext& ctx) {

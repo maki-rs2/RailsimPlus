@@ -60,7 +60,7 @@ std::optional<rs::render::DepthOfFieldCamera> EnvOverride() {
 
 bool FrameRenderer::InitDepthOfField(const rs::rhi::Device& device, const rs::rhi::SrvHeap& srvHeap) {
     if (!depthOfField_.Init(device, srvHeap, kSrvLayout.depthOfField)) {
-        spdlog::warn("[depth_of_field] 被写界深度を初期化できなかったため、使えません");
+        spdlog::warn("[depth_of_field] 被写界深度の初期化に失敗したため、無効にします");
         return false;
     }
     return true;

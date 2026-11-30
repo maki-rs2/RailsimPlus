@@ -4,7 +4,7 @@
 #include <utility>
 
 #include "PluginImageSource.h"
-#include "../entry/SlowSectionLog.h"
+#include "../diagnostics/SlowSectionLog.h"
 #include "PluginTreeConfigSource.h"
 #include "../scene/ParsedPluginCache.h"
 
@@ -39,6 +39,8 @@ void PluginBrowserService::StartScan(bool resetCatalog) {
 void PluginBrowserService::Tick(const std::vector<std::string>& pluginRoots, BrowserProfile activeProfile,
                                 bool browserVisible) {
     state_.SetProfile(activeProfile);
+    templates_.Tick(activeProfile, pluginRoots, GetParsedPluginCache().Generation());
+    state_.SetTemplates(templates_.Cards(), templates_.Revision());
 
     if (!started_) {
         if (!browserVisible) {

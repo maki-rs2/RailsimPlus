@@ -53,8 +53,6 @@ constexpr double kLabelPaddingYDp = 4.0;      // = --pad-widget-y
 constexpr double kLabelBorderDp = 1.0;        // = --border-width
 constexpr double kDefaultLabelHeightDp = kLabelLineHeightDp + 2.0 * (kLabelPaddingYDp + kLabelBorderDp);
 constexpr double kLabelGapDp = 6.0;           // = --gap-y
-constexpr double kAnchorGapDp = 8.0;          // = --gap-x。レールのクリックを奪わないすき間
-constexpr double kEdgeMarginDp = 8.0;         // = --gap-x
 
 } // namespace
 
@@ -215,7 +213,7 @@ void RmlUiRailLabelView::UpdatePositions(const rs::core::Mat4& viewProj, double 
             const rs::world::TrackFrame frame = rs::world::EvaluateAt(edge->second, first.anchor.s, +1);
             placement = workspace::PlaceAnchoredElement({ProjectAnchoredPoint(frame.pos, viewProj), screenWidth, screenHeight,
                          area.left, area.top, area.right, area.bottom, stack.size.width, stack.size.height,
-                         kEdgeMarginDp * dpRatio, kAnchorGapDp * dpRatio});
+                         kAnchoredEdgeMarginDp * dpRatio, kAnchoredGapDp * dpRatio});
         }
         for (std::size_t row = 0; row < indices.size(); ++row) {
             RailLabelModel& label = model_->labels[indices[row]];

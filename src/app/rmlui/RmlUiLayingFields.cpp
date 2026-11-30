@@ -28,11 +28,16 @@ bool ApplyBool(const std::string& text, Setter setter) {
     return true;
 }
 
-const std::array<LayingField, 6> kLayingFields = {{
+const std::array<LayingField, 9> kLayingFields = {{
     {"layingAngleSnapDegrees", LayingFieldKind::Text, &LayingEditorModel::angleSnapDegrees,
      [](const TrackLayingViewModel& vm) { return FormatFixed(vm.angleSnapDegrees, kAngleSnapDecimals); },
      [](TrackLayingAction& action, const std::string& text) {
          return ApplyFloat(text, [&action](float v) { action.SetAngleSnapDegrees(v); });
+     }},
+    {"layingHeightSnapMeters", LayingFieldKind::Text, &LayingEditorModel::heightSnapMeters,
+     [](const TrackLayingViewModel& vm) { return FormatFixed(vm.heightSnapMeters, kHeightSnapDecimals); },
+     [](TrackLayingAction& action, const std::string& text) {
+         return ApplyFloat(text, [&action](float v) { action.SetHeightSnapMeters(v); });
      }},
     {"layingTrackCount", LayingFieldKind::Text, &LayingEditorModel::trackCount,
      [](const TrackLayingViewModel& vm) { return std::to_string(vm.trackCount); },
@@ -64,6 +69,14 @@ const std::array<LayingField, 6> kLayingFields = {{
     {kLayingAngleSnapEnabledKey, LayingFieldKind::Toggle, nullptr, nullptr,
      [](TrackLayingAction& action, const std::string& text) {
          return ApplyBool(text, [&action](bool v) { action.SetAngleSnapEnabled(v); });
+     }},
+    {kLayingHeightSnapEnabledKey, LayingFieldKind::Toggle, nullptr, nullptr,
+     [](TrackLayingAction& action, const std::string& text) {
+         return ApplyBool(text, [&action](bool v) { action.SetHeightSnapEnabled(v); });
+     }},
+    {kLayingCantEnabledKey, LayingFieldKind::Toggle, nullptr, nullptr,
+     [](TrackLayingAction& action, const std::string& text) {
+         return ApplyBool(text, [&action](bool v) { action.SetCantEnabled(v); });
      }},
 }};
 

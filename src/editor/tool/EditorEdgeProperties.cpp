@@ -12,6 +12,7 @@
 
 #include "../../world/alignment/EdgeShapeBuild.h"
 #include "PlacementRescaleCommand.h"
+#include "../../world/alignment/TrackTraversal.h"
 
 namespace rs::editor {
 
@@ -95,7 +96,7 @@ bool EditorEdgeProperties::SetSelectedEdgeFolderRange(Editor& editor,
     if (!rs::world::EdgeHasFolder(edge, folderUtf8)) return false;
 
     const double totalLen =
-        edge.spline.empty() ? 0.0 : static_cast<double>(edge.spline.back().s);
+        rs::world::EdgeLength(edge);
     const double s0 = std::clamp(sStart, 0.0, totalLen);
     const double s1 = sEnd < 0.0 ? totalLen : std::clamp(sEnd, 0.0, totalLen);
 
@@ -178,7 +179,7 @@ bool EditorEdgeProperties::SetSelectedEdgeTransition(
     // memberは自分のノード位置・接線のまま、指定だけを変えて姿勢から作り直す。
     // 緩和曲線の指定が変わった edge の事前確認はmemberも含めて全件行い、1本でも
     // 解けなければ全体を確定しない(生成時と同じ方針)。
-    if (e.centerlineOnly) {
+    if (rs::world::IsCenterlineOnlyEdge(e)) {
         for (const Guid& memberGuid : e.trackEdges) {
             const auto mIt = graph.edges.find(memberGuid);
             if (mIt == graph.edges.end()) return false;

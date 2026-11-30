@@ -101,9 +101,11 @@ LinkSelection SelectNextLink(const TrackNode& node, const Guid& cameFromEdge,
 // SelectNextLink の結果が仮想edge(複線中心線ダミー等)を指す場合は、列車が
 // 仮想edgeへ乗らないよう選択自体を無効化する(行き止まり扱い)。enteredIndex は
 // 選択の成否によらずそのまま引き継ぐ(トレイリング判定は選択結果と独立のため)。
+// outNextEdgeを渡すと、選んだ先のedge(graphに無ければnullptr)を返す。走査が同じedgeを引き直さないため。
 LinkSelection SelectNextRealLink(const TrackGraph& graph, const TrackNode& node,
                                  const Guid& cameFromEdge,
-                                 const NodeSlotOverride* slotOverride = nullptr);
+                                 const NodeSlotOverride* slotOverride = nullptr,
+                                 const TrackEdge** outNextEdge = nullptr);
 
 // 分岐ルーチンのhand(0=左/1=右、RailSim II の PointList.Point由来)を、node.exitSide面の
 // リンク出現順(ordinal)へ変換する(RailSim II の CRailWay::MarchTrain中のCalcPoint直後の

@@ -155,12 +155,14 @@ void BakeSwitchOptionsWithProfile(SyncContext& ctx, SceneSlotPool::Slot& slot,
     // 値の違う個体で戻り先が焼き込み後のテクスチャになるため、焼き込まない。
     constexpr PluginSession::BakeMode kBakeMode = PluginSession::BakeMode::RuntimeEvaluated;
     if (!ctx.profileEnabled) {
-        slot.session.ApplySwitchEvaluationAndBake(input, kBakeMode);
+        slot.session.ApplySwitchEvaluation(input);
+        slot.session.BakeSwitchMaterials(input, kBakeMode);
         return;
     }
     using ProfClock = std::chrono::steady_clock;
     const ProfClock::time_point tBake0 = ProfClock::now();
-    slot.session.ApplySwitchEvaluationAndBake(input, kBakeMode);
+    slot.session.ApplySwitchEvaluation(input);
+    slot.session.BakeSwitchMaterials(input, kBakeMode);
     ctx.profile.bakeMs +=
         std::chrono::duration<double, std::milli>(ProfClock::now() - tBake0).count();
     ++ctx.profile.bakeCount;

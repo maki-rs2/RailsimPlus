@@ -43,10 +43,9 @@ rs::world::MaterializeSnapshot BuildMaterializeSnapshot(
     snapshot.section.edge = edge;
     snapshot.section.folderUtf8 = folderUtf8;
 
-    std::vector<std::string> log;
     std::vector<PierCarryRecord> pierCarryRecords;
     const std::vector<TrackPluginPlacementItem> items =
-        CollectTrackPluginPlacements(entries, graph, log, {}, &pierCarryRecords);
+        CollectTrackPluginPlacements(entries, graph, {}, &pierCarryRecords);
     const TrackPluginEntry* entry = FindEntry(entries, folderUtf8);
     if (entry != nullptr && entry->type == rs::legacy_pi::PluginType::Pier) {
         for (const TrackPluginPlacementItem& item : items)
@@ -67,7 +66,7 @@ rs::world::MaterializeSnapshot BuildMaterializeSnapshot(
         // 都度算出する(TrackPluginPlacement.cppの自動配置と同じ式)。
         const RailTieHeights railTieHeights =
             ComputeRailTieHeights(rs::world::ActiveFolders(edgeIt->second), entries);
-        const float railTopLift = railTieHeights.maxRailHeight + railTieHeights.maxTieHeight;
+        const float railTopLift = railTieHeights.TopLift();
         const std::vector<PoleWalkRun> runs = WalkPoleRuns(entries, graph);
         for (const PoleWalkRun& run : runs) {
             if (run.poleEntry == nullptr || run.poleEntry->folderUtf8 != folderUtf8) continue;

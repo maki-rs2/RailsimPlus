@@ -1,4 +1,5 @@
 #include "EditorViewport.h"
+#include "../plugin_session/LayoutSession.h"
 
 #include <algorithm>
 #include <cmath>
@@ -13,7 +14,6 @@
 #include "OverlayColorTuning.h"
 #include "OverlayLineTuning.h"
 #include "ViewportInput.h"
-#include "imgui.h"
 
 #include "../../core/DebugDraw.h"
 #include "../gpu/App.h"
@@ -51,7 +51,7 @@ void DrawEdge(const EditorViewportContext& ctx, const rs::world::Guid& id, uint3
 // 黄金角配色にしている。色はBlock一覧の
 // 表示順(=B<N>ラベルの番号)に紐づき、Block追加/削除で他Blockの色がずれ得るが、
 // 色は編集中の目視識別用であり永続化しないため許容する。
-ImU32 BlockColorFromIndex(size_t index) {
+uint32_t BlockColorFromIndex(size_t index) {
     constexpr float kGoldenAngleDeg = 137.508f;
     // HSVからRGBへの変換で、色相の円(360°)を6つに分けた1区間の角度。
     constexpr float kHueSectorDeg = 60.0f;
@@ -230,7 +230,7 @@ void DrawSignalBlockOverlay(const EditorViewportContext& ctx, const rs::app::Vie
     if (!GetViewModeTraits(ctx.viewMode).signalBlock) return;
 
     for (size_t index = 0; index < ctx.editor.graph.blocks.size(); ++index) {
-        const ImU32 color = BlockColorFromIndex(index);
+        const uint32_t color = BlockColorFromIndex(index);
         for (const rs::world::Guid& blockEdge : ctx.editor.graph.blocks[index].edges) {
             DrawEdge(ctx, blockEdge, color, OverlayLineTuning::Embedded().minWidthPx);
         }

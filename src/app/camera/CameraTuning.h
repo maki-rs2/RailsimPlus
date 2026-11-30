@@ -2,6 +2,9 @@
 
 namespace rs::app {
 
+// マウスのボタンを押してから、これだけ(px)動いたらクリックでなくドラッグとして扱う(カメラ操作の共通値)。
+inline constexpr int kCameraDragStartPx = 4;
+
 struct CameraTuning {
     float rotationRate = 25.0f;
     float zoomRate = 12.0f;
@@ -28,6 +31,7 @@ struct CameraTuning {
     float viewDistanceMinMeters = 0.5f; // distanceクランプ下限
     float viewDistanceMaxMeters = 50000.0f; // distanceクランプ上限
     float fovYWheelStepRadians = 0.0174533f; // Shift+ホイール1ノッチあたり1°
+    float focusDistanceWheelRatio = 1.1892071f; // 撮影カメラのフォーカス距離を、ホイール・矢印1ノッチで何倍にするか(2^(1/4))
     float fovYMinRadians = 0.0174533f; // 1°
     float fovYMaxRadians = 3.0543262f; // 175°
 

@@ -35,7 +35,7 @@ struct ActionBinding {
 constexpr ActionBinding kActions[] = {
     {"FlyToStation", dia_panel_action::FlyToStation}, {"RenameStation", dia_panel_action::RenameStation},
     {"DeleteStation", dia_panel_action::DeleteStation}, {"MovePlatform", dia_panel_action::MovePlatform},
-    {"ToggleDoor", dia_panel_action::ToggleDoor}, {"ChangeOpening", dia_panel_action::ChangeOpening},
+    {"ToggleDoor", dia_panel_action::ToggleDoor},
     {"AddLayer", dia_panel_action::AddLayer}, {"DeleteLayer", dia_panel_action::DeleteLayer},
     {"ReorderLayer", dia_panel_action::ReorderLayer}, {"AddElement", dia_panel_action::AddElement},
     {"DeleteElement", dia_panel_action::DeleteElement}, {"DisableElement", dia_panel_action::DisableElement},
@@ -99,13 +99,13 @@ void RmlUiDiaPanelView::SetActive(bool active) {
         lastSelectedPlatform_ = editor_->selectedPlatform;
         lastSelectedNode_ = editor_->selectedNode;
     }
-    modelHandle_.DirtyVariable("dia");
+    DirtyPanel();
 }
 
 bool RmlUiDiaPanelView::CloseTransient() {
     if (!presentation_.active_ || presentation_.screen_ == 0) return false;
     presentation_.Back();
-    modelHandle_.DirtyVariable("dia");
+    DirtyPanel();
     return true;
 }
 
@@ -149,7 +149,7 @@ void RmlUiDiaPanelView::Rebuild() {
     builtRevision_ = editor_->DocumentRevision();
     builtActiveScene_ = session_->activeIndex;
     builtSceneCount_ = std::max<std::size_t>(1, session_->scenes.size());
-    modelHandle_.DirtyVariable("dia");
+    DirtyPanel();
 }
 
 // 切り替えが終わるまで要求を持ち続ける(読込中は切り替えが断られるので、毎フレーム頼み直す)。
@@ -196,7 +196,7 @@ void RmlUiDiaPanelView::SyncSelectedPlatform() {
         }
         if (presentation_.screen_ == 0 || presentation_.targetIndex_ != static_cast<int>(index)) {
             presentation_.OpenTarget(static_cast<int>(index));
-            modelHandle_.DirtyVariable("dia");
+            DirtyPanel();
         }
         return;
     }
@@ -237,7 +237,7 @@ void RmlUiDiaPanelView::OpenActiveTarget(bool branch, const rs::world::Guid& id)
             continue;
         }
         OpenTarget(static_cast<int>(index));
-        modelHandle_.DirtyVariable("dia");
+        DirtyPanel();
         return;
     }
 }
@@ -275,7 +275,7 @@ void RmlUiDiaPanelView::OnUi(Rml::Event& event, const Rml::VariantList& argument
         presentation_.dragIndex_ = -1;
         presentation_.dragKind_.clear();
     }
-    modelHandle_.DirtyVariable("dia");
+    DirtyPanel();
 }
 
 void RmlUiDiaPanelView::OnHoverBlock(int conditionIndex, int blockIndex, bool hovered) {
@@ -318,7 +318,7 @@ void RmlUiDiaPanelView::OnHover(const Rml::VariantList& arguments) {
     }
     if (flag != nullptr && *flag != hovered) {
         *flag = hovered;
-        modelHandle_.DirtyVariable("dia");
+        DirtyPanel();
     }
 }
 
@@ -335,7 +335,7 @@ void RmlUiDiaPanelView::OnAction(Rml::Event& event, const Rml::VariantList& argu
         if (key == static_cast<int>(Rml::Input::KI_ESCAPE) && name == "RenameStation") {
             presentation_.EndRename();
             pendingFocus_ = false;
-            modelHandle_.DirtyVariable("dia");
+            DirtyPanel();
             return;
         }
         if (key != static_cast<int>(Rml::Input::KI_RETURN)) return;
@@ -387,13 +387,14 @@ void RmlUiDiaPanelView::OnAction(Rml::Event& event, const Rml::VariantList& argu
         }
         break;
     }
-    // 書換える項目を選んだら、選択肢の一覧は閉じる。
+    // 書換える項目・層を選んだら、選択肢の一覧は閉じる。
     if (name == "AddRunInfo") presentation_.addingOverwrite_ = false;
+    if (name == "AddLayer") presentation_.addingLayer_ = false;
     // 条件の候補を選んだら一覧を閉じ、作り直した表示値で足した行を開く。
     presentation_.openLastCondition_ = name == "AddCondition";
     if (name == "AddCondition") presentation_.addingCondition_ = false;
     // 操作で値が変わらなかったとき(読めない入力など)も、入力欄を元の値へ戻すため作り直す。
     forceRebuild_ = true;
-    modelHandle_.DirtyVariable("dia");
+    DirtyPanel();
 }
 } // namespace rs::app::rmlui

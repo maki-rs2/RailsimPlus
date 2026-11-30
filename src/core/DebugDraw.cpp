@@ -7,6 +7,9 @@ void DebugDrawList::Clear() {
     circles_.clear();
     rects_.clear();
     texts_.clear();
+    screenPolylines_.clear();
+    screenCircles_.clear();
+    screenTexts_.clear();
 }
 
 void DebugDrawList::AddLine(const Vec3& a, const Vec3& b, const DebugStyle& style) {
@@ -47,6 +50,33 @@ void DebugDrawList::AddText(const Vec3& anchor, const Vec2& offsetPx, std::strin
     // 文字列はUTF-8のまま保持する。
     // グリフ展開は描画層で行う。
     texts_.push_back({anchor, offsetPx, std::string(utf8), style});
+}
+
+void DebugDrawList::AddScreenPolyline(const Vec2* points, size_t count, bool closed, const DebugStyle& style) {
+    if (points == nullptr || count < 2) return;
+    DebugScreenPolyline value;
+    value.points.assign(points, points + count);
+    value.closed = closed;
+    value.style = style;
+    screenPolylines_.push_back(std::move(value));
+}
+
+void DebugDrawList::AddScreenLine(const Vec2& a, const Vec2& b, const DebugStyle& style) {
+    const Vec2 points[2] = {a, b};
+    AddScreenPolyline(points, 2, false, style);
+}
+
+void DebugDrawList::AddScreenRect(const Vec2& min, const Vec2& max, const DebugStyle& style) {
+    const Vec2 points[4] = {min, {max.x, min.y}, max, {min.x, max.y}};
+    AddScreenPolyline(points, 4, true, style);
+}
+
+void DebugDrawList::AddScreenCircle(const Vec2& center, float radiusPx, const DebugStyle& style) {
+    if (radiusPx > 0.0f) screenCircles_.push_back({center, radiusPx, style});
+}
+
+void DebugDrawList::AddScreenText(const DebugScreenText& text) {
+    if (!text.utf8.empty()) screenTexts_.push_back(text);
 }
 
 } // namespace rs::core

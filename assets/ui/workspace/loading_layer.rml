@@ -1,0 +1,14 @@
+<template name="loading-layer">
+<head></head>
+<body>
+    <!-- 読込中の幕の中身。画面全体を覆う幕がクリックを受け止め、中央の箱に文言・進捗バー・件数を出す。
+         外側の .loading-layer(data-if="loadingVisible")は使う側の文書が置く。値は src/app/rmlui/RmlUiLoadingView.cpp。
+         ワークスペースとビューアーで共有する。 -->
+    <div class="loading-scrim"></div>
+    <div class="loading-box">
+        <div class="loading-label">{{ loadingLabel }}</div>
+        <progress class="loading-progress" data-attr-value="loadingFraction" max="1"></progress>
+        <div class="loading-count">{{ loadingCount }}</div>
+    </div>
+</body>
+</template>

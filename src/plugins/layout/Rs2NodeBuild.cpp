@@ -7,7 +7,7 @@ namespace rs::legacy_layout {
 using rs::world::TrackNode;
 
 BuiltLinks BuildNodeLinks(const Rs2RailConnector& conn, const AddressMap& addrMap,
-                          std::vector<std::string>& warnings) {
+                          std::vector<rs::core::LayoutWarning>& warnings) {
     BuiltLinks result;
     struct SlotRef { const Rs2LinkSlot* slot; int face; int indexInFace; };
     const SlotRef slots[4] = {{&conn.link00, 0, 0}, {&conn.link01, 0, 1},
@@ -26,8 +26,7 @@ BuiltLinks BuildNodeLinks(const Rs2RailConnector& conn, const AddressMap& addrMa
         link.side = ref.face;
         const bool dangling = rs::world::GuidIsNil(link.edge);
         if (dangling) {
-            warnings.push_back("RailConnector " + conn.address +
-                                ": Link先RailWay " + ref.slot->target + " が未解決(dangling)");
+            warnings.push_back({"つなぎ先の線路が見つかりません", "RailConnector " + conn.address + ": RailWay " + ref.slot->target, false});
         }
         result.links.push_back(link);
         result.danglingSlot.push_back(dangling);
@@ -46,7 +45,7 @@ BuiltLinks BuildNodeLinks(const Rs2RailConnector& conn, const AddressMap& addrMa
 // 幹線側(throat)は「その面が1本しかない側」として走査時に自然に決まるため、
 // ここで別途保持する必要は無い(fanout=4 は両面とも分岐なので throat が無い)。
 void ResolvePointLinks(const Rs2RailConnector& conn, const BuiltLinks& built, TrackNode& node,
-                       std::vector<std::string>& /*warnings*/) {
+                       std::vector<rs::core::LayoutWarning>& /*warnings*/) {
     for (int face = 0; face < 2; ++face) {
         const int savedSlot = conn.trailPoint[static_cast<size_t>(face)];
         int ordinal = 0;
@@ -67,7 +66,7 @@ void ResolvePointLinks(const Rs2RailConnector& conn, const BuiltLinks& built, Tr
 // rs::world::ResolveHandToOrdinal が出口面の幾何で都度解決するため)。
 std::vector<rs::world::PointRoutineElement> BuildRoutineElements(
     const Rs2PointRoutine& routine, const Rs2RailConnector& conn,
-    std::vector<std::string>& warnings) {
+    std::vector<rs::core::LayoutWarning>& warnings) {
     std::vector<rs::world::PointRoutineElement> result;
     result.reserve(routine.points.size());
     for (const int value : routine.points) {
@@ -77,9 +76,7 @@ std::vector<rs::world::PointRoutineElement> BuildRoutineElements(
         }
         if (value != 1 && value != 2) {
             result.push_back({false, 0});
-            warnings.push_back("RailConnector " + conn.address +
-                               ": ポイントルーチンの値" + std::to_string(value) +
-                               "が左右(0/1/2)でないため無効化");
+            warnings.push_back({"ポイントの切替値が正しくありません", "RailConnector " + conn.address + ": " + std::to_string(value), false});
             continue;
         }
         result.push_back({true, value - 1});
@@ -88,7 +85,7 @@ std::vector<rs::world::PointRoutineElement> BuildRoutineElements(
 }
 
 void ResolvePointRoutine(const Rs2RailConnector& conn, const BuiltLinks& /*built*/, TrackNode& node,
-                         std::vector<std::string>& warnings,
+                         std::vector<rs::core::LayoutWarning>& warnings,
                          std::vector<PendingPointTrainRoutine>* outPending) {
     if (!conn.pointInst.present || conn.pointInst.routines.empty()) return;
     if (!node.IsPoint()) return;
@@ -106,8 +103,7 @@ void ResolvePointRoutine(const Rs2RailConnector& conn, const BuiltLinks& /*built
             continue;
         }
         if (!seenTrainGroups.insert(routine.trainGroup).second) {
-            warnings.push_back("RailConnector " + conn.address +
-                               ": 同一TrainGroupのポイントルーチンが複数あるため後続を破棄");
+            warnings.push_back({"列車のポイント切替の指示が重複しています", "RailConnector " + conn.address + ": TrainGroup " + routine.trainGroup, false});
             continue;
         }
         // UseDefault=yesのリストは要素があっても使われず、その列車は既定のリストで走る。
@@ -119,7 +115,7 @@ void ResolvePointRoutine(const Rs2RailConnector& conn, const BuiltLinks& /*built
 }
 
 TrackNode BuildNode(const Rs2RailConnector& conn, const AddressMap& addrMap,
-                    std::vector<std::string>& warnings,
+                    std::vector<rs::core::LayoutWarning>& warnings,
                     std::vector<PendingPointTrainRoutine>* outPending) {
     TrackNode node;
     node.guid = addrMap.ResolveConnector(conn.address);

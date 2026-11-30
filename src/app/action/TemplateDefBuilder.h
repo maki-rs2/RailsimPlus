@@ -8,6 +8,8 @@
 #pragma once
 
 #include <string>
+#include <array>
+#include <span>
 #include <vector>
 
 #include "TrackPluginSetAction.h"
@@ -15,6 +17,10 @@
 #include "../../editor/tool/TrackLayingSettings.h"
 #include "../../plugins/layout/RailwayPluginSetSchema.h"
 #include "../../plugins/layout/TrainGroupTemplateSchema.h"
+#include "../../plugins/layout/SceneryTemplateSchema.h"
+#include "../../world/scene/SceneEntity.h"
+
+namespace rs::world { struct TrackGraph; }
 
 namespace rs::app {
 
@@ -34,5 +40,9 @@ rs::legacy_layout::RailwayPluginSetDef BuildRailwayPluginSetDef(
 // 各車を TrainTemplateEntry へ移す。読めなかった車両も参照が消えないよう含める。
 rs::legacy_layout::TrainGroupTemplateDef BuildTrainGroupTemplateDef(
     const Formation& formation, const std::vector<std::string>& rootsUtf8);
+
+std::array<rs::legacy_layout::SceneryTemplateDef, 2> BuildSceneryTemplateDef(
+    std::span<const rs::world::SceneEntity> selected, const rs::world::TrackGraph& graph,
+    const std::vector<std::string>& rootsUtf8);
 
 } // namespace rs::app

@@ -15,10 +15,12 @@
 #include <string>
 #include <vector>
 
+#include "EmissiveClusterJob.h"
 #include "PluginPaths.h"
 #include "RailMeshBuilder.h"
 #include "StretchZyMeshAssembly.h"
 #include "../schema/PluginSchema.h"
+#include "../../render/effects/EmissiveClusters.h"
 #include "../../render/mesh/Mesh.h"
 
 namespace rs::legacy_plugin {
@@ -100,6 +102,12 @@ struct ResolvedAnimationFrame {
     std::string base;
 };
 
+// 自己発光の面のまとまりを、いつ作るか。
+enum class EmissiveBuildTiming {
+    Now,        // 呼んだスレッドで作り終えてから戻る
+    Background, // ワーカーへ渡してすぐ戻る
+};
+
 // RailSim II -k-build用の定義ファイル(*2k.txt)は標準版(*2.txt)より高い基準フレームレートで
 // 書かれており、AnimationFrame::durationFrames の1フレームの長さが異なる。
 constexpr float kAnimationFrameRateStandardFps = 30.0f;
@@ -160,6 +168,11 @@ struct LoadedPlugin {
         uint32_t matBase = 0;
     };
     std::vector<PartPlacement>    assemblyPlacements;
+    // 自己発光しうる材質の面のまとまり(まわりを照らす光源の元)。座標は assemblyMesh の部品(partIndex)の座標で、
+    // 材質の番号は assemblyMesh の番号。組立メッシュを作り直すたびに作り直す(RefreshEmissiveClusters)。
+    // コピーしたセッションどうしで共有する。発光しうる材質が無ければ nullptr。モデルの切り替えの直後は、
+    // ワーカーが作り終えるまで中身が無い(EmissiveClusterSet)。
+    std::shared_ptr<EmissiveClusterSet> emissiveClusters;
 };
 
 struct LoadOptions {
@@ -204,7 +217,17 @@ bool SetModelVariantWithoutRebuild(LoadedPlugin& lp, int partDefIndex, int varia
 // 宣言順の累積マテリアル数のため、1パーツの変更が後続パーツ全ての matBase を
 // ずらす）。def.partsもStretchZYも空なら合成結果と配置を空にする。
 // LoadPluginFolder 内の初期構築と ApplyModelVariant の両方から呼ぶ。
-void RebuildAssembly(LoadedPlugin& lp);
+void RebuildAssembly(LoadedPlugin& lp, EmissiveBuildTiming emissive = EmissiveBuildTiming::Now);
+
+// lp.assemblyMesh から、自己発光しうる材質(読込時の Emissive が0でないものと、ChangeMaterial で Emissive を
+// 0でない値にする指定の対象)の面のまとまりを作り直し、lp.emissiveClusters へ入れる。テクスチャの色を拾うため
+// 画像を読む(LoadImageRGBA のキャッシュを通す)。RebuildAssembly と AdoptMeshAsAssembly が最後に呼ぶ。
+// timing が Background なら、面の写しをワーカーへ渡してすぐ戻る。
+void RefreshEmissiveClusters(LoadedPlugin& lp, EmissiveBuildTiming timing = EmissiveBuildTiming::Now);
+
+// mesh のうち candidates(材質の番号ごと)が真の材質の面を、調整値でまとまりにする。テクスチャの画像を読む。
+std::vector<rs::render::EmissiveCluster> BuildMeshEmissiveClusters(const rs::render::Mesh& mesh,
+                                                                   const std::vector<bool>& candidates);
 
 // mesh を lp の合成メッシュとして採用する(パーツ行列1個・def.parts 非対応の配置1件)。
 // def.parts を持たないプラグイン(Pier の合成メッシュ、押し出し表示など)を、

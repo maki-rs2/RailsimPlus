@@ -12,6 +12,9 @@
 
 namespace rs::render {
 
+// 位置揃えの指定で末尾に詰め物が入るのは意図どおり。
+#pragma warning(push)
+#pragma warning(disable : 4324)
 // HLSL の cbuffer ViewConstants(MeshShader.h)と並びを一致させる。CBV の1枠(256バイト)ちょうど。
 struct alignas(256) ViewConstants {
     float viewProj[16];  // view*proj (row-major, HLSL では転置して使用)
@@ -25,6 +28,7 @@ struct alignas(256) ViewConstants {
     // 後続の段階(ジッタ・画面の大きさ・プローブの値)の予約欄。今はゼロのまま。
     float reserved[12];
 };
+#pragma warning(pop)
 static_assert(offsetof(ViewConstants, cameraPos) == 64, "HLSL gCameraPos の位置");
 static_assert(offsetof(ViewConstants, apRight) == 80, "HLSL gApRight の位置");
 static_assert(offsetof(ViewConstants, apUp) == 96, "HLSL gApUp の位置");

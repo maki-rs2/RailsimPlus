@@ -103,7 +103,7 @@ bool MotionBlurPass::Resize(std::uint32_t width, std::uint32_t height) {
     if (!impl.velocity.Resize(width, height) || !impl.partial.Resize(tilesX, height) ||
         !impl.tile.Resize(tilesX, tilesY) || !impl.neighbor.Resize(tilesX, tilesY) ||
         !impl.output.Resize(width, height)) {
-        spdlog::error("[motion_blur] 資源を作れませんでした {}x{}", width, height);
+        spdlog::error("[motion_blur] リソースの作成に失敗しました({}x{})", width, height);
         return false;
     }
     impl.width = width;

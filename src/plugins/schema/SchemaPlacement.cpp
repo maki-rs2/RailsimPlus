@@ -37,17 +37,11 @@ void TransformPoint(const rs::core::Mat4& m, const float v[3], float out[3]) {
 }
 
 // Joint3D の基準フレーム行列を名前解決する。同一プラグイン内の他パーツ名、または
-// システムオブジェクト名(_LOCAL/_WORLD は恒等、_CAMERA/_LIGHT は警告+恒等)。
+// システムオブジェクト名は恒等。視点に依存する姿勢は実行時に解決する。
 // 見つからない/未解決の場合は resolvedOut=false を返す（呼び出し側は据え置き）。
 bool FindFrameMatrix(const std::string& name, const std::vector<ModelPart>& parts,
-                     std::vector<std::string>& warnings, rs::core::Mat4& outMat) {
-    if (name == "_LOCAL" || name == "_WORLD") {
-        outMat = rs::core::Mat4::Identity();
-        return true;
-    }
-    if (name == "_CAMERA" || name == "_LIGHT") {
-        warnings.push_back("[plugin][warn] Joint3D references unsupported system "
-                            "object '" + name + "' (treated as identity)");
+                     std::vector<rs::core::LayoutWarning>& warnings, rs::core::Mat4& outMat) {
+    if (IsSystemJointTargetName(name)) {
         outMat = rs::core::Mat4::Identity();
         return true;
     }
@@ -58,7 +52,7 @@ bool FindFrameMatrix(const std::string& name, const std::vector<ModelPart>& part
         return true;
     }
     // 未知の名前: 警告して恒等扱い（呼び出し側で1回だけ出す想定は難しいため簡潔に）。
-    warnings.push_back("[plugin][warn] Joint3D unknown target '" + name + "' (identity)");
+    warnings.push_back({"部品の位置の基準が見つかりません", name, true});
     outMat = rs::core::Mat4::Identity();
     return true;
 }
@@ -170,7 +164,7 @@ void ResolvePlacements(std::vector<ModelPart>& parts) {
 // 独立に動作し、Joint3D を持つパーツがあればそちらを優先してワールド行列を確定する。
 // 名前参照の解決順に依存するため、他パーツの解決を待つ必要がある場合は据え置き、
 // パーツ数+1 回まで反復する。解決不能なら警告して恒等行列で確定する。
-void ResolveJoint3D(std::vector<ModelPart>& parts, std::vector<std::string>& warnings) {
+void ResolveJoint3D(std::vector<ModelPart>& parts, std::vector<rs::core::LayoutWarning>& warnings) {
     // Joint3D の target/DirLink/UpLink が存在するパーツ名か(_LOCAL 等のシステム名も
     // 可)を先に判定し、未知の名前を指している場合は hasUnresolvedJointRef を立てる
     // （このパーツの StaticRotation 適用可否を DynamicJointPlacement.cpp 側で
@@ -255,8 +249,7 @@ void ResolveJoint3D(std::vector<ModelPart>& parts, std::vector<std::string>& war
     // 循環参照等で解決できなかったパーツは警告して恒等行列のまま確定する。
     for (auto& p : parts) {
         if (!p.placeResolved3d) {
-            warnings.push_back("[plugin][warn] Joint3D unresolved for part '" +
-                               p.label + "' (circular reference?), using identity");
+            warnings.push_back({"位置がわからない部品があります(原点に表示)", p.label, true});
             p.placeResolved3d = true;
         }
     }
@@ -266,6 +259,21 @@ void ResolveJoint3D(std::vector<ModelPart>& parts, std::vector<std::string>& war
 
 bool IsSystemJointTargetName(const std::string& name) {
     return name == "_LOCAL" || name == "_WORLD" || name == "_CAMERA" || name == "_LIGHT";
+}
+
+bool DefinitionReferencesJointFrame(const PluginDefinition& def, const std::string& name) {
+    for (const ModelPart& part : def.parts) {
+        for (const Joint3DRef& joint : part.joints3d) {
+            const std::string* links[] = {&joint.target, &joint.dirLink, &joint.upLink};
+            for (const std::string* link : links)
+                if (*link == name) return true;
+        }
+    }
+    return false;
+}
+
+bool DefinitionReferencesViewFrame(const PluginDefinition& def) {
+    return DefinitionReferencesJointFrame(def, "_CAMERA") || DefinitionReferencesJointFrame(def, "_LIGHT");
 }
 
 void ComposeJoint3DWorld(const Joint3DRef& j, const float dirFrame[16],

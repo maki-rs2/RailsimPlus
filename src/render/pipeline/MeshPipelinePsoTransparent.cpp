@@ -60,7 +60,7 @@ bool MeshPipelineSharedState::CreateTransparentPsos(
     pt.RasterizerState.SlopeScaledDepthBias = 0.4f;  // 傾いた床(grazing角)向け
     if (FAILED(device->CreateGraphicsPipelineState(
             &pt, IID_PPV_ARGS(&psoTransparent_)))) {
-        spdlog::error("[mesh] transparent PSO");
+        spdlog::error("[mesh] transparent PSOの作成に失敗しました");
         return false;
     }
 
@@ -98,7 +98,7 @@ bool MeshPipelineSharedState::CreateTransparentPsos(
     r.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_RED;
     if (FAILED(device->CreateGraphicsPipelineState(
             &pw, IID_PPV_ARGS(&psoTransparentWboit_)))) {
-        spdlog::error("[mesh] transparent WBOIT PSO");
+        spdlog::error("[mesh] transparent WBOIT PSOの作成に失敗しました");
         return false;
     }
 
@@ -112,7 +112,7 @@ bool MeshPipelineSharedState::CreateTransparentPsos(
     pwi.VS = vsInstanced;
     if (FAILED(device->CreateGraphicsPipelineState(
             &pwi, IID_PPV_ARGS(&psoInstancedTransparentWboit_)))) {
-        spdlog::error("[mesh] instanced transparent WBOIT PSO");
+        spdlog::error("[mesh] instanced transparent WBOIT PSOの作成に失敗しました");
         return false;
     }
     return true;

@@ -5,8 +5,8 @@ CameraScreenPresentation MakeCameraScreenPlaceholder() {
     // 実際のカメラとは接続しない、画面の全項目を表示するための仮の値。
     CameraScreenPresentation screen;
     screen.fields_ = {{"焦点距離", "", "35", "35", "top-left", "mm"},
-                      {"絞り", "F", "5.6", "5.6", "top-right", ""},
-                      {"シャッター速度", "", "1/125", "1/125", "bottom-left", "秒"},
+                      {"絞り", "F", "8", "8", "top-right", ""},
+                      {"シャッター速度", "", "1/500", "1/500", "bottom-left", "秒"},
                       {"ISO", "", "100", "100", "bottom-center", ""},
                       {"フォーカス距離", "", "10", "10", "bottom-right", "m"}};
     const CameraScreenSteps& steps = CameraScreenSteps::Embedded();

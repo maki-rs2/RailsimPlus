@@ -4,6 +4,7 @@
 #include <wrl/client.h>
 
 #include "LoadState.h"
+#include "../rhi/NativeTypes.h"
 
 namespace rs::render {
 
@@ -15,9 +16,9 @@ namespace rs::render {
 // 呼び出し側の責務)。
 struct TextureResource {
     LoadState                              state = LoadState::kNotLoaded;
-    Microsoft::WRL::ComPtr<ID3D12Resource> base;
-    Microsoft::WRL::ComPtr<ID3D12Resource> normal;
-    Microsoft::WRL::ComPtr<ID3D12Resource> orm;
+    Microsoft::WRL::ComPtr<rs::rhi::GpuResource> base;
+    Microsoft::WRL::ComPtr<rs::rhi::GpuResource> normal;
+    Microsoft::WRL::ComPtr<rs::rhi::GpuResource> orm;
     bool                                   hasNormal = false;
     bool                                   hasOrm = false;
     bool                                   hasAlpha = false;

@@ -15,12 +15,12 @@ const ParticleTuning& ParticleTuning::Embedded() {
             ParticleTuning tuning;
             const std::int64_t maxParticles = root.value("maxParticles", static_cast<std::int64_t>(tuning.maxParticles));
             const std::int64_t maxSubsteps = root.value("maxSubsteps", static_cast<std::int64_t>(tuning.maxSubsteps));
-            tuning.maxStepSeconds = root.value("maxStepSeconds", tuning.maxStepSeconds);
-            tuning.smoothingSeconds = root.value("smoothingSeconds", tuning.smoothingSeconds);
-            tuning.noiseSpatialScale = root.value("noiseSpatialScale", tuning.noiseSpatialScale);
-            tuning.noiseTemporalScale = root.value("noiseTemporalScale", tuning.noiseTemporalScale);
-            tuning.maxAngularSpeedRadiansPerSecond = root.value(
-                "maxAngularSpeedRadiansPerSecond", tuning.maxAngularSpeedRadiansPerSecond);
+            rs::core::ReadFields(root, tuning,
+                "maxStepSeconds", &ParticleTuning::maxStepSeconds,
+                "smoothingSeconds", &ParticleTuning::smoothingSeconds,
+                "noiseSpatialScale", &ParticleTuning::noiseSpatialScale,
+                "noiseTemporalScale", &ParticleTuning::noiseTemporalScale,
+                "maxAngularSpeedRadiansPerSecond", &ParticleTuning::maxAngularSpeedRadiansPerSecond);
             if (maxParticles < 0 || maxSubsteps <= 0 || !std::isfinite(tuning.maxStepSeconds) ||
                 tuning.maxStepSeconds <= 0.0 || !std::isfinite(tuning.smoothingSeconds) ||
                 tuning.smoothingSeconds < 0.0 || !std::isfinite(tuning.noiseSpatialScale) ||

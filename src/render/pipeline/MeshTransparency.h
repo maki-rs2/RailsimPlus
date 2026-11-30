@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <utility>
 #include <vector>
+#include "../rhi/NativeTypes.h"
 
 namespace rs::render {
 
@@ -23,7 +24,7 @@ public:
 
     // srvHeap は shader-visible。firstTransBufDescriptorIndex 以降の gTriMat/gMats
     // descriptor をフレームごとに 2 枚ずつ使用する。
-    void Init(ID3D12DescriptorHeap* srvHeap, UINT srvSize, UINT firstTransBufDescriptorIndex);
+    void Init(rs::rhi::GpuDescriptorHeap* srvHeap, UINT srvSize, UINT firstTransBufDescriptorIndex);
 
     std::vector<TransparentTri>& MutableTris() { return transparentTris_; }
     const std::vector<TransparentTri>& Tris() const { return transparentTris_; }
@@ -49,7 +50,7 @@ public:
     // frameの枠のバッファが使える状態か(作り直しに失敗すると使えない)。
     bool FrameReady(UINT frame) const { return transIbMapped_[frame] != nullptr && triMatMapped_[frame] != nullptr; }
 
-    const D3D12_INDEX_BUFFER_VIEW& IbView(UINT f) const { return transIbView_[f]; }
+    const rs::rhi::GpuIndexBufferView& IbView(UINT f) const { return transIbView_[f]; }
     uint8_t* IndexMapped(UINT f) const { return transIbMapped_[f]; }
     uint32_t* TriMatMapped(UINT f) const { return triMatMapped_[f]; }
     UINT FirstTransBufIndex() const { return firstTransBufIndex_; }
@@ -63,18 +64,18 @@ private:
     void ReleaseFrameBuffers(UINT frame);
 
     bool                  preservedFrame_[kFrames] = {false, false};
-    ID3D12DescriptorHeap* srvHeap_ = nullptr;
+    rs::rhi::GpuDescriptorHeap* srvHeap_ = nullptr;
     UINT                   srvSize_ = 0;
     UINT                   firstTransBufIndex_ = 0;
 
-    Microsoft::WRL::ComPtr<ID3D12Resource> transIb_[kFrames];
+    Microsoft::WRL::ComPtr<rs::rhi::GpuResource> transIb_[kFrames];
     uint8_t*                                transIbMapped_[kFrames] = {};
-    D3D12_INDEX_BUFFER_VIEW                 transIbView_[kFrames] = {};
+    rs::rhi::GpuIndexBufferView                 transIbView_[kFrames] = {};
 
-    Microsoft::WRL::ComPtr<ID3D12Resource> triMatBuf_[kFrames];
+    Microsoft::WRL::ComPtr<rs::rhi::GpuResource> triMatBuf_[kFrames];
     uint32_t*                               triMatMapped_[kFrames] = {};
 
-    Microsoft::WRL::ComPtr<ID3D12Resource> matDataBuf_[kFrames];
+    Microsoft::WRL::ComPtr<rs::rhi::GpuResource> matDataBuf_[kFrames];
     MatData*                                matDataMapped_[kFrames] = {};
     std::vector<MatData>                    matDataCpu_;
 

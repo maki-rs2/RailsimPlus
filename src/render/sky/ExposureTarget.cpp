@@ -61,7 +61,7 @@ bool ExposureTarget::Init(const rs::rhi::Device& device, const rs::rhi::SrvHeap&
     if (FAILED(impl->device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
                                                      kShaderReadState, nullptr,
                                                      IID_PPV_ARGS(&impl->resource)))) {
-        spdlog::error("[exposure_target] resource");
+        spdlog::error("[exposure_target] リソースの作成に失敗しました");
         return false;
     }
 
@@ -69,7 +69,7 @@ bool ExposureTarget::Init(const rs::rhi::Device& device, const rs::rhi::SrvHeap&
     rtvHeapDesc.NumDescriptors = 1;
     rtvHeapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
     if (FAILED(impl->device->CreateDescriptorHeap(&rtvHeapDesc, IID_PPV_ARGS(&impl->rtvHeap)))) {
-        spdlog::error("[exposure_target] rtv heap");
+        spdlog::error("[exposure_target] RTVヒープの作成に失敗しました");
         return false;
     }
     D3D12_RENDER_TARGET_VIEW_DESC rtvDesc = {};

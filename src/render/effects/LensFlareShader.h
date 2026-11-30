@@ -47,7 +47,7 @@ cbuffer FlareConstants : register(b0) {
     float gFlareHdrIntensity;
     float gWhiteoutHdrLevel;
     uint gSunAtmosphere;  // 0でない: 太陽の光源に透過率LUTの色と強さを掛ける
-    float gPad2;
+    uint gSunCloud;       // 0でない: 太陽の可視度に雲の透過率(t12)を掛ける
 };
 
 struct Light { float3 position; uint atInfinity; };
@@ -70,13 +70,14 @@ Texture2D<float4> gTex5 : register(t8);
 Texture2D<float4> gTex6 : register(t9);
 Texture2D<float4> gTex7 : register(t10);
 Texture2D<float4> gTransmittance : register(t11);
+Texture2D<float4> gCloudSun : register(t12);
 SamplerState gSampler : register(s0);
 
 // 光源の可視度(0〜1)。光源が画面の外(クリップの外・カメラの後ろ)なら1。画面の外のサンプル点は「見える」とする。
 // 無限遠(太陽)は、シーンの深度が遠面でない点を遮蔽とみなす。そうでない光源(灯具)は、光源より手前(Reversed-Zで
 // 深度が大きい)にシーンがあれば遮蔽とみなす。光源自身のメッシュには遮られないよう、光源をカメラ側へ
 // 距離の gDepthToleranceRel 倍だけ寄せた点の深度と比べる。
-float LightVisibility(Light light) {
+float LightDepthVisibility(Light light) {
     float4 clip = mul(float4(light.position, 1.0), gViewProj);
     if (clip.w <= 0.0) return 1.0;
     float2 ndc = clip.xy / clip.w;
@@ -104,6 +105,12 @@ float LightVisibility(Light light) {
         visible += occluded ? 0.0 : 1.0;
     }
     return visible / (float)SAMPLE_COUNT;
+}
+// 深度による可視度に、太陽(無限遠)なら雲の透過率を掛ける。
+float LightVisibility(Light light) {
+    float visibility = LightDepthVisibility(light);
+    if (light.atInfinity != 0 && gSunCloud != 0) visibility *= gCloudSun.Load(int3(0, 0, 0)).r;
+    return visibility;
 }
 
 struct ElementVSOut {

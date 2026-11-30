@@ -6,6 +6,8 @@
 //
 #pragma once
 
+#include "../../core/LayoutWarning.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -28,7 +30,7 @@ struct FormationCarSpec {
 // (プラグインを読めなかった車両は件数が分からないので偽にする)。folder は警告の文言に使う。
 void ApplyFormationCarSpec(PluginSelector& selector, size_t defIndex, size_t carIndex, const std::string& folder,
                            bool reverse, const std::vector<int32_t>& switchOptions, bool checkSwitchCount,
-                           std::vector<std::string>& warnings);
+                           std::vector<rs::core::LayoutWarning>& warnings);
 
 // folder を AddPath で編成(defIndex)の末尾へ1両足し、反転とスイッチ確定値を適用する。
 // 保存済みスイッチ確定値の件数がプラグイン側のDefineSwitch件数と食い違う場合は
@@ -37,9 +39,12 @@ void ApplyFormationCarSpec(PluginSelector& selector, size_t defIndex, size_t car
 // (FormationCar::unresolved)として編成に足す。warnings には理由を記録し、
 // 戻り値はfalseにする(Train種別でない場合は編成に足さずfalse)。
 // 戻り値は、プラグインを読めて車両を足せたか。
+// TrainPluginが空の車両を飛ばすときに warnings へ入れる文言。
+inline constexpr const char* kEmptyTrainPluginWarning = "プラグインが指定されていない車両があります";
+
 bool AddFormationCar(PluginSelector& selector, size_t defIndex, const std::string& folder,
                      bool reverse, const std::vector<int32_t>& switchOptions,
-                     std::vector<std::string>& warnings);
+                     std::vector<rs::core::LayoutWarning>& warnings);
 
 // installRootUtf8 配下 Train/<trainPlugin> を解決し、formationName の Formation を
 // 新規追加して各車両を AddPath する。TrainPluginが空の車両は warnings へ記録して
@@ -49,6 +54,6 @@ bool AddFormationCar(PluginSelector& selector, size_t defIndex, const std::strin
 size_t BuildFormationFromPlugins(PluginSelector& selector, const std::string& formationName,
                                    const std::vector<FormationCarSpec>& cars,
                                    const std::string& installRootUtf8,
-                                   std::vector<std::string>& warnings, size_t* outDefIndex = nullptr);
+                                   std::vector<rs::core::LayoutWarning>& warnings, size_t* outDefIndex = nullptr);
 
 } // namespace rs::app

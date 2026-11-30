@@ -7,8 +7,6 @@
 
 #include <spdlog/spdlog.h>
 
-#include "imgui.h"
-#include "imgui_impl_dx12.h"
 
 #include "../../render/postprocess/TonemapMath.h"
 #include "../../render/resource/RenderTuning.h"
@@ -83,6 +81,7 @@ void App::RenderTimed(const CameraView& cam, bool skipMeshPass, CpuRenderBreakdo
     ctx.flags.Set(FramePassFlag::HdrReady, hdrTarget_.Ready());
     ctx.flags.Set(FramePassFlag::EnvironmentUpdate, renderer_.ShouldUpdateEnvironment(skipMeshPass));
     ctx.flags.Set(FramePassFlag::RmlUi, rmlUiIntegration_ != nullptr);
+    ctx.flags.Set(FramePassFlag::CloudInputs, renderer_.CloudInputsReady());
 
     breakdown.overlayPolylines = static_cast<double>(debugDrawList_.Polylines().size());
     for (const rs::core::DebugPolyline& line : debugDrawList_.Polylines())
@@ -104,6 +103,24 @@ void App::RenderTimed(const CameraView& cam, bool skipMeshPass, CpuRenderBreakdo
     debugDrawList_.Clear();
 }
 
+// トーンマップの曲線は空の種類に関係なく設定どおり。tonemap_ の設定は書き換えない(サムネイルが共用するため)。
+// ブルームの調整値と露出は、読み直した調整値に追従できるよう毎フレーム取り直す(露出はこのコピーだけ上書きする)。
+void App::RecordPostProcessPass(FramePassContext& ctx) {
+    const rs::rhi::CommandList& commandList = ctx.commandList;
+    ID3D12GraphicsCommandList* cmdList = ctx.ft.cmdList;
+    GpuFrameTimer* timer = ctx.ft.timer;
+    const rs::render::RenderTuning& frameTuning = rs::render::RenderTuning::Embedded();
+    postProcess_.SetTuning({frameTuning.bloomStrength, frameTuning.bloomThreshold, frameTuning.bloomScatter});
+    rs::render::TonemapParams tonemapParams = tonemap_.Params();
+    tonemapParams.exposure = rs::render::TonemapExposureFromTuning(frameTuning);
+    // ブルームの重みも同じ露出を読む。
+    if (photoExposureMultiplier_) tonemapParams.exposure = *photoExposureMultiplier_;
+    GpuStageTimer stageTimer(timer, cmdList);
+    postProcess_.Record(commandList, *ctx.sceneTarget, tonemap_, tonemapParams,
+                        rs::rhi::CpuDescriptor{ctx.ft.sceneRtv.ptr}, &stageTimer,
+                        cameraFinder_.has_value() ? &*cameraFinder_ : nullptr);
+}
+
 void App::RecordFramePass(FramePassId id, FramePassContext& ctx) {
     const rs::rhi::CommandList& commandList = ctx.commandList;
     ID3D12GraphicsCommandList* cmdList = ctx.ft.cmdList;
@@ -120,6 +137,9 @@ void App::RecordFramePass(FramePassId id, FramePassContext& ctx) {
         ctx.environmentRecorded |= renderer_.UpdateAtmosphere(commandList, ctx.cam);
         break;
     }
+    case FramePassId::CloudWeather:
+        renderer_.RecordCloudWeather(commandList, timer);
+        break;
     case FramePassId::AerialPerspective: {
         const ScopedAccumulate environmentScope(ctx.breakdown.environmentUpdateMs);
         ctx.environmentRecorded |= renderer_.UpdateAerialPerspective(commandList, ctx.cam, width, height);
@@ -153,6 +173,9 @@ void App::RecordFramePass(FramePassId id, FramePassContext& ctx) {
         break;
     case FramePassId::Sky:
         renderer_.RecordSky(commandList);
+        break;
+    case FramePassId::Cloud:
+        renderer_.RecordCloud(commandList, timer);
         break;
     case FramePassId::Prepass:
         renderer_.RecordPrepass(commandList, timer);
@@ -206,25 +229,9 @@ void App::RecordFramePass(FramePassId id, FramePassContext& ctx) {
     case FramePassId::LuminanceMeter:
         renderer_.RecordLuminanceMeter(commandList, *ctx.sceneTarget);
         break;
-    // プラグインの空が有効で、空パスが実際に描かれるときはトーンマップを通さない(パススルー)。
-    // それ以外は設定どおり(ACES、--setting tonemap=off ならパススルー)。
-    // tonemap_ の設定は書き換えない(サムネイルが共用するため)。
-    // ブルームの調整値と露出は、読み直した調整値に追従できるよう毎フレーム取り直す(露出はこのコピーだけ上書きする)。
-    case FramePassId::PostProcess: {
-        const rs::render::RenderTuning& frameTuning = rs::render::RenderTuning::Embedded();
-        postProcess_.SetTuning({frameTuning.bloomStrength, frameTuning.bloomThreshold, frameTuning.bloomScatter});
-        rs::render::TonemapParams tonemapParams = tonemap_.Params();
-        tonemapParams.exposure = rs::render::TonemapExposureFromTuning(frameTuning);
-        // 撮影カメラの露出。ブルームの重みはこの露出を読むので、ここで掛ければ両方に反映される。
-        if (photoExposureMultiplier_) tonemapParams.exposure *= *photoExposureMultiplier_;
-        if (renderer_.PluginSkyActive() && renderer_.ShouldDrawSky(ctx.skipMeshPass))
-            tonemapParams.mode = rs::render::TonemapMode::Off;
-        GpuStageTimer stageTimer(timer, cmdList);
-        postProcess_.Record(commandList, *ctx.sceneTarget, tonemap_, tonemapParams,
-                            rs::rhi::CpuDescriptor{ctx.ft.sceneRtv.ptr}, &stageTimer,
-                            cameraFinder_.has_value() ? &*cameraFinder_ : nullptr);
+    case FramePassId::PostProcess:
+        RecordPostProcessPass(ctx);
         break;
-    }
     // F12の3Dだけスクリーンショット: トーンマップ後・UI描画前のバックバッファ(RENDER_TARGET状態)を読み戻す。
     case FramePassId::SceneCapture:
         gpu_.RecordSceneOnlyCaptureIfRequested(commandList);
@@ -233,32 +240,20 @@ void App::RecordFramePass(FramePassId id, FramePassContext& ctx) {
         cmdList->OMSetRenderTargets(1, &ctx.ft.uiRtv, FALSE, nullptr);
         const ScopedAccumulate overlayScope(ctx.breakdown.overlay2dMs);
         if (timer) timer->Begin(cmdList, kGpuRegionOverlay2D);
-        // UIを隠している間は、世界に重ねる2D注記も描かない。
-        if (rmlUiIntegration_ == nullptr || !rmlUiIntegration_->UiHidden()) {
+        // UIを隠している間と、読込中の幕を出している間は、世界に重ねる2D注記を描かない
+        // (読込が始まる前のフレームもエディタは線路の線やノードの点を積むので、幕の上に透けて見える)。
+        if (rmlUiIntegration_ == nullptr || (!rmlUiIntegration_->UiHidden() && !rmlUiIntegration_->LoadingVisible())) {
             renderer_.RecordOverlay2D(cmdList, ctx.ft.uiRtv, debugDrawList_, ctx.cam, width, height, ctx.ft.frameIndex);
         }
         if (timer) timer->End(cmdList, kGpuRegionOverlay2D);
         break;
     }
-    // RmlUi統合(--rmlui-proto専用)。Overlay2Dの直後・ImGuiのRenderより前に記録する。RmlUiは描画のたびに
-    // 自前のSRVヒープへSetDescriptorHeapsするため、直後に共有ヒープへ戻す(ImGui_ImplDX12_RenderDrawDataは
-    // SetDescriptorHeapsを自分で呼ばないため)。
+    // Overlay2Dの直後、Present前にUIを記録する。
     case FramePassId::RmlUi: {
         const ScopedAccumulate rmlUiScope(ctx.breakdown.rmlUiRecordMs);
         rmlUiIntegration_->RecordFrame(ctx.ft.frameIndex, ctx.ft.uiRtv);
         ID3D12DescriptorHeap* heaps[] = {gpu_.SrvHeap()};
         cmdList->SetDescriptorHeaps(1, heaps);
-        break;
-    }
-    // ImGui(Present前のバリア/読み戻しを行うEndFrame()の前に描く)。
-    case FramePassId::Imgui: {
-        const ScopedAccumulate imguiScope(ctx.breakdown.imguiRecordMs);
-        if (timer) timer->Begin(cmdList, kGpuRegionImgui);
-        ImGui::Render();
-        if (rmlUiIntegration_ == nullptr || !rmlUiIntegration_->UiHidden()) {
-            ImGui_ImplDX12_RenderDrawData(ImGui::GetDrawData(), cmdList);
-        }
-        if (timer) timer->End(cmdList, kGpuRegionImgui);
         break;
     }
     case FramePassId::Count:

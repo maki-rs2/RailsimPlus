@@ -7,7 +7,7 @@
 
 #include "../../core/DebugDraw.h"
 #include "../../editor/tool/Editor.h"
-#include "../entry/SlowSectionLog.h"
+#include "../diagnostics/SlowSectionLog.h"
 #include "../gpu/App.h"
 #include "../plugin_session/LayoutSession.h"
 #include "../scene/SceneRenderer.h"
@@ -17,6 +17,7 @@
 #include "TrainPlacementHighlight.h"
 #include "ViewportOverlayGeometry.h"
 #include "ViewportPierBatchPlan.h"
+#include "ViewportPointer.h"
 #include "ViewportSectionOverlay.h"
 #include "ViewportWireEditOverlay.h"
 
@@ -60,9 +61,9 @@ void UpdatePlacementHighlightSlots(const EditorViewportContext& ctx) {
                 if (plan.skip) return deactivate();
                 ZeroPierWorldY(world);
                 uploadKey = plan.key;
-                meshFound = ctx.sceneRenderer.TryGetPierAssemblyMesh(folder, plan.roundedHeight, ctx.log, &mesh);
+                meshFound = ctx.sceneRenderer.TryGetPierAssemblyMesh(folder, plan.roundedHeight, &mesh);
             } else {
-                meshFound = ctx.sceneRenderer.TryGetTrackPluginAssemblyMesh(folder, ctx.log, &mesh);
+                meshFound = ctx.sceneRenderer.TryGetTrackPluginAssemblyMesh(folder, &mesh);
             }
             if (!meshFound || mesh == nullptr || mesh->vertices.empty()) return deactivate();
             if (editor.highlightUploadedKey[slot] != uploadKey) {
@@ -158,7 +159,7 @@ void DrawCenterlines(const EditorViewportContext& ctx) {
     const OverlayColorTuning& colors = OverlayColorTuning::Embedded();
     for (const std::pair<const rs::world::Guid, rs::world::TrackEdge>& entry : ctx.editor.graph.edges) {
         const rs::world::TrackEdge& edge = entry.second;
-        if (!edge.centerlineOnly) continue;
+        if (!rs::world::IsCenterlineOnlyEdge(edge)) continue;
         const bool selected = ctx.editor.IsEdgeSelected(entry.first);
         const bool hovered = entry.first == ctx.editor.hoveredEdge;
         const uint32_t color = selected ? colors.edgeSelected :
@@ -173,9 +174,9 @@ void DrawCenterlines(const EditorViewportContext& ctx) {
 } // namespace
 
 void DrawEditorOverlay(const EditorViewportContext& ctx, const ViewProjResult& viewProj,
-                       float mouseX, float mouseY) {
+                       const ViewportPointer& pointer) {
     UpdatePlacementHighlightSlots(ctx);
-    DrawBoxSelect(ctx.editor);
+    DrawBoxSelect(ctx.editor, ctx.app.DebugDrawList());
     if (!GetViewModeTraits(ctx.viewMode).trackOverlay) {
         ctx.lastArcPreview = rs::editor::PlacePreview{};
         return;
@@ -189,7 +190,13 @@ void DrawEditorOverlay(const EditorViewportContext& ctx, const ViewProjResult& v
         ctx.lastArcPreview = rs::editor::PlacePreview{};
         return;
     }
-    DrawArcToolPreviewGeometry(ctx, viewProj, mouseX, mouseY);
+    DrawArcToolPreviewGeometry(ctx, viewProj, pointer.position.x, pointer.position.y);
+    if (pointer.centered) {
+        const OverlayLineTuning& tuning = OverlayLineTuning::Embedded();
+        ctx.app.DebugDrawList().AddScreenCircle(
+            {pointer.position.x, pointer.position.y}, tuning.snapCursorRadiusPx,
+            MakeTopStyle(OverlayColorTuning::Embedded().layingAnchor, tuning.nodeLineWidthPx));
+    }
     DrawSectionOverlay(ctx, viewProj);
 }
 } // namespace rs::app

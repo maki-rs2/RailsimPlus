@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../../core/LayoutWarning.h"
+
 #include <string>
 #include <vector>
 
@@ -34,6 +36,6 @@ struct ConvertedPlatformRoutines {
 rs::world::PlatformRoutineElement ConvertDiaElement(const Rs2DiaElement& sourceElement);
 
 ConvertedPlatformRoutines ConvertDiaRoutineToPlatformRoutine(const Rs2DiaInst& diaInst,
-                                                              std::vector<std::string>& warnings);
+                                                              std::vector<rs::core::LayoutWarning>& warnings);
 
 } // namespace rs::legacy_layout

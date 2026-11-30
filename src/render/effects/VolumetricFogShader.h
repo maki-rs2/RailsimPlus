@@ -8,6 +8,7 @@
 //   奥行きの割り方・積分  VolumetricFogMath.h
 //   密度                  MeshFogShader.h の高さフォグ・HeightFogMath.h
 //   定数の並び            VolumetricFogPass.cpp の VolumetricFogConstants
+//   ローカルライトの格子  LocalLightGridShader.h(メッシュと共用)。光源の単位はメッシュと同じ
 // 注入はセルの中のずらした位置で標本を取り、前フレームの注入の結果と混ぜる(ジッタと履歴でノイズと段をならす)。
 // 単位はメッシュのシェーダと同じ。太陽の放射照度は π × 太陽色、環境光は拡散キューブの値(放射照度 ÷ π)。
 //
@@ -15,10 +16,14 @@
 
 #include <string>
 
+#include "../shadow/CloudShadowShader.h"
 #include "../shadow/ShadowShader.h"
 #include "../sky/AtmosphereShader.h"
 #include "../sky/ExposureShader.h"
 #include "../sky/SunColorShader.h"
+#include "../sky/AmbientLightShader.h"
+#include "LocalLightBuffer.h"
+#include "LocalLightGridShader.h"
 #include "VolumetricFogCommonShader.h"
 
 namespace rs::render {
@@ -33,7 +38,9 @@ cbuffer VolumetricFogConstants : register(b0) {
     float4 gFog;               // x=基準の高さの密度 y=密度が1/eになる高さ z=基準の高さ w=霧の反射率
     float gAmbientScale;       // 拡散キューブに掛ける倍率
     uint3 gGrid;               // 格子の大きさ
-    uint4 gAdaptation;         // x=暗順応の結果のSRV絶対番号 y=標準の空の暗順応が有効か zw=未使用
+    uint2 gAdaptation;         // x=暗順応の結果のSRV絶対番号 y=標準の空の暗順応が有効か
+    uint gLocalLightSrv;       // ローカルライトの生バッファのSRV絶対番号(0=光源なし)
+    uint gLocalLightMax;       // 1セルで計算する光源の件数の上限(0=計算しない)
     uint gDiffuseCubeIdx;
     uint gTransmittanceIdx;
     uint gScatterSrvIdx;
@@ -41,9 +48,11 @@ cbuffer VolumetricFogConstants : register(b0) {
     uint gIntegratedUavIdx;
     uint gHistorySrvIdx;       // 前フレームの注入の結果
     float gHistoryWeight;      // 履歴を混ぜる割合(0=履歴なし)
-    float gPadding;
-    float4 gJitter;            // xyz=セルの中のずれ[セル]
+    float gLocalLightCellSize; // ローカルライトの格子のマスの大きさ[m]
     row_major float4x4 gPrevViewProj; // 前フレームの viewProj(ジッタなし)
+    float3 gJitter;            // セルの中のずれ[セル]
+    float gLocalLightOriginX;  // ローカルライトの格子の原点X
+    float gLocalLightOriginZ;  // ローカルライトの格子の原点Z
 };
 SamplerState gLinearSmp : register(s1);
 )HLSL";
@@ -66,9 +75,9 @@ float FogDensity(float height) {
     return gFog.x * exp(-exponent);
 }
 
-// セルから太陽が見える割合(1=日なた)。セルには面が無いので、1タップで引き、法線のずらしは要らない。
+// カスケード影でセルから太陽が見える割合(1=日なた)。セルには面が無いので、1タップで引き、法線のずらしは要らない。
 // 影の距離の外と、シャドウマップの範囲の外は日なた。
-float SunVisibility(float3 wpos, float viewDepth) {
+float CascadeSunVisibility(float3 wpos, float viewDepth) {
     float distanceFade = saturate((gShadowParams2.x - length(wpos - gCameraAndDistance.xyz)) /
                                   max(gShadowParams2.x - gShadowParams2.y, 1.0e-3));
     if (distanceFade <= 0.0) return 1.0;
@@ -80,6 +89,51 @@ float SunVisibility(float3 wpos, float viewDepth) {
     Texture2DArray<float> shadowMap = gBindlessTex2DArrR[gShadowIndex.x];
     float visibility = shadowMap.SampleCmpLevelZero(gShadowSmp, float3(uv, cascade), clip.z);
     return 1.0 - (1.0 - visibility) * distanceFade;
+}
+// セルから太陽が見える割合。雲の影は影の距離の外にも掛ける(雲の隙間から差す光の筋になる)。
+float SunVisibility(float3 wpos, float viewDepth) {
+    return CascadeSunVisibility(wpos, viewDepth) *
+           CloudShadowAt(wpos, gToSun.xyz, gCloudShadowArea, gCloudShadowIndex, gLinearSmp);
+}
+
+// ローカルライト(灯具・自己発光の面)が セルへ入れる光。返す値は、位相関数を掛けた後の散乱の強さ
+// (太陽の kPi × 太陽色 × 位相関数と同じ単位)。影は掛けない(霧に遮蔽は無く、壁の向こうへも光の筋が通る)。
+// 暗順応の倍率は掛けない(灯具と発光は、表示の明るさの基準で決めてある)。
+float3 LocalLightFogScatter(float3 wpos, float3 viewDir) {
+    float3 total = float3(0.0, 0.0, 0.0);
+    if (gLocalLightMax == 0u) return total;
+    LocalLightGridParams grid;
+    grid.srv = gLocalLightSrv;
+    grid.cellsOffset = kLocalLightCellsOffset;
+    grid.indicesOffset = kLocalLightIndicesOffset;
+    grid.side = kLocalLightGridSide;
+    grid.origin = float2(gLocalLightOriginX, gLocalLightOriginZ);
+    grid.cellSize = gLocalLightCellSize;
+    uint2 cell = LocalLightCellAt(grid, wpos);
+    // 番号の一覧はそのマスから見た重要度の高い順なので、先頭から上限までを計算する。
+    uint count = min(cell.y, gLocalLightMax);
+    for (uint i = 0u; i < count; ++i) {
+        LocalLightData light;
+        [branch] if (!LoadLocalLightReaching(grid, cell.x + i, wpos, light)) continue;
+        float3 toLight;
+        float3 illuminance;  // 光源がセルへ届ける照度
+        if (IsRectangleLight(light.cosOuter)) {
+            // 中心の点の光源とみなす。照度 = 面の明るさ × 面積 × 放射の余弦 ÷ 距離²。
+            float3 offset = light.position - wpos;
+            float distanceSq = dot(offset, offset);
+            toLight = offset * rsqrt(max(distanceSq, 1e-8));
+            float area = 4.0 * length(light.halfU) * length(light.halfV);
+            float emission = saturate(dot(light.direction, -toLight));
+            illuminance = light.color * (area * emission * LocalLightWindow(distanceSq, light.range) /
+                                         max(distanceSq, light.minDistanceSq));
+        } else {
+            float3 color;  // 照度 ÷ π
+            SpotLightAt(light, wpos, toLight, color);
+            illuminance = kPi * color;
+        }
+        total += illuminance * VolumetricFogPhase(dot(viewDir, toLight), gForward.w);
+    }
+    return total;
 }
 
 [numthreads(4, 4, 4)]
@@ -93,15 +147,15 @@ void CSInject(uint3 id : SV_DispatchThreadID) {
     float density = FogDensity(wpos.y);
 
     TextureCube<float4> diffuseCube = gBindlessTexCube[gDiffuseCubeIdx];
-    float3 ambient = gAmbientScale * diffuseCube.SampleLevel(gLinearSmp, float3(0.0, 1.0, 0.0), 0).rgb *
-                     IblExposureCorrection();
+    float3 ambient = StandardSkyAmbientLight(diffuseCube, gLinearSmp, gAmbientScale, IblExposureCorrection());
 
     Texture2D<float4> transmittance = gBindlessTex2D[gTransmittanceIdx];
     float3 sunColor = SunLightFromTransmittance(transmittance, gLinearSmp, gToSun.xyz) * AdaptationGainFromTexture();
     float cosTheta = dot(normalize(ray), gToSun.xyz);
     float3 sun = kPi * sunColor * VolumetricFogPhase(cosTheta, gForward.w) * SunVisibility(wpos, viewDepth) * gToSun.w;
 
-    float4 current = float4(density * gFog.w * (ambient + sun), density);
+    float3 local = LocalLightFogScatter(wpos, normalize(ray));
+    float4 current = float4(density * gFog.w * (ambient + sun + local), density);
 
     // 同じ世界の位置を前フレームの格子で引く。格子の外なら今フレームだけを使う。
     float weight = 0.0;
@@ -154,9 +208,17 @@ void CSIntegrate(uint3 id : SV_DispatchThreadID) {
 }
 )HLSL";
 
+// ローカルライトの格子の固定値(C++ の定数をそのまま HLSL へ入れる。ルート定数の数に余裕が無いので定数で渡さない)。
+inline std::string BuildVolumetricFogLocalLightConstants() {
+    return "static const uint kLocalLightCellsOffset = " + std::to_string(LocalLightBuffer::kCellsOffset) +
+           "u;\nstatic const uint kLocalLightIndicesOffset = " + std::to_string(LocalLightBuffer::kIndicesOffset) +
+           "u;\nstatic const uint kLocalLightGridSide = " + std::to_string(kLocalLightGridSide) + "u;\n";
+}
+
 inline std::string BuildVolumetricFogShader() {
     return BuildAtmosphereConstantsShader() + kTransmittanceUvShader + kSunColorShader + kVolumetricFogConstantsShader +
-           kShadowConstantsShader + kExposureShader + kVolumetricFogCommonShader + kVolumetricFogBodyShader;
+           kShadowConstantsShader + kExposureShader + kAmbientLightShader + kVolumetricFogCommonShader + kCloudShadowShader +
+           BuildVolumetricFogLocalLightConstants() + kLocalLightGridShader + kVolumetricFogBodyShader;
 }
 
 } // namespace rs::render

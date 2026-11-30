@@ -28,9 +28,11 @@ struct PlatformChain {
 // scanStart から進行方向へ見た platform のチェーンを解決する。entryEdge は
 // FindForwardEdge が返した最初の番線edge。長さはどこにもキャッシュせず毎回ライブな
 // edge幾何から算出する(edge編集で長さが変わるため。TrackGraph外に持つとUndoが
-// 守れない)。純関数でgraphを書き換えない。
+// 守れない)。純関数でgraphを書き換えない。slotOverrideは列車ごとの決定済み開通先で、番線を探した
+// 前方走査と同じものを渡す(渡さないと、決定と開通が違う分岐の先の番線をたどれない)。
 PlatformChain ResolvePlatformChain(const TrackGraph& graph, const PlatformStopInfo& platform,
-                                   TrackPosition scanStart, Guid entryEdge, double maxSearchM);
+                                   TrackPosition scanStart, Guid entryEdge, double maxSearchM,
+                                   const NodeSlotOverride* slotOverride = nullptr);
 
 // 停止位置基準を RailSim II 停止目標式の正規化Offsetへ変換する。
 // 番線チェーンは進行方向で解決されるため、前基準は編成先頭を進行方向側の番線端へ揃える

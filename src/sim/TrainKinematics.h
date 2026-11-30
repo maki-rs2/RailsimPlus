@@ -19,9 +19,6 @@ namespace rs::sim {
 
 // 編成の走行状態（tick 毎に更新される可変状態）。
 struct TrainKinematics {
-    // 手動の目標速度入力は、前進・後退に同じ上限[km/h]を使う。
-    static constexpr float kMaxTargetSpeedKmh = 160.0f;
-
     rs::world::TrackPosition head; // 先頭車 FrontLimit の軌道位置
     double speed = 0.0;            // [m/s]（負=後退方向）
     double targetSpeed = 0.0;      // [m/s]（外部からのみ書き込む。負=後退方向）

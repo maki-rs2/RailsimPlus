@@ -131,6 +131,9 @@ public:
     void RescanSceneChoices();
     // シーン画面の一覧をセッションから作り直す。変わったときだけtrue。
     bool FillScenePanel(workspace::ScenePanelPresentation& panel);
+    // 今のシーンの地形(Surface)の配置物のguid。地形が無ければNilGuid。
+    // 地形はビューポートで選べないので、シーン画面からスイッチを編集するときに使う。
+    rs::world::Guid ActiveSurfaceEntity() const;
     LayoutSceneViewModel SceneViewModel() const;
     LayoutDocumentViewModel DocumentViewModel() const;
 
@@ -146,14 +149,22 @@ public:
 
     // 読込ジョブの進み具合(進捗表示用)。
     LayoutLoadProgress LoadProgress() const;
-    // 読込の予約が入っている間か、読込ジョブが進んでいる間(新しい読込・保存の要求を受けられない)。
+    // 読込の予約が入っている間か、読込ジョブと続きの配置の登録が進んでいる間(新しい読込・Scene操作・
+    // 保存の要求を受けない)。
     bool IsLoading() const;
-
+    // 「読込中」の表示を出すか。レイアウトの読込・新規・Sceneの切替・追加・削除で配置物が入れ替わったあとの
+    // 読込ジョブの間だけ真(予約の読込も含む)。列車の配置やスイッチの変更でも読込ジョブは動くが、
+    // そちらは画面に出さない(IsLoadingは、どの読込ジョブでも真になる)。
+    bool IsLayoutLoading() const;
+    // 配置物の入れ替えで始まる読込ジョブを、表示の対象として待ち始める(Sceneの切替・追加・削除から呼ぶ)。
+    void MarkLayoutScaleJob();
+    // 毎フレーム1回、読込ジョブの進み具合から、表示の対象のジョブが済んだかを更新する。
+    void UpdateLayoutJobPhase();
     // 読込予約が入っているか(UIが「読込中」表示を出すかの判定に使う)。
     bool HasPendingLoad() const;
 
     // 「読込中」インジケータが実際にこのフレームで描画されたことを記録する
-    // (DrawPendingLayoutLoadIndicatorから呼ぶ。フレーム末尾のPresentで画面に
+    // (読込中の表示を更新するときに呼ぶ。フレーム末尾のPresentで画面に
     // 出た後のフレームでなければTickPendingLoad()は実処理へ進めない)。
     void MarkPendingLoadIndicatorShown();
 
@@ -182,7 +193,8 @@ private:
                                    const std::string& savedPathUtf8, const std::string& displayNameUtf8);
 
     // プラグイン参照を解決するルート候補(優先度順。設定のルートと実行ファイルのフォルダ)。
-    std::vector<std::string> PluginRootCandidates() const;
+    // derivedRootUtf8 は、読み込むファイルから導いたルート(.rs2 のインストール先)で、あれば先頭に入る。
+    std::vector<std::string> PluginRootCandidates(const std::string& derivedRootUtf8 = {}) const;
 
     LayoutPersistenceRefs refs_;
     ScenePanelSource scenePanelSource_;
@@ -202,6 +214,11 @@ private:
     // 予約の読込を適用したフレームの間だけ真。読込ジョブはこのフレームの後ろで始まるので、
     // それまでの間も IsLoading を真にする(予約は空で、ジョブはまだ動いていない隙間を埋める)。
     bool loadAppliedThisFrame_ = false;
+    // 表示の対象にする読込ジョブの状態。待ち始めてから数フレームのうちにジョブが動き出さなければ、
+    // 動かす物が無かったとして待つのをやめる。
+    enum class LayoutJobPhase { None, AwaitingStart, Running };
+    LayoutJobPhase layoutJobPhase_ = LayoutJobPhase::None;
+    int layoutJobWaitFrames_ = 0;
 };
 
 }  // namespace rs::app

@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <functional>
 #include <iterator>
+#include <magic_enum/magic_enum.hpp>
 
 #include "../workspace/CatalogCheck.h"
 #include "../workspace/EnumIndex.h"
@@ -27,9 +28,10 @@ enum class ThumbnailView {
     LayingSet,          // 敷設プラグインセットの合成(Rail・Tie・Girder・Line を重ねた直線。斜め上から縦長に)
     TrainTemplate,      // 編成テンプレートのカード(編成の全車両を直線に並べ、低い位置の斜め前から編成写真の構図で)
     RailTemplate,       // 敷設テンプレートのカード(LayingSet と同じ合成を、ブラウザのカードの4:3で)
+    SceneryTemplate,    // 情景テンプレートの全個体を斜め上から撮る
 };
 
-inline constexpr std::size_t kThumbnailViewCount = 8;
+inline constexpr std::size_t kThumbnailViewCount = magic_enum::enum_count<ThumbnailView>();
 
 // 何を画面に収めるか。
 enum class ThumbnailFit {
@@ -83,6 +85,8 @@ inline constexpr ThumbnailViewTraits kThumbnailViews[] = {
     {ThumbnailView::TrainTemplate, 't', 15.0f, -1.0f, ThumbnailFit::TrainPhoto, 0.0f, 1.0f, kCardThumbnailWidth,
      kCardThumbnailHeight},
     {ThumbnailView::RailTemplate, 'p', 165.0f, 15.0f, ThumbnailFit::BoundingBox, 15.0f, 1.1f, kCardThumbnailWidth,
+     kCardThumbnailHeight},
+    {ThumbnailView::SceneryTemplate, 'c', 35.0f, 30.0f, ThumbnailFit::BoundingBox, 15.0f, 1.1f, kCardThumbnailWidth,
      kCardThumbnailHeight},
 };
 

@@ -43,7 +43,7 @@ bool MeshDynamicBuffers::CreateInstanceMatOverrideBuffers(ID3D12Device* device, 
     D3D12_RANGE noRead = {0, 0};
     InstanceMatOverride* newMapped = nullptr;
     if (FAILED(newBuf->Map(0, &noRead, reinterpret_cast<void**>(&newMapped)))) {
-        spdlog::error("[mesh] インスタンス材質バッファのMapに失敗しました frame={}", f);
+        spdlog::error("[mesh] インスタンス材質バッファのMapに失敗しました(frame={})", f);
         return false;
     }
 
@@ -76,7 +76,7 @@ bool MeshDynamicBuffers::CreateDynamicMaterialSlotBuffer(UINT f) {
     D3D12_RANGE noRead = {0, 0};
     uint32_t* newMapped = nullptr;
     if (FAILED(newBuf->Map(0, &noRead, reinterpret_cast<void**>(&newMapped)))) {
-        spdlog::error("[mesh] 動的材質スロットバッファのMapに失敗しました frame={}", f);
+        spdlog::error("[mesh] 動的材質スロットバッファのMapに失敗しました(frame={})", f);
         return false;
     }
     std::fill_n(newMapped, count, kInvalidDynamicMaterialSlot);
@@ -127,7 +127,7 @@ void MeshDynamicBuffers::ConfigureDynamicMaterialSlots(const std::vector<uint32_
     hasInstanceMatOverrides_ = !materialIndices.empty();
     for (UINT f = 0; f < kFrames; ++f) {
         if (!CreateDynamicMaterialSlotBuffer(f)) {
-            spdlog::warn("[mesh] gDynamicMaterialSlot buffer rebuild failed (frame {})", f);
+            spdlog::warn("[mesh] gDynamicMaterialSlotバッファの再作成に失敗しました(frame={})", f);
         }
     }
 }
@@ -149,7 +149,7 @@ bool MeshDynamicBuffers::CreatePartWorldBuffer(UINT f, UINT parts, bool withPrev
     D3D12_RANGE noRead = {0, 0};
     uint8_t* newMapped = nullptr;
     if (FAILED(newBuf->Map(0, &noRead, reinterpret_cast<void**>(&newMapped)))) {
-        spdlog::error("[mesh] パーツ行列バッファのMapに失敗しました frame={}", f);
+        spdlog::error("[mesh] パーツ行列バッファのMapに失敗しました(frame={})", f);
         return false;
     }
 
@@ -178,7 +178,7 @@ bool MeshDynamicBuffers::EnsurePartWorldCapacity(ID3D12Device* /*device*/, UINT 
     const UINT grown = partWorldCapacity_[f] == 0 ? requiredParts : partWorldCapacity_[f] * 2;
     const UINT newCapacity = std::max(requiredParts, grown);
     if (!CreatePartWorldBuffer(f, newCapacity, partWorldHasPrev_[f])) {
-        spdlog::warn("[mesh] gPartWorld buffer growth failed (requested {} parts)",
+        spdlog::warn("[mesh] gPartWorldバッファの拡張に失敗しました(要求={}パーツ)",
                      newCapacity);
         return false;
     }

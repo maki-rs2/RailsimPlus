@@ -22,7 +22,7 @@ std::vector<std::string> ListStagedFiles(const fs::path& stagingDirectory) {
 
 } // namespace
 
-bool ApplyUpdateAndRelaunch(const UpdateRestartRequest& request, const UpdateApplyOptions& options) {
+bool ApplyStagedUpdate(const UpdateRestartRequest& request, const UpdateApplyOptions& options) {
     const fs::path installDirectory = request.executablePath.parent_path();
     UpdateApplyRequest apply;
     apply.installDirectory = installDirectory;
@@ -41,20 +41,25 @@ bool ApplyUpdateAndRelaunch(const UpdateRestartRequest& request, const UpdateApp
     std::string error;
     const UpdateApplyStatus status = ApplyUpdate(apply, options, error);
     if (status != UpdateApplyStatus::Applied) {
-        spdlog::error("[update] Update was not applied: {}", error);
+        spdlog::error("[update] 更新を適用できませんでした: {}", error);
         return false;
     }
+    return true;
+}
+
+bool RelaunchUpdatedExecutable(const UpdateRestartRequest& request, const UpdateApplyOptions& options) {
+    const fs::path installDirectory = request.executablePath.parent_path();
     if (LaunchExecutable(request.executablePath, installDirectory, options)) return true;
 
     // 新しい実行ファイルを起動できなかった(ウイルス対策ソフトに隔離された場合など)。その場で戻す。
-    spdlog::error("[update] Could not launch the updated executable; rolling back");
+    spdlog::error("[update] 更新後の実行ファイルを起動できなかったため、元に戻します");
     const UpdateMarkerRead read = ReadUpdateMarker(UpdateMarkerPath(installDirectory));
     if (read.status == UpdateMarkerReadStatus::Ok && RollbackUpdate(installDirectory, read.marker, options)) {
         if (!LaunchExecutable(request.executablePath, installDirectory, options)) {
-            spdlog::error("[update] Could not launch the restored executable");
+            spdlog::error("[update] 元に戻した実行ファイルを起動できませんでした");
         }
     } else {
-        spdlog::error("[update] Rollback after launch failure was incomplete");
+        spdlog::error("[update] 起動失敗後の巻き戻しが完了しませんでした");
     }
     return false;
 }

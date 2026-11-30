@@ -103,8 +103,8 @@ cbuffer EnvBakeConstants : register(b0) {
     float gAdaptBoost;       // 深夜の上乗せ(AtmosphereMath.cpp の NightAdaptationBoost を太陽高度から求めた値)
     float gAdaptDayStart;    // 昼の曲線(AdaptationPS)。RenderTuning の dayAdaptationStart / Exponent
     float gAdaptDayExponent;
-    float gAdaptPad0;
-    float gAdaptPad1;
+    float gCloudExposureCompensation; // 曇って暗くなったぶんを露出で取り戻す割合(AdaptationPS)
+    uint gPhotoExposure;
 };
 
 // 追加テーブル。どれも使わない呼び出しでは別のキューブが入っていて、引かれない。
@@ -209,7 +209,15 @@ float4 AdaptationPS(VSOut i) : SV_TARGET {
     // 約20倍しか明るくないので、照度で合わせると月夜の空が暗く、月のない夜の空が明るく持ち上がって逆転する)。
     float3 skyMean = gSkyMeanCube.SampleLevel(gLinearClamp, float3(1.0, 0.0, 0.0), 0).rgb;
     float e = dot(skyMean, kRec709LuminanceWeights);
-    return float4(ExposureAdaptationGain(e) * max(gAdaptBoost, 1.0), e, 0.0, 1.0);
+    if (gPhotoExposure != 0u) return float4(1.0, e, 0.0, 1.0);
+    // 曇り: 環境ソースの上半球平均を雲を重ねる前(+Y面)と後(-X面)で比べ、暗くなった割合 r の (1/r)^k を掛ける。
+    // 雲を重ねないときは前と後が同じ値になり1。焼き込みの倍率・遠景・写真は前後の両方に入るので比で消える。
+    float clearMean = dot(gSkyMeanCube.SampleLevel(gLinearClamp, float3(0.0, 1.0, 0.0), 0).rgb, kRec709LuminanceWeights);
+    float cloudyMean = dot(gSkyMeanCube.SampleLevel(gLinearClamp, float3(-1.0, 0.0, 0.0), 0).rgb, kRec709LuminanceWeights);
+    float cloudGain = 1.0;
+    if (clearMean > 0.0 && gCloudExposureCompensation > 0.0)
+        cloudGain = pow(clearMean / clamp(cloudyMean, clearMean * 1e-3, clearMean), gCloudExposureCompensation);
+    return float4(ExposureAdaptationGain(e) * max(gAdaptBoost, 1.0) * cloudGain, e, 0.0, 1.0);
 }
 )HLSL";
 
@@ -247,6 +255,20 @@ float4 DownsamplePS(VSOut i) : SV_TARGET {
 }
 
 // 拡散: cosine重み付き半球サンプリングの放射輝度の平均(=放射照度÷π)。pdf = cosθ/π。
+// 環境ソースのミップ0の上半球のコサイン重み付き平均(1画素)。雲を重ねる前と後で測り、曇った割合を暗順応に入れる。
+float4 EnvMeanPS(VSOut i) : SV_TARGET {
+    float3 sum = 0.0;
+    [loop]
+    for (uint s = 0; s < kIblSkyMeanSamples; ++s) {
+        float2 xi = Hammersley(s, kIblSkyMeanSamples);
+        float phi = 2.0 * kPi * xi.x;
+        float cosTheta = sqrt(1.0 - xi.y);
+        float sinTheta = sqrt(xi.y);
+        sum += EnvRadiance(float3(cos(phi) * sinTheta, cosTheta, sin(phi) * sinTheta), 0.0);
+    }
+    return float4(sum / float(kIblSkyMeanSamples), 1.0);
+}
+
 float4 DiffusePS(VSOut i) : SV_TARGET {
     float3 n = CubeFaceDirection(gFace, i.ndc.x, -i.ndc.y);
     float3 t, b;

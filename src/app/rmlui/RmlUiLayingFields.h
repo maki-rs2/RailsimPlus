@@ -4,7 +4,7 @@
 // 入力欄(文字入力・トグル・コンボ)ごとに違うのは、キー名・入力の種類・今の値の書式・
 // 値を読んでTrackLayingActionへ渡す処理だけ。その違いをkLayingFieldsの表にまとめ、
 // RmlUiLayingEditorViewは項目ごとの分岐を持たずに表を引く。文や選択肢の表は
-// TrackLayingText.h(ImGui版と共用)にある。
+// TrackLayingText.hにある。
 //
 #pragma once
 
@@ -33,12 +33,15 @@ struct LayingEditorModel {
     bool canRedo = false;
     // ---- 設定の組(入力欄の表示用。フォーカス中の文字入力欄は更新で上書きしない) ----
     Rml::String angleSnapDegrees;
+    Rml::String heightSnapMeters;
     Rml::String trackCount;
     Rml::String trackSpacing;
     Rml::String transitionLength;
     // コンボの選択中の添字(文字列。<select>のvalueと同じ型に揃える)。
     Rml::String transition;
     bool angleSnapEnabled = false;
+    bool heightSnapEnabled = false;
+    bool cantEnabled = true;
     bool transitionEnabled = false;
     bool trackSpacingDisabled = false;
     // 最小化中(本体を畳んでタイトルバーだけ見せる)。ウィンドウの開閉とは別。
@@ -69,6 +72,8 @@ struct LayingField {
 
 // Toggle/Comboのバインド名。表のキーと、データモデルへの登録・更新で同じ名前を使う。
 inline constexpr const char* kLayingAngleSnapEnabledKey = "layingAngleSnapEnabled";
+inline constexpr const char* kLayingHeightSnapEnabledKey = "layingHeightSnapEnabled";
+inline constexpr const char* kLayingCantEnabledKey = "layingCantEnabled";
 
 std::span<const LayingField> LayingFields();
 // keyの行。無ければnullptr。

@@ -57,7 +57,7 @@ EnvCubeController::Result EnvCubeController::Load(const Request& request, std::s
         result.photoStats = rs::render::ComputeEnvPhotoStats(result.images.specular);
         result.photoStatsMs = ElapsedMs(statsStart);
     }
-    if (result.error.empty() && stopToken.stop_requested()) result.error = "cancelled";
+    if (result.error.empty() && stopToken.stop_requested()) result.error = "キャンセルされました";
     return result;
 }
 
@@ -118,7 +118,7 @@ void EnvCubeController::Apply(Result& result, const ActiveEnv& activeEnv, rs::re
     if (!error.empty()) {
         available_ = false;
         photoStats_ = rs::render::EnvPhotoStats{};
-        spdlog::warn("[env_cube] name={} cannot use the baked cubes: {}", name, error);
+        spdlog::warn("[env_cube] name={}: 焼き込み済みのキューブを使えません: {}", name, error);
         return;
     }
     available_ = true;

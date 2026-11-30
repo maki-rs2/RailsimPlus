@@ -100,7 +100,7 @@ UiThemeSet ParseUiThemeJson(std::string_view json) {
                 }
                 const std::string colorValue = colorIt.value().get<std::string>();
                 if (!IsValidHexColor(colorValue)) {
-                    spdlog::warn("[ui_theme] テーマ'{}'のキー'{}'の値'{}'は#RRGGBB/#RRGGBBAA形式ではありません。無視します",
+                    spdlog::warn("[ui_theme] テーマ'{}'のキー'{}'の値'{}'は#RRGGBB/#RRGGBBAA形式ではないため、無視します",
                                  themeName, colorIt.key(), colorValue);
                     continue;
                 }

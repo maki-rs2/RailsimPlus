@@ -22,24 +22,26 @@ namespace rs::app {
 
 namespace {
 
-bool LoadAndEnsureSceneInstanceBatch(App& app, const std::string& folderUtf8,
-                                     const char* logTag) {
-    PluginSession smokeSession;
-    std::vector<std::string> smokeLog;
-    rs::app::GetParsedPluginCache().LoadInto(smokeSession, folderUtf8, smokeLog);
-    for (const std::string& line : smokeLog) spdlog::info("[{}] {}", logTag, line);
+bool LoadSceneInstanceSession(PluginSession& smokeSession, const std::string& folderUtf8,
+                              const char* logTag) {
+    rs::app::GetParsedPluginCache().LoadInto(smokeSession, folderUtf8);
     if (!smokeSession.plugin.ok || !smokeSession.plugin.hasAssembly) {
-        spdlog::error("[{}] load failed or no assembly mesh: {}", logTag, folderUtf8);
+        spdlog::error("[{}] 読込に失敗したか、組立メッシュがありません: {}", logTag, folderUtf8);
         return false;
     }
 
+    return true;
+}
+
+bool EnsureSceneInstanceBatch(App& app, const PluginSession& smokeSession,
+                              const std::string& folderUtf8, const char* logTag) {
     bool batchOk = false;
     app.RunUploadCommands([&](ID3D12Device* device, DirectX::ResourceUploadBatch& upload) {
         batchOk = app.InstanceBatches().EnsureBatch(device, upload, folderUtf8,
                                                     smokeSession.plugin.assemblyMesh);
     });
     if (!batchOk) {
-        spdlog::error("[{}] EnsureBatch failed for: {}", logTag, folderUtf8);
+        spdlog::error("[{}] EnsureBatchに失敗しました: {}", logTag, folderUtf8);
         return false;
     }
     return true;
@@ -51,7 +53,11 @@ bool SetupSceneInstanceSmoke(App& app, CameraController& camera,
                              const std::string& folderUtf8, int count) {
     // 背景色をバイト値で判定するので、トーンマップはパススルー(HDR配管の確認を兼ねる)。
     app.SetTonemapPassthrough();
-    if (!LoadAndEnsureSceneInstanceBatch(app, folderUtf8, "scene-instance-smoke")) return false;
+    {
+        PluginSession smokeSession;
+        if (!LoadSceneInstanceSession(smokeSession, folderUtf8, "scene-instance-smoke")) return false;
+        if (!EnsureSceneInstanceBatch(app, smokeSession, folderUtf8, "scene-instance-smoke")) return false;
+    }
 
     CameraView smokeView = camera.BuildView();
     const int clampedCount = std::max(1, count);
@@ -67,7 +73,7 @@ bool SetupSceneInstanceSmoke(App& app, CameraController& camera,
             ++placed;
         }
     }
-    spdlog::info("[scene-instance-smoke] placed {} instances in {} batch(es)",
+    spdlog::info("[scene-instance-smoke] {}インスタンスを{}バッチに配置しました",
                 app.InstanceBatches().TotalInstanceCount(),
                 app.InstanceBatches().BatchCount());
     return true;
@@ -98,7 +104,7 @@ std::vector<std::pair<std::string, int>> ParseSceneInstanceSmokeBatchSpec(const 
         try {
             entries.emplace_back(folder, std::stoi(countStr));
         } catch (const std::exception&) {
-            spdlog::warn("[scene-instance-smoke-batch] invalid count in entry, skipped: {}", token);
+            spdlog::warn("[scene-instance-smoke-batch] エントリの個数が不正なため飛ばしました: {}", token);
         }
     }
     return entries;
@@ -108,7 +114,7 @@ bool SetupSceneInstanceSmokeBatch(App& app, CameraController& camera,
                                   const std::vector<std::pair<std::string, int>>& entries) {
     app.SetTonemapPassthrough(); // 背景色をバイト値で判定するため
     if (entries.empty()) {
-        spdlog::error("[scene-instance-smoke-batch] no entries to place");
+        spdlog::error("[scene-instance-smoke-batch] 配置するエントリがありません");
         return false;
     }
 
@@ -121,7 +127,11 @@ bool SetupSceneInstanceSmokeBatch(App& app, CameraController& camera,
         const std::string& folderUtf8 = entries[i].first;
         const int count = entries[i].second;
 
-        if (!LoadAndEnsureSceneInstanceBatch(app, folderUtf8, "scene-instance-smoke-batch")) continue;
+        {
+            PluginSession smokeSession;
+            if (!LoadSceneInstanceSession(smokeSession, folderUtf8, "scene-instance-smoke-batch")) continue;
+            if (!EnsureSceneInstanceBatch(app, smokeSession, folderUtf8, "scene-instance-smoke-batch")) continue;
+        }
 
         const int ex = int(i) % outerSide, ey = int(i) / outerSide;
         const float bandX = smokeView.target[0] + (ex - outerSide * 0.5f) * outerSpacing;
@@ -139,11 +149,11 @@ bool SetupSceneInstanceSmokeBatch(App& app, CameraController& camera,
                 ++placed;
             }
         }
-        spdlog::info("[scene-instance-smoke-batch] {}: placed {} instances", folderUtf8, placed);
+        spdlog::info("[scene-instance-smoke-batch] {}: {}インスタンスを配置しました", folderUtf8, placed);
     }
 
-    spdlog::info("[scene-instance-smoke-batch] total {} instances in {} batch(es) (requested {} "
-                "entries, 旧固定上限kMaxInstanceBatches=8を超えるかを確認)",
+    spdlog::info("[scene-instance-smoke-batch] 合計: {}インスタンス、{}バッチ(要求{}エントリ、"
+                 "旧固定上限kMaxInstanceBatches=8を超えるかを確認)",
                 app.InstanceBatches().TotalInstanceCount(), app.InstanceBatches().BatchCount(),
                 entries.size());
     return app.InstanceBatches().BatchCount() > 0;
@@ -165,11 +175,11 @@ void EvaluateSceneInstanceSmokeCapture(App& app) {
             }
         }
         double ratio = double(nonBg) / (double(capW) * double(capH));
-        spdlog::info("[scene-instance-smoke] non-background pixels: {} / {} ({:.2f}%)",
+        spdlog::info("[scene-instance-smoke] 背景以外の画素: {} / {}({:.2f}%)",
                     nonBg, uint64_t(capW) * capH, ratio * 100.0);
         spdlog::info("[scene-instance-smoke] RESULT: {}", nonBg > 500 ? "PASS" : "FAIL");
     } else {
-        spdlog::error("[scene-instance-smoke] backbuffer capture failed");
+        spdlog::error("[scene-instance-smoke] バックバッファの取得に失敗しました");
         spdlog::info("[scene-instance-smoke] RESULT: FAIL");
     }
     PostQuitMessage(0);

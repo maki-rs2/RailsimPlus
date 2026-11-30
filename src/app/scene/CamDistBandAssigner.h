@@ -37,6 +37,10 @@ public:
     // 平行移動成分。次のDueForUpdateは必ず真になる。
     size_t AddMember(size_t groupIndex, const float position[3]);
 
+    // メンバの位置を差し替える。次のDueForUpdateは必ず真になる。返すのは現在のバッチキーで、
+    // まだ割り当てがなければ空。
+    std::string MoveMember(size_t memberIndex, const float position[3]);
+
     // グループもメンバも割り当ても全部消す。次のDueForUpdateは必ず真になる。
     void Clear();
 

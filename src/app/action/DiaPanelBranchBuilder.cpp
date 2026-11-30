@@ -2,6 +2,7 @@
 // DiaPanelBranchBuilder.cpp
 //
 #include "DiaPanelBranchBuilder.h"
+#include "RoutineListEdit.h"
 
 #include <algorithm>
 #include <limits>
@@ -130,14 +131,6 @@ DiaPanelLayer MakeBranchLayer(DiaPanelLayer base, const LayerSource& source, Blo
     return base;
 }
 
-template <typename Entry, typename Key>
-const Entry* FindEntry(const std::vector<Entry>& entries, Key Entry::*member, const Key& key) {
-    for (const Entry& entry : entries) {
-        if (entry.*member == key) return &entry;
-    }
-    return nullptr;
-}
-
 template <typename Item>
 bool AnyEnabled(const std::vector<Item>& items) {
     return std::any_of(items.begin(), items.end(), [](const Item& item) { return item.enabled; });
@@ -184,11 +177,6 @@ DiaPanelTarget MakeBranchTarget(const DiaPanelBuildInput& input, const rs::world
     target.branch_ = true;
     target.nodeId_ = point.id;
     target.sceneIndex_ = sceneIndex;
-    const std::vector<rs::world::PointSideLinks> sides = rs::world::BuildPointSideLinks(graph, node);
-    for (std::size_t index = 0; index < sides.size(); ++index) {
-        const std::string label = sides.size() == 1 ? "開通先" : "開通先" + std::to_string(index + 1);
-        target.openings_.push_back({label, sides[index].leftActive, sides[index].rightActive});
-    }
     BlockChoiceCache cache{graph, node, {}, false};
     // 層は、ルーチンか条件のどちらかがあれば出す(ルーチンの並びが先、条件だけの層はその後ろ)。
     std::vector<rs::world::Guid> formations;
@@ -206,9 +194,9 @@ DiaPanelTarget MakeBranchTarget(const DiaPanelBuildInput& input, const rs::world
         base.routineKey_ = kDiaFormationLayerKey;
         base.formationId_ = formationId;
         const rs::world::PointFormationRoutine* routine =
-            FindEntry(node.pointFormationRoutines, &rs::world::PointFormationRoutine::formationId, formationId);
+            routine_list_edit::FindByKey(node.pointFormationRoutines, &rs::world::PointFormationRoutine::formationId, formationId);
         const rs::world::PointFormationCondition* conditions =
-            FindEntry(node.pointFormationConditions, &rs::world::PointFormationCondition::formationId, formationId);
+            routine_list_edit::FindByKey(node.pointFormationConditions, &rs::world::PointFormationCondition::formationId, formationId);
         target.layers_.push_back(MakeBranchLayer(
             std::move(base), SourceOf(routine, conditions == nullptr ? nullptr : &conditions->conditions), cache));
     }
@@ -224,9 +212,9 @@ DiaPanelTarget MakeBranchTarget(const DiaPanelBuildInput& input, const rs::world
         base.deletable_ = true;
         base.reorderable_ = true;
         base.routineKey_ = rs::world::TagRoutineLayerKey(tagId);
-        const rs::world::PointTagRoutine* routine = FindEntry(node.pointTagRoutines, &rs::world::PointTagRoutine::tagId, tagId);
+        const rs::world::PointTagRoutine* routine = routine_list_edit::FindByKey(node.pointTagRoutines, &rs::world::PointTagRoutine::tagId, tagId);
         const rs::world::PointTagCondition* conditions =
-            FindEntry(node.pointTagConditions, &rs::world::PointTagCondition::tagId, tagId);
+            routine_list_edit::FindByKey(node.pointTagConditions, &rs::world::PointTagCondition::tagId, tagId);
         target.layers_.push_back(MakeBranchLayer(
             std::move(base), SourceOf(routine, conditions == nullptr ? nullptr : &conditions->conditions), cache));
     }

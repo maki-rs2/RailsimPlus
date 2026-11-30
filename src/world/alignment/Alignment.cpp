@@ -178,24 +178,6 @@ std::vector<TrackNodeSample> SampleAlignment(const std::vector<AlignmentSegment>
     std::vector<TrackNodeSample> out;
     if (curve.empty()) return out;
 
-    // ローカル基底: e_fwd0=起点接線, e_right0=起点右方向(=既存 BuildRailMesh の
-    // +X 円弧規約に対応する軸)。up は e_fwd0×e_right0 と直交する平面内。
-    rs::core::Vec3 eFwd0 = startDir.Normalized();
-    if (eFwd0.Length() < rs::core::kDegenerateVectorEps) eFwd0 = rs::core::Vec3(0, 0, 1);
-    rs::core::Vec3 upRef = startUp.Normalized();
-    if (upRef.Length() < rs::core::kDegenerateVectorEps) upRef = rs::core::Vec3(0, 1, 0);
-    // e_right0 = cross(upRef, eFwd0) 正規化（水平面内、既存円弧の+X相当）。
-    // 例: eFwd0=(0,0,1), upRef=(0,1,0) -> cross((0,1,0),(0,0,1)) = (1,0,0) = +X。
-    rs::core::Vec3 eRight0 = rs::core::Vec3::Cross(upRef, eFwd0).Normalized();
-    if (eRight0.Length() < rs::core::kDegenerateVectorEps) {
-        // eFwd0とupRefがほぼ平行（縦向き線形は本カーネルの対象外）。
-        // フォールバックでワールドXを使う。
-        eRight0 = rs::core::Vec3::Cross(rs::core::Vec3(0, 1, 0), eFwd0).Normalized();
-        if (eRight0.Length() < rs::core::kDegenerateVectorEps) eRight0 = rs::core::Vec3(1, 0, 0);
-    }
-    // up0 を再直交化（起点でのアップ）。cross(eFwd0,eRight0)=(0,0,1)x(1,0,0)=(0,1,0)。
-    rs::core::Vec3 up0 = rs::core::Vec3::Cross(eFwd0, eRight0).Normalized();
-
     const float totalLen = AlignmentTotalLength(curve);
 
     // ---- カントプロファイル ----
@@ -203,10 +185,7 @@ std::vector<TrackNodeSample> SampleAlignment(const std::vector<AlignmentSegment>
     const CantProfile cantProfile(curve, totalLen, cantStart, cantEnd, cantMid,
                                   cantTransitionRatio, cantTransitionShape, cantPoints);
 
-    SampleCursor cur;
-    cur.pos = startPos;
-    cur.dir = eFwd0;
-    cur.up = up0;
+    SampleCursor cur = MakeSampleCursor(startPos, startDir, startUp);
     for (const auto& seg : curve) {
         std::vector<float> localOffs = BuildLocalOffsets(seg.length, opt.sampleStep);
         if (seg.kind == AlignmentSegment::Kind::Line) {

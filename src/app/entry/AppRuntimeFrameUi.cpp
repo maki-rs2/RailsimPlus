@@ -1,21 +1,17 @@
 //
-// AppRuntimeFrameUi.cpp - RunFrameLoop()のUI関連ステージ(遅延読込・パネル描画・Scene切替)
+// AppRuntimeFrameUi.cpp - RunFrameLoop()のUI関連ステージ(遅延読込・読込表示・Scene切替)
 //
 #include "AppRuntimeFrameInternal.h"
 #include "LayoutResultReporter.h"
 #include "ViewerMode.h"
 
-#include <optional>
+#include <utility>
 
 #include <spdlog/spdlog.h>
 
-#include "imgui_impl_win32.h"
-#include "imgui_impl_dx12.h"
-
 #include "../action/LayoutPersistenceAction.h"
 #include "../action/SceneAction.h"
-#include "../ui/EditorViewport.h"
-#include "../ui/ImGuiFontManager.h"
+#include "../ui/LoadProgressText.h"
 #include "../../editor/tool/Editor.h"
 
 namespace rs::app {
@@ -28,21 +24,38 @@ void PushIfIncreased(AppRuntimeState& state, std::size_t current, std::size_t& l
     last = current;
 }
 
-// 操作の効果音(列車の配置と撤去・置く・消す・警告・エラー)を、数の前フレームとの差で決める。
+// 操作の効果音を、数の前フレームとの差で決める。
 // 入れ方や経路によらず同じ音になる。
 void PushOperationSounds(FrameLoopState& loopState) {
     AppRuntimeState& state = loopState.state;
     AppRuntimeState::UiSoundWatch& last = state.lastUiSound;
-
+    rmlui::RmlUiWorkspaceView* const workspace = state.rmlUiIntegration.WorkspaceView();
     const std::size_t placedTrains = state.modePanels.TrainPlacementUi().placedTrainIds.size();
+    const rs::editor::Editor& editor = loopState.globals.editor;
+
+    // 読込中の幕の間に変わる数は操作によるものではないので、取り込むだけにする。通知は幕が消えるまで
+    // 隠れているので、警告・エラーの数は取り込まず、通知が見えるフレームで鳴らす。幕の表示の変更が
+    // 画面に出るのは次のフレームなので、前のフレームで幕が出ていた回も幕の間に含める。
+    const bool loading = workspace != nullptr && workspace->Loading().Visible();
+    const bool wasLoading = std::exchange(last.loadingShown, loading);
+    if (loading || wasLoading) {
+        last.placedTrains = placedTrains;
+        last.editorPlaced = editor.PlacedCount();
+        last.editorRemoved = editor.RemovedCount();
+        last.layingPoints = editor.FixedLayingPointCount();
+        last.rejectedOperations = editor.RejectedOperationCount();
+        return;
+    }
+
     if (placedTrains < last.placedTrains) state.uiSound.Push(UiSound::TrainRemove);
     PushIfIncreased(state, placedTrains, last.placedTrains, UiSound::TrainPlace);
 
-    const rs::editor::Editor& editor = loopState.globals.editor;
     PushIfIncreased(state, editor.PlacedCount(), last.editorPlaced, UiSound::NodePlace);
     PushIfIncreased(state, editor.RemovedCount(), last.editorRemoved, UiSound::Delete);
+    PushIfIncreased(state, editor.FixedLayingPointCount(), last.layingPoints, UiSound::Click);
+    PushIfIncreased(state, editor.RejectedOperationCount(), last.rejectedOperations, UiSound::Warning);
 
-    if (rmlui::RmlUiWorkspaceView* workspace = state.rmlUiIntegration.WorkspaceView()) {
+    if (workspace != nullptr) {
         const ToastQueue& toasts = workspace->Toasts();
         PushIfIncreased(state, toasts.PostedCount(ToastSeverity::Warning), last.warnings, UiSound::Warning);
         PushIfIncreased(state, toasts.PostedCount(ToastSeverity::Error), last.errors, UiSound::Error);
@@ -51,24 +64,15 @@ void PushOperationSounds(FrameLoopState& loopState) {
 
 } // namespace
 
-void RunPluginTickAndFontRebuild(FrameLoopState& loopState) {
-    AppRuntimeGlobals& globals = loopState.globals;
+void RunUiSound(FrameLoopState& loopState) {
     AppRuntimeState& state = loopState.state;
-    ImGuiIO& io = loopState.io;
 
     PushOperationSounds(loopState);
     state.uiSound.Flush(state.audioEngine);
-    state.audioEngine.Update();
+}
 
-    // プラグイン読込直後: 稀な漢字も含めてフォントアトラスを再構築する。
-    // NewFrame群より前(フレーム外)でのみ Fonts->Clear/Build を行うこと。
-    // 開いたプラグインがスロットにあるときは、そのセッションのプラグインから漢字を集める(毎回引き直す)。
-    if (state.openedPlugin.fontRebuildNeeded) {
-        const PluginSession* opened = FindOpenedPluginSession(state);
-        BuildJapaneseFontAtlas(io, globals.fontRanges, opened != nullptr ? &opened->plugin : nullptr,
-                               /*rebuildBackend=*/true);
-        state.openedPlugin.fontRebuildNeeded = false;
-    }
+void TickAudio(FrameLoopState& loopState) {
+    loopState.state.audioEngine.Update();
 }
 
 void RunDeferredStartupLoadIfDue(FrameLoopState& loopState) {
@@ -89,90 +93,35 @@ void RunDeferredStartupLoadIfDue(FrameLoopState& loopState) {
 void TickPendingLayoutLoad(FrameLoopState& loopState) {
     AppRuntimeState& state = loopState.state;
     state.LayoutAction().TickPendingLoad();
-    // 予約の読込だけでなく、新規レイアウトの結果もここで受け取る。
-    ReportFinishedLayoutResults(state, &loopState.layoutDocument);
+    // 予約の読込だけでなく、新規レイアウトの結果もここで受け取る。通知などは、配置まで済んで読込中の
+    // 扱いが終わってから出す。
+    if (!state.LayoutAction().IsLayoutLoading()) ReportFinishedLayoutResults(state, &loopState.layoutDocument);
 }
 
-void DrawDeferredStartupLoadNotice(const AppRuntimeState& state) {
-    // 進捗の刻みが無い区間(CPUパース+メッシュアップロード)なので、バーではなく待機中ということだけを示す。
-    if (!state.deferredStartupLoad.pending) return;
-    ImGui::SetNextWindowPos(ImVec2(620, 10), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(260, 80), ImGuiCond_FirstUseEver);
-    ImGui::Begin("読込中");
-    ImGui::TextUnformatted("プラグインを読み込んでいます...");
-    ImGui::End();
-}
-
-void DrawFrameUiPanels(FrameLoopState& loopState) {
-    AppRuntimeGlobals& globals = loopState.globals;
+void UpdateStandaloneLoadingDisplay(FrameLoopState& loopState) {
     AppRuntimeState& state = loopState.state;
-    globals.editor.BindSceneRegistry(state.sceneRegistry);
-    ViewMode& viewMode = loopState.viewMode;
-
-    DrawDeferredStartupLoadNotice(state);
-
-    // 読込予約〜フレーム分割ジョブ完了までは、編集系パネル全部(プラグイン情報
-    // パネル・表示切替パネル・モード別パネル群=Rail/Train/Scenery/GameSettings/
-    // SaveData全部・運転台視点HUD)を隠し、Scene切替ホットキーも無効化する
-    // (画面には「読込中」表示だけが残る)。
-    const bool layoutLoading = state.LayoutAction().HasPendingLoad() || state.sceneRenderer.SyncJobActive();
-    if (!layoutLoading) {
-        // --- プラグインパネル(PI情報/スイッチ/ログ。エディタ/ビューワー両モード共通)。
-        // 鑑賞モードでは表示切り替えパネル以外を全て隠すため、これも隠す。 ---
-        // 開いたプラグイン(ビューアー・--openplugin)があるときだけ出す。スロットの中身は毎フレーム引き直す。
-        PluginSession* openedSession = FindOpenedPluginSession(state);
-        if (GetViewModeTraits(viewMode).pluginInfo && openedSession != nullptr) {
-            ImGui::SetNextWindowPos(ImVec2(10, 10), ImGuiCond_FirstUseEver);
-            ImGui::SetNextWindowSize(ImVec2(420, 400), ImGuiCond_FirstUseEver);
-            PluginInfoAction pluginInfoAction(*openedSession);
-            SceneEntitySwitchAction sceneEntitySwitchAction(
-                globals.editor.HasSelectedSceneEntity() ? globals.editor.selectedSceneEntityId
-                                                        : rs::world::NilGuid(),
-                state.sceneRegistry, state.sceneRenderer, &globals.editor);
-            DrawPluginInfoPanel({pluginInfoAction, sceneEntitySwitchAction, state.loadLog});
-        }
-
-        // 鑑賞中にビューポートのクリックで開いた個体のスイッチ一覧(RmlUi画面のプラグイン設定
-        // パネルに相当)。開く・閉じる条件はAppRuntimeFrameRender.cppの設定で決まる。
-        if (!state.cli.rmluiWorkspace && !state.viewerMode && !rs::world::GuidIsNil(loopState.imguiPluginSettingsTarget)) {
-            SceneEntitySwitchAction settingsAction(loopState.imguiPluginSettingsTarget, state.sceneRegistry,
-                                                   state.sceneRenderer, &globals.editor);
-            if (DrawSceneEntitySwitchWindow({settingsAction})) loopState.imguiPluginSettingsTarget = rs::world::NilGuid();
-        }
-
-        if (state.viewerMode) {
-            // プラグインビューアーモードは、表示切り替え・
-            // モード別パネル・運転台HUDを出さず、「ビューアー設定」ウィンドウだけを足す。
-            // 読込が終わってセッションが引けるまでは出さない。
-            PluginSession* viewerSession = FindOpenedPluginSession(state);
-            if (viewerSession != nullptr) {
-                ViewerSettingsAction viewerSettingsAction(*viewerSession, state.viewer);
-                DrawViewerSettingsPanel({viewerSettingsAction});
-            }
-        } else {
-            // --- 表示切り替えパネル(常駐)。レール/列車/情景/ゲーム設定を排他表示する。 ---
-            ImGui::SetNextWindowPos(ImVec2(440, 10), ImGuiCond_FirstUseEver);
-            ImGui::SetNextWindowSize(ImVec2(180, 130), ImGuiCond_FirstUseEver);
-            DrawViewModeSwitchPanel(viewMode);
-
-            // 選択中グループのウィンドウのみ表示する。エディタ/列車配置/プラグイン選択系
-            // パネルはエディタモード限定(ビューワーモードではゲーム設定のみ選択可)。
-            state.modePanels.Draw(viewMode,
-                                  {globals.app, globals.camera, state.viewerMode,
-                                   state.rmlUiIntegration.WorkspaceView() != nullptr,
-                                   globals.editor, globals.lastArcPreview,
-                                   globals.editor.graph, state.pluginSelector,
-                                   state.sceneRegistry,
-                                   state.sceneRenderer, state.loadLog, {globals.gameClock, globals.solarOverrides},
-                                   state.localization, state.userSettings, globals.importedWireSpans,
-                                   state.layoutSession, state.LayoutAction(), state.layoutDocument,
-                                   globals.cabinCamera, state.audioEngine, state.mainWindow.Handle()});
-        }
+    LayoutPersistenceAction& action = state.LayoutAction();
+    rmlui::RmlUiViewerView* const viewerView = state.rmlUiIntegration.ViewerView();
+    if (action.HasPendingLoad() && (viewerView == nullptr || loopState.standaloneLoadingShown)) {
+        action.MarkPendingLoadIndicatorShown();
     }
-    // 読込ジョブ進捗オーバーレイはここでは描かない。SyncAndTickScene(Sync()呼び出し)
-    // より後、AppRuntime.cppのRunFrameLoop内で描く(LoadProgressOverlay.hコメント
-    // 参照。Sync()より前だと最初にジョブが始まったフレームで1フレーム古い状態を
-    // 見てオーバーレイが出ない)。
+    if (viewerView == nullptr) return;
+
+    rmlui::RmlUiLoadingView& loading = viewerView->Loading();
+    const LayoutLoadProgress progress = action.LoadProgress();
+    if (progress.jobActive) {
+        loading.Set(true, LoadPhaseLabel(progress.phase, state.localization), static_cast<float>(progress.fraction),
+                    LoadProgressPercentText(progress.fraction, state.localization));
+    } else if (action.HasPendingLoad()) {
+        loading.Set(true, state.localization.Text(kLoadPendingKey), 0.0f, {});
+    } else if (state.deferredStartupLoad.pending) {
+        loading.Set(true, state.localization.Text(kStartupPluginLoadingKey), 0.0f, {});
+    } else {
+        loading.Set(false, {}, 0.0f, {});
+        loopState.standaloneLoadingShown = false;
+        return;
+    }
+    loopState.standaloneLoadingShown = true;
 }
 
 void HandleSceneSwitchHotkey(FrameLoopState& loopState) {

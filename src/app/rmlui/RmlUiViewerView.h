@@ -4,7 +4,7 @@
 // 画面は2枚のウィンドウ。1枚目の「プラグインスイッチ」はワークスペースのプラグイン設定パネルと同じ部品
 // (RmlUiPluginSettingsView)で、開いているプラグインの個体IDからスイッチの行を作って書き込む。
 // 2枚目の「それ以外」はプラグイン情報・ライト・システムスイッチで、値の読み書きは
-// PluginInfoAction・ViewerSettingsActionを通す(ImGui版のパネルと同じ)。
+// PluginInfoAction・ViewerSettingsActionを通す。
 //
 #pragma once
 
@@ -15,6 +15,7 @@
 #include <RmlUi/Core/Event.h>
 
 #include "../../world/alignment/Guid.h"
+#include "RmlUiLoadingView.h"
 #include "RmlUiPluginSettingsView.h"
 
 namespace Rml {
@@ -59,11 +60,16 @@ public:
     // 毎フレーム呼ぶ。pluginEntityIdは開いているプラグインの個体ID。セッションが引けない間は2枚目を隠す。
     void Refresh(const rs::world::Guid& pluginEntityId);
 
+    // 読込中の幕(ワークスペースと同じ部品)。いつ出すかはフレームループ側が決める。
+    RmlUiLoadingView& Loading() { return loading_; }
+    const RmlUiLoadingView& Loading() const { return loading_; }
+
 private:
     void OnSetLight(const Rml::VariantList& arguments);
     void OnSetSystemSwitch(Rml::Event& event, const Rml::VariantList& arguments);
 
     RmlUiPluginSettingsView pluginSettings_;
+    RmlUiLoadingView loading_;
     std::unique_ptr<ViewerModel> model_;
     Rml::DataModelHandle modelHandle_;
     ViewerState* viewer_ = nullptr;

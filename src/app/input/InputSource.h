@@ -26,6 +26,7 @@ public:
     const std::vector<InputBinding>& Bindings() const { return bindings_; }
     void BeginFrame(double dtSeconds);
     void PushPointerMove(float x, float y);
+    void PushPointerDelta(double dx, double dy, double travelPx);
     void PushPointerButton(PointerButton button, bool down);
     void PushWheel(float delta);
     void PushKey(InputKey key, bool down);
@@ -39,11 +40,15 @@ public:
     bool MatchesPointer(PointerAction action) const { return MatchesPointerBinding(action, modifiers_); }
 
     bool Triggered(InputAction action) const;
+    void ConsumeTriggered(InputAction action);
+    void CancelPointerTaps();
     // Triggeredと同じ押下エッジの判定を、入力コンテキストが有効かを見ずに行う。割当のキーと修飾だけで決まる。
     // 編集コンテキストの外(鑑賞・シーン画面など)でも、編集系のキー(Undo)に応じたいときだけ使う。
     bool TriggeredInAnyContext(InputAction action) const;
     bool Held(InputAction action) const;
     PointerPos Pointer() const { return pointer_; }
+    PointerDelta RelativePointerDelta() const { return pointerDelta_; }
+    bool ButtonHeld(PointerButton button) const { return buttons_[Index(button)]; }
     KeyModifiers Modifiers() const { return modifiers_; }
     bool PointerCapturedByUi() const { return pointerCapturedByUi_; }
     bool KeyboardCapturedByUi() const { return keyboardCapturedByUi_; }
@@ -76,10 +81,13 @@ private:
     std::array<bool, static_cast<size_t>(PointerButton::Count)> buttonReleased_{};
     std::array<bool, static_cast<size_t>(PointerButton::Count)> buttonTapped_{};
     std::array<double, static_cast<size_t>(PointerButton::Count)> pressTime_{};
+    std::array<double, static_cast<size_t>(PointerButton::Count)> pressTravel_{};
     std::array<bool, static_cast<size_t>(PointerButton::Count)> buttonDoubleClicked_{};
     std::array<PointerPos, static_cast<size_t>(PointerButton::Count)> dragStart_{};
     std::array<double, static_cast<size_t>(PointerButton::Count)> lastClickTime_{};
     PointerPos pointer_{};
+    PointerDelta pointerDelta_{};
+    double pointerTravel_ = 0.0;
     KeyModifiers modifiers_{};
     double elapsedSeconds_ = 1.0;
     float wheelDelta_ = 0.0f;

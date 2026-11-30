@@ -97,12 +97,11 @@ rs::core::Mat4 ResolvePlacementItemWorldMatrix(const TrackPluginPlacementItem& i
 
 namespace {
 
-// 1つのPierエントリについて、各チェーンのrunへ間隔配置し、配置件数をlogへ書く。
+// 1つのPierエントリについて、各チェーンのrunへ間隔配置する。
 void CollectPierEntryPlacements(const TrackPluginEntry& entry, const rs::world::TrackGraph& graph,
                                 const std::vector<rs::world::EdgeChain>& chains,
                                 const std::vector<rs::world::RunAnchor>& runAnchors,
                                 std::vector<TrackPluginPlacementItem>& result,
-                                std::vector<std::string>& log,
                                 std::vector<PierCarryRecord>* pierCarryRecords) {
     const float spacingM =
         entry.def.pier.interval > 0.0f ? entry.def.pier.interval
@@ -121,7 +120,6 @@ void CollectPierEntryPlacements(const TrackPluginEntry& entry, const rs::world::
     const std::vector<rs::world::EdgeChain>& targetChains =
         (trackNum > 1) ? centerlineChains : chains;
 
-    int placedForEntry = 0;
     for (const rs::world::EdgeChain& chain : targetChains) {
         if (chain.steps.empty()) continue;
         float totalLength = 0.0f;
@@ -183,7 +181,6 @@ void CollectPierEntryPlacements(const TrackPluginEntry& entry, const rs::world::
                     item.folderUtf8 = entry.folderUtf8;
                     item.placement = placement;
                     result.push_back(item);
-                    ++placedForEntry;
                     hasLastPlacement = true;
                     lastPlacementAbsS = absS;
                 }
@@ -220,18 +217,13 @@ void CollectPierEntryPlacements(const TrackPluginEntry& entry, const rs::world::
             i = j;
         }
     }
-    if (placedForEntry > 0) {
-        log.push_back("[TrackPlugin] " + entry.displayName + ": " +
-                      std::to_string(placedForEntry) + "件配置");
-    }
 }
 
 // Pole(架線柱): WalkPoleRunsで走査した配置点をGPUインスタンス化する。
 void CollectPolePlacements(const std::vector<TrackPluginEntry>& entries,
                            const rs::world::TrackGraph& graph,
                            const std::vector<rs::world::RunAnchor>& runAnchors,
-                           std::vector<TrackPluginPlacementItem>& result,
-                           std::vector<std::string>& log) {
+                           std::vector<TrackPluginPlacementItem>& result) {
     // Poleモデルの原点は軌道面ではなく架線支持点(RailSim IIのCLineBuildCurve.cpp:135-136:
     // `tpos+m_LinePlugin->m_TrolleyAlt*tup+m_LinePlugin->m_Height*V3UP`)。
     // TrolleyAlt(軌道面-トロリ線間)+Height(トロリ線-支持点間)をup方向へ持ち上げる。
@@ -250,7 +242,7 @@ void CollectPolePlacements(const std::vector<TrackPluginEntry>& entries,
             if (edgeIt != graph.edges.end()) {
                 const RailTieHeights h =
                     ComputeRailTieHeights(rs::world::ActiveFolders(edgeIt->second), entries);
-                railTopLift = h.maxRailHeight + h.maxTieHeight;
+                railTopLift = h.TopLift();
             }
 
             rs::world::TrackPlacement placement;
@@ -265,11 +257,6 @@ void CollectPolePlacements(const std::vector<TrackPluginEntry>& entries,
             item.placement = placement;
             result.push_back(item);
         }
-        if (!run.points.empty()) {
-            log.push_back("[TrackPlugin] " + run.poleEntry->displayName + " (Line: " +
-                          run.lineEntry->displayName + "): " +
-                          std::to_string(run.points.size()) + "件配置");
-        }
     }
 }
 
@@ -277,7 +264,7 @@ void CollectPolePlacements(const std::vector<TrackPluginEntry>& entries,
 
 std::vector<TrackPluginPlacementItem> CollectTrackPluginPlacements(
     const std::vector<TrackPluginEntry>& entries, const rs::world::TrackGraph& graph,
-    std::vector<std::string>& log, const std::vector<rs::world::RunAnchor>& runAnchors,
+    const std::vector<rs::world::RunAnchor>& runAnchors,
     std::vector<PierCarryRecord>* pierCarryRecords) {
     const std::vector<rs::world::EdgeChain> chains = rs::world::BuildEdgeChains(graph);
 
@@ -285,11 +272,11 @@ std::vector<TrackPluginPlacementItem> CollectTrackPluginPlacements(
 
     for (const TrackPluginEntry& entry : entries) {
         if (!IsDiscreteRailPlacementType(entry.type)) continue;
-        CollectPierEntryPlacements(entry, graph, chains, runAnchors, result, log,
+        CollectPierEntryPlacements(entry, graph, chains, runAnchors, result,
                                    pierCarryRecords);
     }
 
-    CollectPolePlacements(entries, graph, runAnchors, result, log);
+    CollectPolePlacements(entries, graph, runAnchors, result);
 
     return result;
 }

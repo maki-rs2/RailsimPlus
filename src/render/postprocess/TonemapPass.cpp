@@ -79,7 +79,7 @@ bool TonemapPass::Init(const rs::rhi::Device& device, const TonemapParams& param
 
     ComPtr<ID3DBlob> signature, error;
     if (FAILED(D3D12SerializeRootSignature(&rootDesc, D3D_ROOT_SIGNATURE_VERSION_1, &signature, &error))) {
-        if (error) spdlog::error("[tonemap] rootsig: {}", static_cast<const char*>(error->GetBufferPointer()));
+        if (error) spdlog::error("[tonemap] ルートシグネチャのシリアライズに失敗しました: {}", static_cast<const char*>(error->GetBufferPointer()));
         return false;
     }
     if (FAILED(native->CreateRootSignature(0, signature->GetBufferPointer(), signature->GetBufferSize(),
@@ -113,7 +113,7 @@ bool TonemapPass::Init(const rs::rhi::Device& device, const TonemapParams& param
     pd.RTVFormats[0] = kTonemapOutputFormat;
     pd.SampleDesc.Count = 1;
     if (FAILED(native->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&impl->pso)))) {
-        spdlog::error("[tonemap] PSO");
+        spdlog::error("[tonemap] PSOの作成に失敗しました");
         return false;
     }
     impl_ = std::move(impl);

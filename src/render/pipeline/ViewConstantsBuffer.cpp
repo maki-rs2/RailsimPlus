@@ -33,7 +33,7 @@ bool ViewConstantsBuffer::Init(const rs::rhi::Device& device, std::uint32_t view
         }
         const D3D12_RANGE noRead = {0, 0};
         if (FAILED(impl->buffers[frame]->Map(0, &noRead, reinterpret_cast<void**>(&impl->mapped[frame])))) {
-            spdlog::error("[view_constants] 視点定数バッファのMapに失敗しました frame={}", frame);
+            spdlog::error("[view_constants] 視点定数バッファのMapに失敗しました(frame={})", frame);
             return false;
         }
     }

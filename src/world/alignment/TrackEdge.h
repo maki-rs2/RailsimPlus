@@ -50,8 +50,9 @@ struct ImportedPluginLink {
 
 // = RailWay
 struct TrackEdge {
-    // 最大カントは大きさ、逓減率は距離の比なので負の値を入力しない。
-    static constexpr float kMinCantAutoMax = 0.0f;
+    // 軌間が不明な場合のカント換算は狭軌を基準にする。
+    static constexpr float kDefaultGaugeMm = 1067.0f;
+    // 逓減率は距離の比なので負の値を入力しない。
     static constexpr float kMinCantTransitionRatio = 0.0f;
 
     Guid guid = NilGuid();
@@ -135,7 +136,7 @@ struct TrackEdge {
         AlignmentSegment::TransitionShape::Clothoid;
     // カント自動モード。true の間、上の cantA/cantB/cantMid/cantTransitionRatio は使わず
     // (値は残す)、AutoCant.h が curve と隣の edge から決めた値で形を作る。
-    // cantAutoMax は曲線部の最大カント(tan比、符号なしの大きさ)。
+    // cantAutoMax は曲線部の最大カント(tan比)。正は外側を高く、負は内側を高くする。
     bool  cantAuto = false;
     float cantAutoMax = 0.0f;
 

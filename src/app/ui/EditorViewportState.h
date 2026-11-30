@@ -4,6 +4,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #include "../../editor/tool/EditorTypes.h"
 #include "../../render/mesh/Mesh.h"
@@ -13,6 +14,12 @@ namespace rs::app {
 
 // 解決済みパスごとにロード結果を共有する。失敗も空メッシュとして保持する。
 using HangerModelCache = std::unordered_map<std::string, rs::render::Mesh>;
+
+// GPUへ載せるバッチ(キーと、焼き込み済みの組立メッシュへのポインタ)。
+struct PendingInstanceBatch {
+    std::string key;
+    const rs::render::Mesh* mesh;
+};
 
 struct EditorModeSignature {
     ViewMode viewMode;
@@ -35,6 +42,15 @@ public:
     rs::world::Guid pendingEdge = rs::world::NilGuid();
     std::string pendingDematerialize;
     HangerModelCache hangerModels;
+    // 離散配置のバッチ登録が途中で止まっていて、次のフレームに続きがあるか。
+    bool placementRebuildPending = false;
+    // 止まった時点で、まだGPUに載っていないバッチ(メッシュはキャッシュが持つ。プラグインや
+    // シーンが入れ替わったら捨てる)。続きのフレームは、これだけを載せて配置の集め直しを省く。
+    std::vector<PendingInstanceBatch> placementUploadQueue;
+    // このフレームで、離散配置のバッチ登録に時間予算を使い切ったか(1フレームの先頭で下ろす)。
+    bool placementUploadSpent = false;
+    // 読込の続きとしてバッチ登録が残っているか(全部載るまで読込中の扱いにする)。
+    bool placementUploadAfterLoad = false;
 
 private:
     std::optional<uint64_t> sceneGeneration_;

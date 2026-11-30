@@ -12,7 +12,7 @@ namespace rs::app::rmlui {
 void RmlUiIntegration::UiThemePlugin::OnDocumentLoad(Rml::ElementDocument* document) {
     if (document == nullptr) return;
     if (!ApplyUiThemeStyleSheet(*document, owner_.themeRcss_)) {
-        spdlog::warn("[rmlui] UIテーマの適用に失敗しました(既定スタイルのまま続行します): {}",
+        spdlog::warn("[rmlui] UIテーマの適用に失敗したため、既定スタイルのまま続けます: {}",
                      document->GetSourceURL());
         return;
     }

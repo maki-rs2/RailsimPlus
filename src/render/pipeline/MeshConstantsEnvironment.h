@@ -43,7 +43,7 @@ inline void ApplyEnvironmentToMeshConstants(const EnvironmentState& env, MeshCon
     for (int i = 0; i < 3; ++i) dst.moonLight[i] = env.moonDirection[i];
     dst.moonLight[3] = env.moonRatio;
     dst.adaptation[0] = env.srv.exposure;
-    dst.adaptation[1] = env.adaptation ? 1u : 0u;
+    dst.adaptation[1] = env.photoExposure ? 2u : static_cast<std::uint32_t>(env.adaptation);
 }
 
 // 本編とサムネイルが共通で入れる定数(光の向き・昼夜係数・環境)。光が進む向きを lightDirXyz に渡す。

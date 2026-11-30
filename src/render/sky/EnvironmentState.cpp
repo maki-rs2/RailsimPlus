@@ -56,7 +56,7 @@ bool StandardSkyPhotoFromEnvValue(const char* value) {
     return Lowered(value) != "off";
 }
 
-bool StandardSkyPhotoFullSphereFromEnvValue(const char* value) {
+bool StandardSkyPhotoFullSphereFromEnv(const char* value) {
     return value == nullptr || Lowered(value) != "sky";
 }
 
@@ -65,7 +65,7 @@ bool IblEnabledFromEnvValue(const char* value) {
     return Lowered(value) != "off";
 }
 
-bool AerialPerspectiveEnabledFromEnvValue(const char* value) {
+bool AerialPerspectiveEnabledFromEnv(const char* value) {
     if (value == nullptr) return true;
     return Lowered(value) != "off";
 }
@@ -96,7 +96,7 @@ EnvironmentState MakeEnvironmentState(const RenderTuning& tuning, const Environm
                                       bool iblReady, const char* iblEnvValue, const char* debugEnvValue,
                                       const PluginSkyInput& pluginSky, bool pluginSkyRequested,
                                       const char* standardSkyPhotoEnvValue, const SunToSunInput& sunToSun,
-                                      const MoonInput& moon) {
+                                      const MoonInput& moon, bool photoExposure) {
     EnvironmentState state;
     state.iblEnabled = iblReady && IblEnabledFromEnvValue(iblEnvValue);
     state.pluginSky = state.iblEnabled && pluginSky.available && pluginSkyRequested;
@@ -114,9 +114,10 @@ EnvironmentState MakeEnvironmentState(const RenderTuning& tuning, const Environm
     }
     state.skyRadianceScale = state.pluginSky ? tuning.PluginSkyRadianceScale() : tuning.skyRadianceScale;
     state.adaptation = state.iblEnabled && !state.pluginSky;
+    state.photoExposure = photoExposure;
     state.photoSky = state.iblEnabled && !state.pluginSky && pluginSky.available && pluginSky.photoStatsOk &&
                      StandardSkyPhotoFromEnvValue(standardSkyPhotoEnvValue);
-    state.photoFullSphere = state.photoSky && StandardSkyPhotoFullSphereFromEnvValue(standardSkyPhotoEnvValue);
+    state.photoFullSphere = state.photoSky && StandardSkyPhotoFullSphereFromEnv(standardSkyPhotoEnvValue);
     if (state.photoSky) {
         state.photoSunFound = pluginSky.photoSunFound;
         for (int i = 0; i < 3; ++i) {
@@ -162,13 +163,13 @@ const char* IblEnvValue() {
 
 EnvironmentState BuildEnvironmentState(const RenderTuning& tuning, const EnvironmentSrvIndices& srv,
                                        bool iblReady, const PluginSkyInput& pluginSky, bool pluginSkyPreferred,
-                                       const SunToSunInput& sunToSun, const MoonInput& moon) {
+                                       const SunToSunInput& sunToSun, const MoonInput& moon, bool photoExposure) {
     const char* const kIblEnv = IblEnvValue();
     static const char* const kDebugEnv = rs::platform::ReadEnvironmentVariable("RS_DEBUG_IBL");
     static const char* const kStandardSkyPhotoEnv = rs::platform::ReadEnvironmentVariable("RS_STANDARD_SKY_PHOTO");
     return MakeEnvironmentState(tuning, srv, iblReady, kIblEnv, kDebugEnv, pluginSky,
                                 pluginSkyPreferred,
-                                kStandardSkyPhotoEnv, sunToSun, moon);
+                                kStandardSkyPhotoEnv, sunToSun, moon, photoExposure);
 }
 
 } // namespace rs::render

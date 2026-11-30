@@ -16,6 +16,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "IndexGeneration.h"
 #include "Guid.h"
 
 namespace rs::world {
@@ -73,7 +74,11 @@ public:
 
     void Clear();
 
+    // 変更するたびに、プロセス全体で一意な新しい値になる(IndexGeneration.h)。同じ値なら、リンクは同じ。
+    uint64_t Generation() const { return generation_; }
+
 private:
+    uint64_t generation_ = NewIndexGeneration();
     std::vector<WarpLink> links_;
     std::unordered_map<WarpNodeKey, WarpEndpoint, WarpNodeKeyHash> lookup_;
 };

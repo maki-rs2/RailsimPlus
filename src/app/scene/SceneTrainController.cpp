@@ -2,15 +2,16 @@
 // SceneTrainControllerGroupTick.cpp、問い合わせ・設定の窓口はSceneTrainControllerQueries.cpp。
 #include "SceneTrainController.h"
 
-#include "../../platform/EnvironmentVariable.h"
+#include "../../sim/OccupancyFootprintIndex.h"
+
 #include <chrono>
+#include <optional>
 #include <cmath>
 #include <cstdlib>
 #include <limits>
 #include <unordered_set>
 #include <utility>
 
-#include <spdlog/spdlog.h>
 
 #include "SceneTrainFade.h"
 #include "../../world/alignment/TrackForwardScan.h"
@@ -25,11 +26,6 @@ namespace {
 // (Scene数は原則無制限)。
 constexpr size_t kUnboundedScanSceneCount = std::numeric_limits<size_t>::max();
 
-using ProfileClock = std::chrono::steady_clock;
-
-double ToMilliseconds(std::chrono::nanoseconds duration) {
-    return std::chrono::duration<double, std::milli>(duration).count();
-}
 } // namespace
 
 void SceneTrainController::ResetWarpFade(std::vector<SceneSlotPool::Slot>& slots) {
@@ -63,27 +59,31 @@ std::vector<rs::sim::OccupancyTrain> SceneTrainController::BuildOccupancyTrains(
 void SceneTrainController::TickGroupOnGraph(
     const TrainGroupSnapshot& group, const rs::world::TrackGraph& trainGraph,
     const TickFrame& frame, TickAccumulators& acc, GroupMotion& motion) {
-    const ProfileClock::time_point searchStart = ProfileClock::now();
+    PhaseTimes<TrainTickPhase>& phases = lastTickStats_.phases;
     // ポイント在線ガードは、条件レイヤ(前tickスナップショット)
     // とは異なり、フェーズ①で全編成の移動前位置から作ったCurrentを参照する。
     // フェーズ④のこのループの処理順によらず、同一tickの入口状態を全編成で
     // 共有するためである。自編成の在線ではガードしない。
+    std::optional<ScopedPhase<TrainTickPhase>> occupancyPhase(std::in_place, phases, TrainTickPhase::Occupancy);
     const std::unordered_set<rs::world::Guid, rs::world::GuidHash> blocksOccupiedByOthers =
         rs::sim::BlocksOccupiedByOtherTrains(blockOccupancyTracker_.Current(), group.trainId);
+    occupancyPhase.reset();
     const GroupForwardScan forwardScan = ResolveGroupForwardSpan(
         group, *frame.graphForScene, *frame.constGraphForScene, *frame.warpTable,
         blocksOccupiedByOthers, frame.signalPhase->previousOccupiedBlockGuids,
-        frame.nowAbsSeconds);
+        frame.nowAbsSeconds, *frame.structureKey);
     motion.groupMoving = forwardScan.groupMoving;
-    motion.diaResult = TickGroupDia(group, trainGraph, frame.nowAbsSeconds, frame.timeScale);
+    {
+        const ScopedPhase<TrainTickPhase> diaPhase(phases, TrainTickPhase::Dia);
+        motion.diaResult = TickGroupDia(group, trainGraph, frame.nowAbsSeconds, frame.timeScale);
+    }
     double effectiveMaxVelocityKmh = forwardScan.effectiveMaxVelocityKmh;
     if (forwardScan.runFullSearch) {
-        effectiveMaxVelocityKmh = ComputeGroupEffectiveMaxVelocity(
+        effectiveMaxVelocityKmh = EffectiveGroupMaxVelocity(
             group, *frame.constGraphForScene, *frame.warpTable, forwardScan,
-            *frame.occupancyTrains, blocksOccupiedByOthers, frame.dt);
-        acc.searchTime += ProfileClock::now() - searchStart;
+            *frame.occupancy, blocksOccupiedByOthers, frame.dt);
     }
-    const ProfileClock::time_point kinematicsStart = ProfileClock::now();
+    std::optional<ScopedPhase<TrainTickPhase>> kinematicsPhase(std::in_place, phases, TrainTickPhase::Kinematics);
     KinematicsInput kinematicsInput;
     kinematicsInput.registry = frame.registry;
     kinematicsInput.graphForScene = frame.graphForScene;
@@ -94,7 +94,6 @@ void SceneTrainController::TickGroupOnGraph(
     kinematicsInput.signalPhase = frame.signalPhase;
     kinematicsInput.blocksOccupiedByOthers = &blocksOccupiedByOthers;
     kinematicsInput.effectiveMaxVelocityKmh = effectiveMaxVelocityKmh;
-    kinematicsInput.forwardSpan = forwardScan.forwardSpan;
     KinematicsResult kinematicsResult;
     kinematicsResult.head = motion.head;
     kinematicsResult.dsMeters = motion.dsMeters;
@@ -103,7 +102,8 @@ void SceneTrainController::TickGroupOnGraph(
     motion.head = kinematicsResult.head;
     motion.dsMeters = kinematicsResult.dsMeters;
     motion.trainSceneIndex = kinematicsResult.trainSceneIndex;
-    acc.kinematicsTime += ProfileClock::now() - kinematicsStart;
+    kinematicsPhase.reset();
+    const ScopedPhase<TrainTickPhase> approachPhase(phases, TrainTickPhase::Approach);
     // 駅舎の接近判定。
     // 起点は物理的な先端。TickGroup後の位置で求める。
     rs::sim::ApproachTrain approachTrain;
@@ -138,7 +138,7 @@ void SceneTrainController::UpdateGroupCarSlots(
     if (group.trainId == frame.cabinViewTrainId) {
         rs::world::Guid leadCarEntityId = rs::world::NilGuid();
         bool tailCabinUnused = false;
-        if (ResolveCabinLeadCarEntityId(*frame.registry, group.trainId,
+        if (ResolveCabinLeadCarEntityId(carOrderIndex_, *frame.registry, group.trainId,
                                         runtime_.GroupTravelReversed(group.trainId),
                                         leadCarEntityId, tailCabinUnused)) {
             cabinLeadCarEntityId = std::move(leadCarEntityId);
@@ -163,33 +163,45 @@ void SceneTrainController::Tick(
     const rs::world::WarpLinkTable& warpTable, size_t activeSceneIndex, double dt,
     double nowAbsSeconds, std::vector<SceneSlotPool::Slot>& slots,
     const SceneSlotPool& slotPool, StaticMeshCache& staticMeshCache,
-    TrainId cabinViewTrainId, double timeScale) {
+    TrainId cabinViewTrainId, double timeScale, uint64_t editRevision) {
     lastTickStats_ = {};
+    sectionCache_.Clear();
     ++tickCounter_;
     if (lastActiveSceneIndex_.has_value() && *lastActiveSceneIndex_ != activeSceneIndex) {
         ResetWarpFade(slots);
     }
     lastActiveSceneIndex_ = activeSceneIndex;
-    static const bool kProfileFrame = rs::platform::ReadEnvironmentVariable("RS_PROFILE_FRAME") != nullptr;
-    const ProfileClock::time_point tickStart = ProfileClock::now();
+    PhaseTimes<TrainTickPhase>& phases = lastTickStats_.phases;
     const rs::world::TrackGraph* activeGraph = graphForScene(activeSceneIndex);
     if (!activeGraph) return;
     const std::function<const rs::world::TrackGraph*(size_t)> constGraphForScene =
         [&graphForScene](size_t sceneIndex) -> const rs::world::TrackGraph* {
         return graphForScene(sceneIndex);
     };
+    std::optional<ScopedPhase<TrainTickPhase>> collectPhase(std::in_place, phases, TrainTickPhase::Collect);
     const std::vector<TrainGroupSnapshot> groups =
         CollectTrainGroups(registry, slots, slotPool, activeSceneIndex, &warnedEntityIds_);
     const std::vector<rs::sim::OccupancyTrain> occupancyTrains =
         BuildOccupancyTrains(groups, graphForScene);
+    collectPhase.reset();
+    lastTickStats_.groups = groups.size();
+    std::optional<ScopedPhase<TrainTickPhase>> occupancyPhase(std::in_place, phases, TrainTickPhase::Occupancy);
+    // 全編成の占有範囲。閉塞の在線(下の再構築)と移動閉塞(編成ごとのループ)が共有する。
+    rs::sim::OccupancyFootprintIndex occupancy(occupancyTrains, constGraphForScene);
+    occupancyPhase.reset();
     // フェーズ①(在線再構築)は
     // RunSignalBlockPhase(SceneSignalPhase.h/.cpp)が受け持つ。戻り値の
     // previousOccupiedBlockGuidsはフェーズ④(条件レイヤ)が使う。
+    std::optional<ScopedPhase<TrainTickPhase>> signalBlocksPhase(std::in_place, phases, TrainTickPhase::SignalBlocks);
     const SignalPhaseOutputs signalPhase = RunSignalBlockPhase(
-        graphForScene, kUnboundedScanSceneCount, occupancyTrains,
+        graphForScene, kUnboundedScanSceneCount, occupancy,
         blockOccupancyTracker_);
-    RecomputeSignalAspects(graphForScene, kUnboundedScanSceneCount, warpTable,
-                           blockOccupancyTracker_, signalAspectRuntime_);
+    signalBlocksPhase.reset();
+    {
+        const ScopedPhase<TrainTickPhase> aspectsPhase(phases, TrainTickPhase::SignalAspects);
+        RecomputeSignalAspects(graphForScene, kUnboundedScanSceneCount, warpTable,
+                               blockOccupancyTracker_, signalAspectRuntime_);
+    }
 
     TickFrame frame;
     frame.registry = &registry;
@@ -203,8 +215,11 @@ void SceneTrainController::Tick(
     frame.slots = &slots;
     frame.cabinViewTrainId = cabinViewTrainId;
     frame.timeScale = timeScale;
-    frame.occupancyTrains = &occupancyTrains;
+    frame.occupancy = &occupancy;
     frame.signalPhase = &signalPhase;
+    const SceneStructureKey structureKey =
+        MakeSceneStructureKey(constGraphForScene, activeSceneIndex, editRevision, warpTable.Generation());
+    frame.structureKey = &structureKey;
     TickAccumulators acc;
     for (const TrainGroupSnapshot& group : groups) {
         if (group.leadEntity == nullptr || group.leadPlacement == nullptr) continue;
@@ -214,27 +229,28 @@ void SceneTrainController::Tick(
         motion.head = group.leadPlacement->position;
         motion.trainSceneIndex = group.leadEntity->placementSceneIndex;
         const rs::world::TrackGraph* trainGraph = graphForScene(motion.trainSceneIndex);
-        if (trainGraph) TickGroupOnGraph(group, *trainGraph, frame, acc, motion);
+        if (trainGraph) {
+            TickGroupOnGraph(group, *trainGraph, frame, acc, motion);
+            // 動いた編成は占有経路が変わるので、後に処理する編成の移動閉塞はその新しい範囲を見る。
+            const ScopedPhase<TrainTickPhase> refreshPhase(phases, TrainTickPhase::Occupancy);
+            occupancy.RefreshTrain(group.trainId);
+        }
+        const ScopedPhase<TrainTickPhase> carSlotsPhase(phases, TrainTickPhase::CarSlots);
         UpdateGroupCarSlots(group, trainGraph, frame, motion, acc);
     }
     rs::world::TrackGraph* const activeGraphMutable = graphForScene(activeSceneIndex);
     if (activeGraphMutable != nullptr) {
-        std::vector<std::string> log;
+        const ScopedPhase<TrainTickPhase> runInfoPhase(phases, TrainTickPhase::StationRunInfo);
         stationRunInfoDispatcher_.ApplyDirtyEvents(registry, staticMeshCache,
-                                                   *activeGraphMutable, log);
+                                                   *activeGraphMutable);
     }
-    lastApproachMasks_ = rs::sim::ComputePlatformApproachAcrossScenes(
-        constGraphForScene, warpTable, acc.approachTrains, acc.approachForwardSpans,
-        rs::sim::SimTuning::Embedded().approach);
-    lastTickStats_.searchMs = ToMilliseconds(acc.searchTime);
-    lastTickStats_.kinematicsMs = ToMilliseconds(acc.kinematicsTime);
-    if (kProfileFrame) {
-        const double totalMs = ToMilliseconds(ProfileClock::now() - tickStart);
-        spdlog::debug("[profile-train] total={:.2f}ms groups={} vehicles={} search={:.2f}ms "
-                     "kinematics={:.2f}ms",
-                     totalMs, groups.size(), acc.processedVehicles, lastTickStats_.searchMs,
-                     lastTickStats_.kinematicsMs);
+    {
+        const ScopedPhase<TrainTickPhase> approachPhase(phases, TrainTickPhase::Approach);
+        lastApproachMasks_ = rs::sim::ComputePlatformApproachAcrossScenes(
+            constGraphForScene, warpTable, acc.approachTrains, acc.approachForwardSpans,
+            rs::sim::SimTuning::Embedded().approach);
     }
+    lastTickStats_.vehicles = acc.processedVehicles;
 }
 
 } // namespace rs::app

@@ -6,8 +6,8 @@ namespace rs::app {
 class LayoutPersistenceAction;
 class Localization;
 class ToastQueue;
-// シーン画面・下部バー・Ctrl+上下から呼ぶ操作の入口。ImGuiのセーブデータ画面と同じ
-// LayoutPersistenceActionの関数を通す。読込中など受け付けないときは、その旨をトーストで出す。
+// シーン画面・下部バー・Ctrl+上下から呼ぶ操作の入口。LayoutPersistenceActionの
+// 関数を通す。読込中など受け付けないときは、その旨をトーストで出す。
 namespace scene_action {
 void SwitchScene(LayoutPersistenceAction& action, ToastQueue& queue, int row);
 void PreviousScene(LayoutPersistenceAction& action, ToastQueue& queue);

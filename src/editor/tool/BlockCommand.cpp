@@ -41,6 +41,21 @@ void RemoveBlockCommand::Revert(rs::world::TrackGraph& graph) {
     }
 }
 
+namespace {
+
+using rs::world::Block;
+
+// Apply と Revert が同じ一覧を使う。
+struct BlockFields {
+    template <class Visit>
+    void operator()(Visit visit) const {
+        visit(MakeFieldLink(&BlockPropertyDelta::edges, &Block::edges));
+        visit(MakeFieldLink(&BlockPropertyDelta::name, &Block::name));
+    }
+};
+
+} // namespace
+
 SetBlockPropertyCommand::SetBlockPropertyCommand(rs::world::Guid blockId, BlockPropertyDelta delta)
     : blockId_(blockId), delta_(std::move(delta)) {}
 
@@ -49,8 +64,7 @@ void SetBlockPropertyCommand::Apply(rs::world::TrackGraph& graph) {
     hadOld_ = index < graph.blocks.size();
     if (hadOld_) {
         oldValues_ = {};
-        ApplyOptionalField(delta_.edges, graph.blocks[index].edges, oldValues_.edges);
-        ApplyOptionalField(delta_.name, graph.blocks[index].name, oldValues_.name);
+        ApplyFieldLinks(delta_, graph.blocks[index], oldValues_, BlockFields{});
     }
     savedSpeedSignals_.reset();
     if (hadOld_ && delta_.edges.has_value()) {
@@ -62,8 +76,7 @@ void SetBlockPropertyCommand::Apply(rs::world::TrackGraph& graph) {
 void SetBlockPropertyCommand::Revert(rs::world::TrackGraph& graph) {
     const size_t index = FindIndexByMember(graph.blocks, &rs::world::Block::guid, blockId_);
     if (hadOld_ && index < graph.blocks.size()) {
-        RestoreOptionalField(oldValues_.edges, graph.blocks[index].edges);
-        RestoreOptionalField(oldValues_.name, graph.blocks[index].name);
+        RestoreFieldLinks(oldValues_, graph.blocks[index], BlockFields{});
     }
     if (savedSpeedSignals_.has_value()) {
         graph.speedSignals = *savedSpeedSignals_;

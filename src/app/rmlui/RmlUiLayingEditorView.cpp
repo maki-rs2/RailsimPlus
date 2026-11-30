@@ -44,7 +44,7 @@ Rml::Vector<LayingLineModel> ToLineModels(const std::vector<TextLine>& lines) {
 
 // 欄の入力欄から値を文字列で読む。Toggleはchecked属性の有無("1"/"0")、ほかは入力欄の現在の値。
 std::string ReadElementValue(const LayingField& field, Rml::Element& element) {
-    if (field.kind == LayingFieldKind::Toggle) return element.HasAttribute("checked") ? "1" : "0";
+    if (field.kind == LayingFieldKind::Toggle) return IsChecked(&element) ? "1" : "0";
     Rml::ElementFormControl* const control = rmlui_dynamic_cast<Rml::ElementFormControl*>(&element);
     return control != nullptr ? control->GetValue() : std::string();
 }
@@ -81,6 +81,8 @@ void RmlUiLayingEditorView::RegisterModel(Rml::DataModelConstructor& constructor
         if (field.text != nullptr) constructor.Bind(field.key, &(model_.get()->*field.text));
     }
     constructor.Bind(kLayingAngleSnapEnabledKey, &model_->angleSnapEnabled);
+    constructor.Bind(kLayingHeightSnapEnabledKey, &model_->heightSnapEnabled);
+    constructor.Bind(kLayingCantEnabledKey, &model_->cantEnabled);
     constructor.Bind(kTransitionEnabledKey, &model_->transitionEnabled);
     constructor.Bind(kTrackSpacingDisabledKey, &model_->trackSpacingDisabled);
     constructor.Bind(kMinimizedKey, &model_->minimized);
@@ -137,6 +139,8 @@ void RmlUiLayingEditorView::RefreshSettings(const TrackLayingViewModel& viewMode
         UpdateVariable(modelHandle_, field.key, model.*field.text, field.format(viewModel));
     }
     UpdateVariable(modelHandle_, kLayingAngleSnapEnabledKey, model.angleSnapEnabled, viewModel.angleSnapEnabled);
+    UpdateVariable(modelHandle_, kLayingHeightSnapEnabledKey, model.heightSnapEnabled, viewModel.heightSnapEnabled);
+    UpdateVariable(modelHandle_, kLayingCantEnabledKey, model.cantEnabled, viewModel.cantEnabled);
     UpdateVariable(modelHandle_, kTransitionEnabledKey, model.transitionEnabled, viewModel.transitionEnabled);
     // 敷設本数が1(単線)のときは線路間隔を無効表示にする(値は保持する)。
     UpdateVariable(modelHandle_, kTrackSpacingDisabledKey, model.trackSpacingDisabled, viewModel.trackCount <= 1);
@@ -201,7 +205,7 @@ void RmlUiLayingEditorView::ApplyField(const LayingField& field, Rml::Element& e
     TrackLayingAction action(*editor_, *preview_);
     const std::string value = ReadElementValue(field, element);
     if (field.kind != LayingFieldKind::Text) {
-        if (!field.apply(action, value)) spdlog::warn("[rmlui] 敷設エディタの値を読めません: {} = {}", field.key, value);
+        if (!field.apply(action, value)) spdlog::warn("[rmlui] 敷設エディタの値を読めませんでした: {} = {}", field.key, value);
         return;
     }
     // 文字入力欄: 今の値の書式と同じ文字は「編集なし」なので反映しない(書式の丸めで値を書き換えない)。

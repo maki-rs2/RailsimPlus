@@ -84,7 +84,7 @@ bool AerialPerspectiveLut::Init(const rs::rhi::Device& device, const rs::rhi::Sr
     if (!impl->lut.Init(device, srvHeap, srvIndex, clearColor, HdrTargetFormat::Half16) ||
         !impl->lut.Resize(static_cast<std::uint32_t>(impl->sliceCount * impl->tileSize),
                           static_cast<std::uint32_t>(impl->tileSize))) {
-        spdlog::error("[aerial_perspective] LUT の作成に失敗しました");
+        spdlog::error("[aerial_perspective] LUTの作成に失敗しました");
         return false;
     }
 
@@ -98,7 +98,7 @@ bool AerialPerspectiveLut::Init(const rs::rhi::Device& device, const rs::rhi::Sr
     if (!vs || !ps) return false;
     impl->pso = CreateAtmosphereFullscreenPso(native, impl->rootSig.Get(), vs.Get(), ps.Get(), kAerialLutFormat);
     if (!impl->pso) {
-        spdlog::error("[aerial_perspective] PSO");
+        spdlog::error("[aerial_perspective] PSOの作成に失敗しました");
         return false;
     }
     impl_ = std::move(impl);

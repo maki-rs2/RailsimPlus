@@ -1,5 +1,6 @@
 #include "RailwayPluginSetApplier.h"
 
+#include "MissingPluginCatalog.h"
 #include "PluginSelector.h"
 #include "RailwayPluginSetResolve.h"
 
@@ -14,13 +15,14 @@ RailwayPluginSetApplyResult ApplyRailwayPluginSetFile(const std::string& setPath
     result.warnings = resolved.warnings;
     if (!resolved.ok) return result;
     result.settingName = resolved.settingName;
+    result.track = resolved.track;
 
     for (const std::string& folder : resolved.folders) {
         std::string err;
         if (const std::optional<std::string> registered = selector.EnsureTrackPluginLoaded(folder, err)) {
             result.resolvedFolders.push_back(*registered);
         } else {
-            result.warnings.push_back("読込失敗: " + folder + " (" + err + ")");
+            result.warnings.push_back(PluginLoadFailedWarning("線路のプラグインを読み込めません", folder + "(" + err + ")", folder));
         }
     }
 

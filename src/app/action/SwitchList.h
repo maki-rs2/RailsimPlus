@@ -30,7 +30,7 @@ struct SwitchRowViewModel {
 // 名前が空白だけなら空きにする。
 enum class SwitchRowKind { Choice, Header, Spacer };
 
-// 行の出し方を決める(ImGui版・RmlUi版の両方がこれを使う)。
+// 行の出し方を決める(スイッチ一覧の表示に使う)。
 SwitchRowKind GetSwitchRowKind(const SwitchRowViewModel& row);
 
 // 選択肢があれば [0, entries.size()-1] に丸める。選択肢が空ならそのまま返す。

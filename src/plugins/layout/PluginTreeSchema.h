@@ -6,6 +6,8 @@
 //
 #pragma once
 
+#include "../../core/LayoutWarning.h"
+
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -42,7 +44,7 @@ struct PluginTreeSet {
 // トップレベルで名前が「PluginTree」で終わるブロックを木として読む。
 // 不正な File 行は warnings に1行足して読み飛ばす。
 PluginTreeSet ParsePluginTrees(const rs::legacy_pi::PiDocument& doc,
-                               std::vector<std::string>& warnings);
+                               std::vector<rs::core::LayoutWarning>& warnings);
 
 // ConfigMode/SelectedPlugin の「種別 = \"名前\";」を、ファイル中の並びのまま返す(種別はRail, Trainなど)。
 // 文字列でない値は読み飛ばす。ブロックが無ければ空。
@@ -50,7 +52,7 @@ std::vector<std::pair<std::string, std::string>> ParseSelectedPlugins(const rs::
 
 // Config ファイル1本(CP932)を読む。開けない・パースエラーのときは std::nullopt。
 std::optional<PluginTreeSet> ParsePluginTreeFile(const std::filesystem::path& path,
-                                                 std::vector<std::string>& warnings);
+                                                 std::vector<rs::core::LayoutWarning>& warnings);
 
 // Config ファイル1本から SelectedPlugin だけを読む。開けない・パースエラーのときは std::nullopt。
 std::optional<std::vector<std::pair<std::string, std::string>>> ParseSelectedPluginFile(

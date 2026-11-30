@@ -21,6 +21,7 @@
 #include "../scene/ManualPlacementOverlayApply.h"
 #include "../scene/TrackPluginPlacement.h"
 #include "../scene/SceneRenderer.h"
+#include "../../render/resource/RenderTuning.h"
 #include "ViewportPierBatchPlan.h"
 #include "ViewportSceneryInstances.h"
 
@@ -28,7 +29,11 @@ namespace rs::app {
 
 namespace {
 
-constexpr size_t kPlacementUploadBatchesPerSubmission = 8;
+// 1回の提出にまとめるバッチ数。1フレームの予算内で進める分は、これより細かく刻む。
+constexpr size_t kPlacementUploadBatchesPerSubmission = 2;
+// 1フレームでバッチのGPU登録に使ってよい時間[ms]。超えたら残りは次のフレームへ回す
+// (大規模なレイアウトの読込で、数秒の停止にならないようにする)。
+constexpr double kPlacementUploadFrameBudgetMs = 8.0;
 
 using ProfClock = std::chrono::steady_clock;
 
@@ -60,6 +65,7 @@ void AssignTrackPluginBatches(const EditorViewportContext& ctx,
                               std::unordered_set<std::string>& trackPluginSeen,
                               std::vector<PendingInstanceBatch>& pending,
                               std::unordered_map<std::string, bool>& batchOk,
+                              std::unordered_map<std::string, ModelLights>& batchLights,
                               TrackPluginBatchAssignment& out) {
     rs::editor::Editor& gEditor = ctx.editor;
     out.itemBatchKeys.assign(trackPluginItems.size(), std::string());
@@ -77,8 +83,7 @@ void AssignTrackPluginBatches(const EditorViewportContext& ctx,
             out.itemBatchKeys[i] = key;
             if (!trackPluginSeen.insert(key).second) continue;
             const rs::render::Mesh* mesh = nullptr;
-            if (!ctx.sceneRenderer.TryGetTrackPluginAssemblyMesh(item.folderUtf8, ctx.log, &mesh)) {
-                ctx.log.push_back("[TrackPlugin][warn] プラグイン読込失敗: " + item.folderUtf8);
+            if (!ctx.sceneRenderer.TryGetTrackPluginAssemblyMesh(item.folderUtf8, &mesh, &batchLights[key])) {
                 batchOk[key] = false;
                 continue;
             }
@@ -97,9 +102,8 @@ void AssignTrackPluginBatches(const EditorViewportContext& ctx,
         out.itemBatchKeys[i] = plan.key;
         if (!trackPluginSeen.insert(plan.key).second) continue;
         const rs::render::Mesh* mesh = nullptr;
-        if (!ctx.sceneRenderer.TryGetPierAssemblyMesh(item.folderUtf8, plan.roundedHeight, ctx.log,
-                                                       &mesh)) {
-            ctx.log.push_back("[TrackPlugin][warn] プラグイン読込失敗: " + item.folderUtf8);
+        if (!ctx.sceneRenderer.TryGetPierAssemblyMesh(item.folderUtf8, plan.roundedHeight,
+                                                       &mesh, &batchLights[plan.key])) {
             batchOk[plan.key] = false;
             continue;
         }
@@ -107,39 +111,51 @@ void AssignTrackPluginBatches(const EditorViewportContext& ctx,
     }
 }
 
-// pendingのバッチをGPUへ登録する。アップロードはチャンク単位で1回のRunUploadCommandsにまとめる。
-void UploadPendingBatches(const EditorViewportContext& ctx, const std::vector<PendingInstanceBatch>& pending,
-                          std::unordered_map<std::string, bool>& batchOk) {
-    if (!pending.empty()) {
-        const size_t submissionCount =
-            (pending.size() + kPlacementUploadBatchesPerSubmission - 1) /
-            kPlacementUploadBatchesPerSubmission;
-        if (submissionCount > 1) {
-            spdlog::debug("[mesh] splitting {} instance batches into {} upload submission(s)",
-                         pending.size(), submissionCount);
-        }
+// 未作成のバッチを1フレームの時間予算の範囲でGPUへ登録する。残りはstateの待ち行列へ入れる
+// (次のフレームの続きと、集め直しなしの再開に使う)。全部登録し終えたらtrue。
+bool UploadWithinBudget(const EditorViewportContext& ctx, std::vector<PendingInstanceBatch> todo,
+                        std::unordered_map<std::string, bool>& batchOk) {
+    const ProfClock::time_point start = ProfClock::now();
+    size_t done = 0;
+    while (done < todo.size()) {
+        const double elapsedMs = std::chrono::duration<double, std::milli>(ProfClock::now() - start).count();
+        if (done > 0 && elapsedMs >= kPlacementUploadFrameBudgetMs) break;
+        const size_t end = std::min(done + kPlacementUploadBatchesPerSubmission, todo.size());
         ctx.app.RunUploadCommandsChunked(
-            pending.size(), kPlacementUploadBatchesPerSubmission,
-            [&](ID3D12Device* device, DirectX::ResourceUploadBatch& upload,
-                size_t begin, size_t end) {
-                // このサブミッション分(最大kPlacementUploadBatchesPerSubmission件)の
-                // テクスチャを先にまとめて並列デコードする。EnsureBatch内のメッシュ単位の
-                // 先読みは1バッチ数枚で並列化の効果が出ないため、バッチをまたいで集める。
-                // 範囲を広げるとImageCacheの予算を超えて追い出し・再デコードが起きる。
+            end - done, end - done,
+            [&](ID3D12Device* device, DirectX::ResourceUploadBatch& upload, size_t, size_t) {
+                // このサブミッション分のテクスチャを先にまとめて並列デコードする。
                 std::vector<std::string> texturePaths;
-                for (size_t i = begin; i < end; ++i) {
-                    ctx.app.InstanceBatches().CollectNewBatchTexturePaths(
-                        pending[i].key, *pending[i].mesh, texturePaths);
+                for (size_t i = done; i < end; ++i) {
+                    ctx.app.InstanceBatches().CollectNewBatchTexturePaths(todo[i].key, *todo[i].mesh, texturePaths);
                 }
                 rs::render::PrefetchImages(texturePaths);
-
-                for (size_t i = begin; i < end; ++i) {
-                    const PendingInstanceBatch& p = pending[i];
-                    batchOk[p.key] = ctx.app.InstanceBatches().EnsureBatch(
-                        device, upload, p.key, *p.mesh);
+                for (size_t i = done; i < end; ++i) {
+                    batchOk[todo[i].key] =
+                        ctx.app.InstanceBatches().EnsureBatch(device, upload, todo[i].key, *todo[i].mesh);
                 }
             });
+        done = end;
     }
+    todo.erase(todo.begin(), todo.begin() + static_cast<std::ptrdiff_t>(done));
+    ctx.state.placementUploadQueue = std::move(todo);
+    return ctx.state.placementUploadQueue.empty();
+}
+
+// pendingのうちGPU側に未作成のバッチを、1フレームの時間予算の範囲でGPUへ登録する。
+// 作成済みのバッチはEnsureBatchの実処理にならないので、残りがあって次のフレームから
+// やり直しても、登録済みの分を繰り返さない。全部登録し終えたらtrue。
+bool UploadPendingBatches(const EditorViewportContext& ctx, const std::vector<PendingInstanceBatch>& pending,
+                          std::unordered_map<std::string, bool>& batchOk) {
+    std::vector<PendingInstanceBatch> todo;
+    for (const PendingInstanceBatch& p : pending) {
+        if (ctx.app.InstanceBatches().HasBatch(p.key)) {
+            batchOk[p.key] = true;
+        } else {
+            todo.push_back(p);
+        }
+    }
+    return UploadWithinBudget(ctx, std::move(todo), batchOk);
 }
 
 // 静的メッシュキャッシュ/アセンブリキャッシュの切り詰め。
@@ -183,8 +199,12 @@ void PruneRebuildCaches(const EditorViewportContext& ctx,
 void AddTrackPluginInstances(const EditorViewportContext& ctx,
                              const std::vector<TrackPluginPlacementItem>& trackPluginItems,
                              const TrackPluginBatchAssignment& assignment,
-                             const std::unordered_map<std::string, bool>& batchOk) {
+                             const std::unordered_map<std::string, bool>& batchOk,
+                             const std::unordered_map<std::string, ModelLights>& batchLights) {
     rs::editor::Editor& gEditor = ctx.editor;
+    const rs::render::LocalLightTuning tuning =
+        rs::render::LocalLightTuningFrom(rs::render::RenderTuning::Embedded());
+    TrackLightList& lights = ctx.sceneRenderer.TrackLightSources().placements;
     for (size_t i = 0; i < trackPluginItems.size(); ++i) {
         const std::string& batchKey = assignment.itemBatchKeys[i];
         if (batchKey.empty()) continue; // buildMinAlt未満でスキップされたPier
@@ -197,6 +217,7 @@ void AddTrackPluginInstances(const EditorViewportContext& ctx,
         // 取付点の高さまで押し出し済み)。
         if (assignment.itemIsPier[i]) ZeroPierWorldY(world);
         ctx.app.InstanceBatches().AddInstance(batchKey, world.m);
+        AppendBatchLights(batchLights, batchKey, world, tuning, lights);
     }
 }
 
@@ -204,7 +225,7 @@ void AddTrackPluginInstances(const EditorViewportContext& ctx,
 
 // 離散配置(Pier/Pole/Scenery)のGPUインスタンスバッチ反映(自動配置+手動オーバーレイ適用後の
 // 一覧をInstanceBatchManagerへ登録し、placementCache/ピッキング用キャッシュも更新する)。
-void RebuildDiscretePlacementInstances(const EditorViewportContext& ctx) {
+bool RebuildDiscretePlacementInstances(const EditorViewportContext& ctx) {
     rs::editor::Editor& gEditor = ctx.editor;
 
     // [switchprof] 計測専用。RS_PROFILE_LOAD
@@ -228,7 +249,7 @@ void RebuildDiscretePlacementInstances(const EditorViewportContext& ctx) {
     const ProfClock::time_point tCollect0 = ProfClock::now();
 
     std::vector<TrackPluginPlacementItem> rawItems =
-        CollectTrackPluginPlacements(ctx.selector.TrackPluginEntries(), gEditor.graph, ctx.log);
+        CollectTrackPluginPlacements(ctx.selector.TrackPluginEntries(), gEditor.graph);
     std::vector<TrackPluginPlacementItem> trackPluginItems =
         ApplyOverlayToItems(rawItems, gEditor.manualOverlay);
     profCollectMs = std::chrono::duration<double, std::milli>(ProfClock::now() - tCollect0).count();
@@ -257,7 +278,8 @@ void RebuildDiscretePlacementInstances(const EditorViewportContext& ctx) {
 
     std::unordered_set<std::string> trackPluginSeen;
     TrackPluginBatchAssignment assignment;
-    AssignTrackPluginBatches(ctx, trackPluginItems, trackPluginSeen, pending, batchOk, assignment);
+    std::unordered_map<std::string, ModelLights> batchLights; // key -> 架線柱・橋脚の光源の元
+    AssignTrackPluginBatches(ctx, trackPluginItems, trackPluginSeen, pending, batchOk, batchLights, assignment);
 
 
     // 個別配置物(.rs2のStruct/Station/Pole/Pier標準配置、SceneRegistry
@@ -275,7 +297,7 @@ void RebuildDiscretePlacementInstances(const EditorViewportContext& ctx) {
     // この関数の最後のApplyBandedStaticInstancesで行う。
     ctx.sceneRenderer.BandedStaticInstances().Reset();
     BandedGroupIndexMap bandedGroups;
-    CollectSceneryBatches(ctx, trackPluginSeen, pending, bandedGroups, profSceneryBatches);
+    CollectSceneryBatches(ctx, trackPluginSeen, pending, batchLights, bandedGroups, profSceneryBatches);
 
     // ここまでのpendingが「今回のリビルドで実際に必要なバッチキーの全集合」
     // なので、これを使って不要バッチをGCしてから配置をゼロクリアする
@@ -284,26 +306,32 @@ void RebuildDiscretePlacementInstances(const EditorViewportContext& ctx) {
     // 発生しない=既存バッチはEnsureBatch内でno-op)。
     profMeshMs = std::chrono::duration<double, std::milli>(ProfClock::now() - tMesh0).count();
     const ProfClock::time_point tUpload0 = ProfClock::now();
+    // 全バッチのGPU登録は1フレームの予算で終わらないことがある。終わらなければ、配置の反映は
+    // 全部そろうフレームまで見送る(それまでは前の配置を描き続け、次のフレームに呼び直される)。
+    if (!UploadPendingBatches(ctx, pending, batchOk)) return false;
+
+    // ここまでのpendingが今回のリビルドで必要なバッチキーの全集合なので、使われなくなった
+    // バッチをGCしてから配置をゼロクリアする(Prune→ClearInstancesの順)。
     std::unordered_set<std::string> liveBatchKeys;
     for (const PendingBatch& p : pending) liveBatchKeys.insert(p.key);
     ctx.app.InstanceBatches().Prune(liveBatchKeys);
     ctx.app.InstanceBatches().ClearInstances();
 
-    UploadPendingBatches(ctx, pending, batchOk);
-
     profUploadMs = std::chrono::duration<double, std::milli>(ProfClock::now() - tUpload0).count();
     const ProfClock::time_point tAdd0 = ProfClock::now();
 
-    AddTrackPluginInstances(ctx, trackPluginItems, assignment, batchOk);
+    // 光源の一覧は、配置と同じここで入れ替える(登録が終わらないフレームは前の一覧のまま)。
+    ctx.sceneRenderer.TrackLightSources().placements.Clear();
+    AddTrackPluginInstances(ctx, trackPluginItems, assignment, batchOk, batchLights);
     if (!trackPluginItems.empty()) {
-        spdlog::debug("[TrackPlugin] instanced {} placements in {} batch(es)",
+        spdlog::debug("[track_plugin] 配置{}件を{}バッチでインスタンス化しました",
                     ctx.app.InstanceBatches().TotalInstanceCount(),
                     ctx.app.InstanceBatches().BatchCount());
     }
 
-    const int sceneryInstancedCount = AddSceneryInstances(ctx, batchOk, bandedGroups);
+    const int sceneryInstancedCount = AddSceneryInstances(ctx, batchOk, batchLights, bandedGroups);
     if (sceneryInstancedCount > 0) {
-        spdlog::debug("[Scenery] instanced {} placements (total batches now {})",
+        spdlog::debug("[scenery] 配置{}件をインスタンス化しました(バッチ合計={})",
                     sceneryInstancedCount, ctx.app.InstanceBatches().BatchCount());
     }
     // 上で全消去したので、バンド管理の配置をここで積み直す(次のフレームまで待つと
@@ -311,6 +339,9 @@ void RebuildDiscretePlacementInstances(const EditorViewportContext& ctx) {
     ctx.sceneRenderer.ApplyBandedStaticInstances(ctx.app);
 
     PruneRebuildCaches(ctx, trackPluginSeen);
+    const TrackLightList& placementLights = ctx.sceneRenderer.TrackLightSources().placements;
+    spdlog::debug("[local_light] 架線柱と橋脚の自己発光の光源 {}件、灯具 {}件", placementLights.emissive.size(),
+                  placementLights.lamps.size());
 
     if (kProfileSwitch) {
         profAddMs = std::chrono::duration<double, std::milli>(ProfClock::now() - tAdd0).count();
@@ -326,6 +357,13 @@ void RebuildDiscretePlacementInstances(const EditorViewportContext& ctx) {
             ctx.app.InstanceBatches().TotalInstanceCount(),
             ctx.app.InstanceBatches().BatchCount());
     }
+    return true;
+}
+
+bool ContinuePlacementUpload(const EditorViewportContext& ctx) {
+    std::vector<PendingInstanceBatch> queue = std::move(ctx.state.placementUploadQueue);
+    std::unordered_map<std::string, bool> batchOk;
+    return UploadWithinBudget(ctx, std::move(queue), batchOk);
 }
 
 } // namespace rs::app

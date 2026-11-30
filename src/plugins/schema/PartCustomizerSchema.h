@@ -36,9 +36,9 @@ struct SoundEffectRef {
     TriggerInfo trig;          // 発動文脈（既定Always=空chain）
 };
 
-// StaticMove / StaticRotation / DynamicRotation / AnalogClock / TrackingMove カスタマイザ(可動部)
+// StaticMove / StaticRotation / DynamicRotation / AnalogClock / TrackingMove / TrackingRotation カスタマイザ(可動部)
 struct StaticCustomizer {
-    enum class Kind { Move, Rotate, DynamicRotate, AnalogClock, TrackingMove };
+    enum class Kind { Move, Rotate, DynamicRotate, AnalogClock, TrackingMove, TrackingRotation };
     Kind  kind = Kind::Move;
     float dispX = 0, dispY = 0, dispZ = 0;   // Move: Displacement
     float axisX = 0, axisY = 0, axisZ = 1;   // Rotate/DynamicRotate: RotationAxis(既定Z)
@@ -50,7 +50,7 @@ struct StaticCustomizer {
     float decelDegPerSec2 = 0;
     // AnalogClock: 針種別(RailSim II の CAnalogClock::m_HandType相当)。0=Hour/1=Minute/2=Second。
     int clockHandType = 0;
-    size_t trackingIndex = 0;                // ModelPart::trackingMoves の添字
+    size_t trackingIndex = 0;                // 種類に応じた ModelPart::trackingMoves / trackingRotations の添字
     CustomizerTiming timing;
     TriggerInfo trig; // 発動文脈（既定 Always=空chain）。ChangeTextureRef等と同形。
 };
@@ -255,5 +255,9 @@ bool TriggerReferencesAnySwitch(const TriggerInfo& trig, const std::vector<std::
 // (判定は TriggerReferencesAnySwitch と同じ)。
 void AddReferencedSwitches(const TriggerInfo& trig, const std::vector<std::string>& candidates,
                            std::set<std::string>& referenced);
+
+// trig が参照するスイッチ名を、out にまだ無いものだけ足す。パースできない条件式があると、
+// 参照先を特定できないので false を返す。
+bool CollectTriggerSwitchRefs(const TriggerInfo& trig, std::vector<std::string>& out);
 
 } // namespace rs::legacy_pi

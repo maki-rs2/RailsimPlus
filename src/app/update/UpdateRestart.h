@@ -17,9 +17,9 @@ struct UpdateRestartRequest {
     std::string toVersion;
 };
 
-// staging から計画を作って差し替え、新しい実行ファイルを起動する。ShutdownAppRuntime の後に呼ぶ。
-// 新しい実行ファイルを起動できたら真。差し替えが失敗したときは、戻した状態で偽を返す。
-// 差し替えたのに起動できなかったときは、ロールバックして、戻した実行ファイルを起動して偽を返す。
-bool ApplyUpdateAndRelaunch(const UpdateRestartRequest& request, const UpdateApplyOptions& options = {});
+// ShutdownAppRuntime の後に、staging から計画を作って差し替える。失敗したときは偽を返す。
+bool ApplyStagedUpdate(const UpdateRestartRequest& request, const UpdateApplyOptions& options = {});
+// 差し替え成功後に呼ぶ。新版を起動できれば真、起動失敗時は巻き戻して旧版を起動し偽を返す。
+bool RelaunchUpdatedExecutable(const UpdateRestartRequest& request, const UpdateApplyOptions& options = {});
 
 } // namespace rs::app

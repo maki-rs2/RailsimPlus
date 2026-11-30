@@ -94,14 +94,14 @@ bool AtmosphereLuts::Init(const rs::rhi::Device& device, const rs::rhi::SrvHeap&
     for (std::uint32_t i = 0; i < AtmosphereLuts::kSrvCount; ++i) {
         if (!targets[i]->Init(device, srvHeap, firstSrvIndex + i, clearColor, formats[i]) ||
             !targets[i]->Resize(widths[i], heights[i])) {
-            spdlog::error("[atmosphere] LUT {} の作成に失敗しました", i);
+            spdlog::error("[atmosphere] LUT{}の作成に失敗しました", i);
             return false;
         }
     }
 
     if (!impl->moonSkyView.Init(device, srvHeap, moonSrvIndex, clearColor, HdrTargetFormat::Float32) ||
         !impl->moonSkyView.Resize(atmosphere::kSkyViewLutWidth, atmosphere::kSkyViewLutHeight)) {
-        spdlog::error("[atmosphere] 月用のSky-View LUT の作成に失敗しました");
+        spdlog::error("[atmosphere] 月用のSky-View LUTの作成に失敗しました");
         return false;
     }
 
@@ -124,7 +124,7 @@ bool AtmosphereLuts::Init(const rs::rhi::Device& device, const rs::rhi::SrvHeap&
     impl->psoSkyView = CreateAtmosphereFullscreenPso(native, impl->rootSigSkyView.Get(), vs.Get(),
                                                      skyViewPs.Get(), kSkyViewLutFormat);
     if (!impl->psoTransmittance || !impl->psoMultiScat || !impl->psoSkyView) {
-        spdlog::error("[atmosphere] PSO");
+        spdlog::error("[atmosphere] PSOの作成に失敗しました");
         return false;
     }
     impl_ = std::move(impl);

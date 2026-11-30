@@ -110,7 +110,6 @@ struct SyncContext {
     const rs::world::SceneRegistry& registry;
     StaticMeshCache& staticMeshCache;
     const ExternalSceneMeshes& externalMeshes;
-    std::vector<std::string>& log;
     std::vector<SceneSlotPool::Slot>& slots;
     uint64_t syncRevision;
     bool profileEnabled;

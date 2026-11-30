@@ -67,6 +67,8 @@
 //  11. TakeResolvedTextureLoadStats(): 新規追加。引き先が扱ったソースのLoadTexture()全体(GenerateTexture()の
 //      コピー用キューの完了待ちを含む)にかかった時間と枚数を、前回取り出してからの合計で返す
 //      (プラグインブラウザが、1フレームに新しく見せる画像の枚数を決めるため)。
+//  12. LoadTexture(): 仮想アセットパスは共通のバイト列入口から読み、メモリからデコードする。
+//      プラグインブラウザの引き先を先に呼び、実ファイルパスは画像ローダへ渡す。
 //
 // RMLUI_RENDER_BACKEND_FIELD_MSAA_SAMPLE_COUNT(CMakeLists.txt、現在4)と、コンストラクタに
 // 渡す msaa_sample_count は同じ値にすること。EndFrame合成パスはこのマクロで、2以上なら
@@ -83,7 +85,11 @@
 #endif
 
 // clang-format off
+// このヘッダは、ビルド設定で定義済みのマクロを定義し直す。
+#pragma warning(push)
+#pragma warning(disable : 4005)
 #include "RmlUi_Include_Windows.h"
+#pragma warning(pop)
 #include "RmlUi_Include_DirectX_12.h"
 // clang-format on
 

@@ -23,7 +23,7 @@ bool MeshConstantBuffer::CreateBuffer(ID3D12Device* device, UINT f, UINT capacit
     RetireBuffer(retirementQueue_, cbUpload_[f]);
 
     if (!CreatePooledUploadBuffer(device, UINT64(cbStride_) * capacity, cbUpload_[f])) {
-        spdlog::warn("[mesh_pipeline] CreateConstantBuffer: 定数バッファ確保に失敗しました");
+        spdlog::warn("[mesh_pipeline] CreateConstantBuffer: 定数バッファの確保に失敗しました");
         cbCapacity_[f] = 0;
         return false;
     }
@@ -48,7 +48,7 @@ bool MeshConstantBuffer::EnsureCapacity(ID3D12Device* device, UINT requiredSlots
     const UINT grown = cbCapacity_[f] == 0 ? requiredSlots : cbCapacity_[f] * 2;
     const UINT newCapacity = std::max(requiredSlots, grown);
     if (!CreateBuffer(device, f, newCapacity)) {
-        spdlog::warn("[mesh] cbUpload buffer growth failed (requested {} slots)",
+        spdlog::warn("[mesh] cbUploadバッファの拡張に失敗しました(要求={}スロット)",
                      newCapacity);
         return false;
     }

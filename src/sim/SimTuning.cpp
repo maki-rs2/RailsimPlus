@@ -61,8 +61,9 @@ SimTuning ParseEmbedded() {
                     braking.value("releaseDecelerationRatio", tuning.braking.releaseDecelerationRatio);
                 tuning.braking.substepHz = braking.value("substepHz", tuning.braking.substepHz);
             }
-            tuning.occupancyOverlapToleranceM = root.value("occupancyOverlapToleranceM", tuning.occupancyOverlapToleranceM);
-            tuning.occupancyNoseToleranceM = root.value("occupancyNoseToleranceM", tuning.occupancyNoseToleranceM);
+            rs::core::ReadFields(root, tuning,
+                "occupancyOverlapToleranceM", &SimTuning::occupancyOverlapToleranceM,
+                "occupancyNoseToleranceM", &SimTuning::occupancyNoseToleranceM);
             return tuning;
         });
 }

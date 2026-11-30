@@ -4,8 +4,7 @@
 //
 // 公式Win32_DX12バックエンドを使わず、
 // 本体の既存DX12基盤(GpuContext/FrameRenderer)へRmlUiを差し込むための統合層。
-// RmlUiの画面で起動したとき(AppCommandLine::UsesRmlUi・RmlUiDocumentKindFor参照)のみ生成される。
-// --imguiのときは作らない。
+// 文書の種類はRmlUiDocumentKindForが決める。
 //
 #pragma once
 
@@ -52,6 +51,7 @@ inline constexpr int kMouseButtonRight = 1;
 
 class RmlUiIntegration {
 public:
+    void SuspendPointerInput();
     // contextMenu_の型が不完全なため、コンストラクタとデストラクタは.cppで定義する
     RmlUiIntegration();
     ~RmlUiIntegration();
@@ -59,9 +59,7 @@ public:
     RmlUiIntegration& operator=(const RmlUiIntegration&) = delete;
 
     // gpu.Init()成功後に呼ぶこと(device/queue/コマンドリストが確定済みである必要がある)。
-    // フォント(rs::platform_font::kUiFontRelativePath)と文書(kind別、
-    // assets/ui/rmlui_proto/proto.rml またはassets/ui/workspace/workspace.rml)のパスは、
-    // rs::platform_file::ResolveAssetPath(src/platform/file/AssetPath.h)で解決する。
+    // フォントと文書は仮想アセットパスから共通の FileInterface で読む。
     // themeNameは起動時に有効にするUIテーマ名(ユーザー設定の値。空や不明な名前はベーステーマ)。
     bool Init(rs::app::GpuContext& gpu, HWND hwnd, UINT width, UINT height, RmlUiDocumentKind kind,
               const std::string& themeName);
@@ -91,7 +89,7 @@ public:
     void NewFrame(float deltaSeconds);
 
     // 記録先RTVへRmlUiの描画コマンドを記録する(深度バッファなし)。呼び出し側
-    // (App::Render)がFrameRenderer::RecordOverlay2Dの直後、ImGuiのRenderの直前に呼ぶこと。
+    // (App::Render)がFrameRenderer::RecordOverlay2Dの直後に呼ぶこと。
     // 呼び出し前後でSRVディスクリプタヒープの切替/復帰は呼び出し側の責務
     // (RmlUiRenderInterfaceが描画のたびに自前のヒープへ切り替えるため、呼び出し後に
     // 共有ヒープへ戻す必要がある)。
@@ -109,12 +107,14 @@ public:
 
 
     // マウスカーソルがUI要素(pointer-events: auto の範囲)に当たっているか。
-    // ImGuiInputBridge::PumpImGuiInput後のSetUiCapture合成に使う。
+    // Win32InputRecorder::Pump後のSetUiCapture合成に使う。
     // 主メニュー/ゲーム設定が見えている間もtrueにする(背後のビューポートを操作させない)。
     bool IsPointerOverUi() const;
-    // UIをすべて隠している間は、描画せず、UIが入力も取らない。
+    // 通常のUIを隠しているか。読込中の表示・確認ダイアログ・名前を付けて保存は表示と入力を続ける。
     bool UiHidden() const { return uiHidden_; }
-    void ToggleUiHidden() { uiHidden_ = !uiHidden_; }
+    // ワークスペースかビューアーで、読込中の幕を出しているか。
+    bool LoadingVisible() const;
+    void ToggleUiHidden();
     // 主メニューかゲーム設定が見えているか(ワークスペース文書以外ではfalse)。
     bool IsModalOverlayVisible() const;
     // フォーカス中の要素がテキスト入力(input[type=text系]・textarea)かどうか。
@@ -136,6 +136,7 @@ public:
     Rml::ElementDocument* Document() const { return document_; }
 
 private:
+    bool ShouldRenderUi() const;
     bool uiHidden_ = false;
     // 文書が読み込まれるたび(Rml::Context::LoadDocument内、'load'イベント発火直前=
     // 初回UpdateDocument()より前)にUIテーマを適用する。ここで適用するのは、

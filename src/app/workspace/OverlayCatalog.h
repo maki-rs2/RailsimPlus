@@ -55,7 +55,7 @@ inline constexpr OverlayTraits kOverlayCatalog[] = {
     {OverlayKind::PluginRoots, 3, false, "pluginRoots", true, true, true, true},
     // 右上の警告バッジから開く、見つからないプラグインの一覧。バッジはどの画面にも出るので、
     // ブラウザの有無に関わらず開いたままにできる。
-    {OverlayKind::MissingPlugins, 0, false, "missingPlugins", true, true, false},
+    {OverlayKind::LoadProblems, 0, false, "loadProblems", true, true, false},
     {OverlayKind::Help, 3, false, "helpWindow", true, true, false},
 };
 

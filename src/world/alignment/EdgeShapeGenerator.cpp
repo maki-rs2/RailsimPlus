@@ -7,6 +7,7 @@
 #include "../../core/Epsilon.h"
 #include "../../core/Math.h"
 #include "Alignment.h"
+#include "AlignmentDVec3.h"
 
 namespace rs::world {
 
@@ -19,14 +20,6 @@ constexpr float kChordEpsM = rs::core::kTrackPositionEpsM;    // 重複点を読
 // ---- CalcSplit 用の double ベクトル演算(型と基本演算は core にある) ----
 using rs::core::DVec3;
 
-DVec3 ToD3(const Vec3& v) { return {v.x, v.y, v.z}; }
-Vec3 ToVec3(const DVec3& v) {
-    return Vec3(static_cast<float>(v.x), static_cast<float>(v.y), static_cast<float>(v.z));
-}
-DVec3 operator+(const DVec3& a, const DVec3& b) { return rs::core::Add(a, b); }
-DVec3 operator-(const DVec3& a, const DVec3& b) { return rs::core::Sub(a, b); }
-DVec3 operator-(const DVec3& a) { return {-a.x, -a.y, -a.z}; }
-DVec3 operator*(const DVec3& a, double s) { return rs::core::Scale(a, s); }
 // 長さが極小(1e-300以下)のときは零ベクトルを返す(core::Normalizeは0以下だけ)。
 DVec3 Norm(const DVec3& a) {
     const double l = rs::core::Length(a);
@@ -216,34 +209,110 @@ SplitStep CalcSplit(const DVec3& pos1, const DVec3& dir1, const DVec3& pos2, con
     return step;
 }
 
+// 姿勢の列を double のまま持つ。分割の途中の姿勢を float にすると、区間ごとの丸めが長い線路で積み上がる。
+struct PoseD {
+    DVec3 pos;
+    DVec3 dir;
+    DVec3 up;
+};
+
+std::vector<AlignmentSegment> BuildCurveFromPoseChainD(const std::vector<PoseD>& poses,
+                                                       double lineAngleEpsRad) {
+    std::vector<AlignmentSegment> out;
+    if (poses.size() < 2) return out;
+
+    DVec3 currentDir = NormalizedD(poses[0].dir);
+    if (rs::core::Length(currentDir) < rs::core::kDegenerateVectorEps) currentDir = DVec3{0.0, 0.0, 1.0};
+    // 始点フレームは再構築時と同じ先頭姿勢の up から始める。world Y を仮定すると
+    // axisTiltRad 算出の基底(right0/up0)が SampleAlignment 側と食い違い、円弧を跨ぐたびに
+    // ずれが蓄積する(RailSim II 実データで最悪57cm)。
+    DVec3 currentUp = NormalizedD(poses[0].up);
+    if (rs::core::Length(currentUp) < rs::core::kDegenerateVectorEps) currentUp = DVec3{0.0, 1.0, 0.0};
+
+    for (size_t i = 0; i + 1 < poses.size(); ++i) {
+        const DVec3 p0 = poses[i].pos;
+        const DVec3 p1 = poses[i + 1].pos;
+        const double chordLen = rs::core::Length(p1 - p0);
+        if (chordLen < kChordEpsM) continue;  // 重複点は読み飛ばす
+
+        const DVec3 t0 = currentDir;
+        DVec3 t1 = poses[i + 1].dir;
+        if (rs::core::Length(t1) < rs::core::kDegenerateVectorEps) t1 = t0;
+        t1 = NormalizedD(t1);
+
+        const DVec3 cross01 = rs::core::Cross(t0, t1);
+        const double crossLen = rs::core::Length(cross01);
+        AlignmentSegment seg;
+        if (crossLen < lineAngleEpsRad) {
+            // 直線: currentDir/currentUp は変わらない。
+            seg.kind = AlignmentSegment::Kind::Line;
+            seg.length = static_cast<float>(chordLen);
+            out.push_back(seg);
+            continue;
+        }
+
+        const DVec3 axis = NormalizedD(cross01);
+        const double theta = std::atan2(crossLen, Dot(t0, t1));  // (0, pi)
+        const double sinHalf = std::sin(0.5 * theta);
+        if (std::fabs(sinHalf) < rs::core::kDirectionParallelEps) {
+            // 直線の判定(lineAngleEpsRad)を僅かに超えるだけの偏角は、円弧の半径が定まらない。
+            // 飛ばすと区間ごと消えるので、直線として弦の長さを残す。
+            seg.kind = AlignmentSegment::Kind::Line;
+            seg.length = static_cast<float>(chordLen);
+            out.push_back(seg);
+            continue;
+        }
+        const double radius = chordLen / (2.0 * sinHalf);
+        const double length = radius * theta;
+        if (length < kChordEpsM) continue;
+
+        const DVec3 right0 = ComputeRightVectorD(t0, currentUp);
+        // SampleAlignment の基底規約(dir×right)に合わせる。
+        const DVec3 up0 = NormalizedD(rs::core::Cross(t0, right0));
+        const double axisTiltRad = std::atan2(Dot(axis, right0), Dot(axis, up0));
+
+        seg.kind = AlignmentSegment::Kind::Arc;
+        seg.radius = static_cast<float>(radius);
+        seg.length = static_cast<float>(length);
+        seg.axisTiltRad = static_cast<float>(axisTiltRad);
+        out.push_back(seg);
+
+        // currentDir は入力の接線へそろえて誤差の蓄積を避け、currentUp は区間開始時の
+        // 幾何アップを回転軸まわりに theta だけ回して引き継ぐ。
+        currentDir = t1;
+        currentUp = RotateAroundAxisD(up0, axis, theta);
+    }
+    return out;
+}
+
 struct SplitContext {
     const EdgeShapeOptions& opt;
-    std::vector<EdgeEndPose>& chain;  // 葉の終点姿勢を順に積む
-    Vec3 up;
+    std::vector<PoseD>& chain;  // 葉の終点姿勢を順に積む
+    DVec3 up;
     std::string error;
 };
 
 bool SplitRecursive(SplitContext& ctx, const DVec3& pos1, const DVec3& dir1, const DVec3& pos2,
                     const DVec3& dir2, int depth) {
     if (depth > ctx.opt.maxDepth) {
-        ctx.error = "分割の深さが上限を超えた";
+        ctx.error = "分割の深さが上限を超えました";
         return false;
     }
     if (static_cast<int>(ctx.chain.size()) > ctx.opt.maxSegmentCount) {
-        ctx.error = "区間数が上限を超えた";
+        ctx.error = "区間数が上限を超えました";
         return false;
     }
     const SplitStep step = CalcSplit(pos1, dir1, pos2, dir2, ctx.opt);
     if (!step.valid) {
-        ctx.error = "分割が解けない(同一点、または二分法が収束しない)";
+        ctx.error = "分割が解けません(同一点か、二分法が収束しません)";
         return false;
     }
     if (!IsFinite(step.splitPos) || !IsFinite(step.splitDir)) {
-        ctx.error = "分割点が有限値にならない";
+        ctx.error = "分割点が有限値になりません";
         return false;
     }
     if (step.leaf) {
-        ctx.chain.push_back({ToVec3(pos2), ToVec3(dir2), ctx.up});
+        ctx.chain.push_back({pos2, dir2, ctx.up});
         return true;
     }
     return SplitRecursive(ctx, pos1, dir1, step.splitPos, step.splitDir, depth + 1) &&
@@ -265,73 +334,10 @@ EdgeShapeResult Fail(const std::string& message) {
 
 std::vector<AlignmentSegment> BuildCurveFromPoseChain(const std::vector<EdgeEndPose>& poses,
                                                           float lineAngleEpsRad) {
-    std::vector<AlignmentSegment> out;
-    if (poses.size() < 2) return out;
-
-    Vec3 currentDir = poses[0].dir.Normalized();
-    if (currentDir.Length() < rs::core::kDegenerateVectorEps) currentDir = Vec3(0, 0, 1);
-    // 始点フレームは再構築時と同じ先頭姿勢の up から始める。world Y を仮定すると
-    // axisTiltRad 算出の基底(right0/up0)が SampleAlignment 側と食い違い、円弧を跨ぐたびに
-    // ずれが蓄積する(RailSim II 実データで最悪57cm)。
-    Vec3 currentUp = poses[0].up.Normalized();
-    if (currentUp.Length() < rs::core::kDegenerateVectorEps) currentUp = Vec3(0.0f, 1.0f, 0.0f);
-
-    for (size_t i = 0; i + 1 < poses.size(); ++i) {
-        const Vec3 p0 = poses[i].pos;
-        const Vec3 p1 = poses[i + 1].pos;
-        const float chordLen = (p1 - p0).Length();
-        if (chordLen < kChordEpsM) continue;  // 重複点は読み飛ばす
-
-        const Vec3 t0 = currentDir;
-        Vec3 t1 = poses[i + 1].dir;
-        if (t1.Length() < rs::core::kDegenerateVectorEps) t1 = t0;
-        t1 = t1.Normalized();
-
-        const Vec3 cross01 = Vec3::Cross(t0, t1);
-        const float crossLen = cross01.Length();
-        if (crossLen < lineAngleEpsRad) {
-            // 直線: currentDir/currentUp は変わらない。
-            AlignmentSegment seg;
-            seg.kind = AlignmentSegment::Kind::Line;
-            seg.length = chordLen;
-            out.push_back(seg);
-            continue;
-        }
-
-        const Vec3 axis = cross01.Normalized();
-        const float theta = std::atan2(crossLen, Vec3::Dot(t0, t1));  // (0, pi)
-        const float sinHalf = std::sin(0.5f * theta);
-        if (std::fabs(sinHalf) < rs::core::kDirectionParallelEps) {
-            // 直線の判定(lineAngleEpsRad)を僅かに超えるだけの偏角は、円弧の半径が定まらない。
-            // 飛ばすと区間ごと消えるので、直線として弦の長さを残す。
-            AlignmentSegment seg;
-            seg.kind = AlignmentSegment::Kind::Line;
-            seg.length = chordLen;
-            out.push_back(seg);
-            continue;
-        }
-        const float radius = chordLen / (2.0f * sinHalf);
-        const float length = radius * theta;
-        if (length < kChordEpsM) continue;
-
-        const Vec3 right0 = ComputeRightVector(t0, currentUp);
-        // SampleAlignment の基底規約(dir×right)に合わせる。
-        const Vec3 up0 = Vec3::Cross(t0, right0).Normalized();
-        const float axisTiltRad = std::atan2(Vec3::Dot(axis, right0), Vec3::Dot(axis, up0));
-
-        AlignmentSegment seg;
-        seg.kind = AlignmentSegment::Kind::Arc;
-        seg.radius = radius;
-        seg.length = length;
-        seg.axisTiltRad = axisTiltRad;
-        out.push_back(seg);
-
-        // currentDir は入力の接線へそろえて誤差の蓄積を避け、currentUp は区間開始時の
-        // 幾何アップを回転軸まわりに theta だけ回して引き継ぐ。
-        currentDir = t1;
-        currentUp = RotateAroundAxis(up0, axis, theta);
-    }
-    return out;
+    std::vector<PoseD> chain;
+    chain.reserve(poses.size());
+    for (const EdgeEndPose& p : poses) chain.push_back({ToD3(p.pos), ToD3(p.dir), ToD3(p.up)});
+    return BuildCurveFromPoseChainD(chain, lineAngleEpsRad);
 }
 
 EdgeShapeResult GenerateEdgeCurve(const EdgeEndPose& start, const EdgeEndPose& end,
@@ -347,15 +353,15 @@ EdgeShapeResult GenerateEdgeCurve(const EdgeEndPose& start, const EdgeEndPose& e
     endPose.dir = ToVec3(endDir);
     if (startPose.up.Length() < rs::core::kDegenerateVectorEps) startPose.up = Vec3(0.0f, 1.0f, 0.0f);
 
-    std::vector<EdgeEndPose> chain;
-    chain.push_back(startPose);
-    SplitContext ctx{opt, chain, startPose.up, {}};
+    std::vector<PoseD> chain;
+    chain.push_back({ToD3(startPose.pos), ToD3(startPose.dir), ToD3(startPose.up)});
+    SplitContext ctx{opt, chain, ToD3(startPose.up), {}};
     if (!SplitRecursive(ctx, ToD3(startPose.pos), ToD3(startPose.dir), ToD3(endPose.pos),
                         ToD3(endPose.dir), 0))
         return Fail(ctx.error);
 
     EdgeShapeResult result;
-    result.curve = BuildCurveFromPoseChain(chain, opt.lineAngleEpsRad);
+    result.curve = BuildCurveFromPoseChainD(chain, opt.lineAngleEpsRad);
     if (result.curve.empty()) return Fail("生成した曲線が空");
 
     // 生成した curve を始点フレームから実際にサンプルし、終点が end に合うか確かめる。

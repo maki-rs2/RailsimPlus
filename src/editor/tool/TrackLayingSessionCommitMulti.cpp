@@ -62,7 +62,7 @@ bool AddCenterlineEdge(Editor& ed, int n, float meanOff,
 
     TrackEdge center = plan.edge;
     ApplyCenterlineAttributes(center, n, ed.layingSettings.trackSpacing,
-                              ed.layingSettings.defaultTrackPlugins, trackEdges);
+                              ed.layingSettings.ActiveTrackPlugins(), trackEdges);
     composite.Add(std::make_unique<AddEdgeCommand>(center, true, plan.nodeA, true, plan.nodeB));
     return true;
 }
@@ -75,7 +75,7 @@ void TrackLayingSession::CommitMultiTrackNodes(Editor& ed) {
     commitRejectReason_.clear();
     // どの線がなぜ敷けないかを理由に残して全体を拒否する(何も敷設しない)。
     const auto reject = [this](int lineIndex, const char* why) {
-        commitRejectReason_ = std::to_string(lineIndex + 1) + "本目の線: " + why;
+        RejectOperation((std::to_string(lineIndex + 1) + "本目の線: " + why).c_str(), true);
     };
 
     // 始点列: [0]=placeStartNode_, i>=1: parallelStartNodes_[i-1]。全て既存node。
@@ -144,6 +144,7 @@ void TrackLayingSession::CommitMultiTrackNodes(Editor& ed) {
         input.b.guid = selectedEndNodes_[size_t(i)];
         input.b.tangent = slns[size_t(i)].endTangent;
         input.refit = MakeRefitFromSolution(slns[size_t(i)], ed.layingSettings);
+        input.cantAutoMax = ed.layingSettings.LayingCantAutoMax();
         const LaidEdgePlan plan = PlanLaidEdgePoses(ed.graph, input);
         if (!plan.valid || !BuildLaidEdgeShape(plan).ok) {  // 形を作れない: 全体拒否(敷設・選択状態維持)
             reject(i, "形を作れません");
@@ -152,7 +153,7 @@ void TrackLayingSession::CommitMultiTrackNodes(Editor& ed) {
 
         TrackEdge edge = plan.edge;
         edge.guid = rs::world::GenerateGuid();
-        rs::world::SetEdgeFolders(edge, ed.layingSettings.defaultTrackPlugins);
+        rs::world::SetEdgeFolders(edge, ed.layingSettings.ActiveTrackPlugins());
         trackEdges.push_back(edge.guid);
         composite->Add(std::make_unique<AddEdgeCommand>(edge, false, plan.nodeA, false, plan.nodeB));
     }
@@ -164,10 +165,12 @@ void TrackLayingSession::CommitMultiTrackNodes(Editor& ed) {
             sumOff += (size_t(i) < parallelOffsets_.size()) ? parallelOffsets_[size_t(i)]
                                                               : 0.0f;
         const float meanOff = sumOff / static_cast<float>(n);
+        std::string reason;
         if (!AddCenterlineEdge(ed, n, meanOff, slns[0].curve,
                                MakeRefitFromSolution(slns[0], ed.layingSettings), startPos[0],
                                startDir[0], selectedEndNodes_[0], slns[0].endTangent, trackEdges, *composite,
-                               commitRejectReason_)) {
+                               reason)) {
+            RejectOperation(reason.c_str(), true);
             return;
         }
     }
@@ -188,6 +191,7 @@ void TrackLayingSession::CommitMultiTrackNodes(Editor& ed) {
     activeTrackCount_ = 1;
     existingNodeStart_ = false;
     placeStartNode_ = NilGuid();
+    centerlineStartNode_ = NilGuid(); // 残すと、次の新規敷設の中心線が古いnodeにつながる
 }
 
 } // namespace rs::editor

@@ -74,7 +74,7 @@ private:
 
 std::vector<ParentedRailWay> FindParentedRailWays(const Rs2Scene& scene,
                                                   const StationParentLookup& lookup,
-                                                  std::vector<std::string>& warnings) {
+                                                  std::vector<rs::core::LayoutWarning>& warnings) {
     std::vector<ParentedRailWay> result;
     if (!lookup) return result;
 
@@ -101,12 +101,12 @@ std::vector<ParentedRailWay> FindParentedRailWays(const Rs2Scene& scene,
             const std::string label =
                 "Station " + station.address + " Platform #" + std::to_string(platformOrder);
             if (parent.undefined) {
-                warnings.push_back(label + ": ParentObjectが未定義のため、通常のレールとして取り込み");
+                warnings.push_back({"番線の親の部品が見つかりません", label, true});
                 continue;
             }
             if (parent.partIndex < 0) continue;
             if (static_cast<size_t>(parent.partIndex) >= info->partRestMatrices.size()) {
-                warnings.push_back(label + ": 親の部品の休止行列が無いため、通常のレールとして取り込み");
+                warnings.push_back({"番線の親の部品の位置がわかりません", label, true});
                 continue;
             }
             const rs::world::RigidPose restPose = rs::world::NormalizedRigidPose(rs::core::Mat4::Mul(
@@ -115,19 +115,17 @@ std::vector<ParentedRailWay> FindParentedRailWays(const Rs2Scene& scene,
             for (const Rs2Address& wayAddress : station.platforms[platformOrder].railList) {
                 const auto wayIt = wayByAddress.find(wayAddress);
                 if (wayIt == wayByAddress.end()) {
-                    warnings.push_back(label + ": RailList " + wayAddress + " が見つからず、親に追従させない");
+                    warnings.push_back({"番線の線路が見つかりません", label + ": RailList " + wayAddress, true});
                     continue;
                 }
                 const Rs2RailWay& way = *wayIt->second;
                 if (way.splitList.size() < 2) {
-                    warnings.push_back(label + ": RailWay " + wayAddress +
-                                       " のSplitListが2点未満で、親に追従させない");
+                    warnings.push_back({"番線の線路の形が足りません", label + ": RailWay " + wayAddress, true});
                     continue;
                 }
                 if (connectorAddresses.count(way.link0.connector) == 0 ||
                     connectorAddresses.count(way.link1.connector) == 0) {
-                    warnings.push_back(label + ": RailWay " + wayAddress +
-                                       " の端のコネクタが見つからず、親に追従させない");
+                    warnings.push_back({"番線のつなぎ目が見つかりません", label + ": RailWay " + wayAddress, true});
                     continue;
                 }
                 if (!claimed.insert(wayAddress).second) continue;

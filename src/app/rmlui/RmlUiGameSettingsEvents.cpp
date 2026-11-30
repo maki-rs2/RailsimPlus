@@ -9,7 +9,6 @@
 
 namespace rs::app::rmlui {
 namespace {
-constexpr const char* kTabKey = "gsTab";
 // 選べるタブの名前(BuildGameSettingsTabChoicesのkey)。
 bool IsTabKey(const Rml::String& key, const Rml::Vector<GameSettingsChoice>& tabs) {
     for (const GameSettingsChoice& tab : tabs) {
@@ -23,8 +22,7 @@ bool IsTabKey(const Rml::String& key, const Rml::Vector<GameSettingsChoice>& tab
 void RmlUiGameSettingsView::OnSelectTab(const Rml::VariantList& arguments) {
     const Rml::String key = FirstEventArgument<Rml::String>(arguments, Rml::String());
     if (!IsTabKey(key, model_->tabs)) return;
-    timeScaleFocused_ = false; // タブを替えると入力欄は消える
-    UpdateVariable(modelHandle_, kTabKey, model_->tab, key);
+    UpdateVariable(modelHandle_, kGameSettingsTabKey, model_->tab, key);
     inputSettings_.SetActive(key == "input");
 }
 
@@ -69,7 +67,7 @@ void RmlUiGameSettingsView::OnBrowseLayoutDirectory() {
 
 void RmlUiGameSettingsView::OnUpdateCheckEnabled(Rml::Event& event) {
     if (!refs_ || IsInsideContextUpdate()) return;
-    const bool enabled = event.GetCurrentElement()->HasAttribute("checked");
+    const bool enabled = IsChecked(event.GetCurrentElement());
     GameSettingsAction(*refs_).SetUpdateCheckEnabled(enabled);
 }
 

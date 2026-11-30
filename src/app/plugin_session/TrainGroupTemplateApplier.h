@@ -11,6 +11,8 @@
 //
 #pragma once
 
+#include "../../core/LayoutWarning.h"
+
 #include <string>
 #include <vector>
 
@@ -22,7 +24,7 @@ class PluginSelector;
 struct TrainGroupTemplateApplyResult {
     bool ok = false;
     size_t addedCount = 0;
-    std::vector<std::string> warnings;
+    std::vector<rs::core::LayoutWarning> warnings;
 };
 
 // TrainGroupTemplate\*.txt(templatePathUtf8)をパースし、各TrainTemplateを

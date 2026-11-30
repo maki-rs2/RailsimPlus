@@ -6,11 +6,11 @@ namespace rs::core {
 inline constexpr double kMetersPerSecondToKilometersPerHour = 3.6;
 inline constexpr double kKilometersPerHourToMetersPerSecond = 1.0 / kMetersPerSecondToKilometersPerHour;
 
-constexpr double KilometersPerHourToMetersPerSecond(double kmh) {
+constexpr double KmhToMs(double kmh) {
     return kmh * kKilometersPerHourToMetersPerSecond;
 }
 
-constexpr double MetersPerSecondToKilometersPerHour(double mps) {
+constexpr double MsToKmh(double mps) {
     return mps * kMetersPerSecondToKilometersPerHour;
 }
 

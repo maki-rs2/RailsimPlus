@@ -1,14 +1,13 @@
 #include "../../render/RenderPrecision.h"
 #include "../gpu/App.h"
 #include "SceneTrainController.h"
+#include "ViewContext.h"
 
-#include "../../platform/EnvironmentVariable.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
 
-#include <spdlog/spdlog.h>
 
 #include "../../plugins/load/runtime/DynamicJointPlacement.h"
 #include "../../plugins/load/runtime/HeadlightWorldTracker.h"
@@ -22,8 +21,6 @@
 
 namespace rs::app {
 namespace {
-// 計測用: バッチ成功/フォールバックの内訳をRS_PROFILE_FRAME有効時のみ出力する。
-const bool kProfileFrame = rs::platform::ReadEnvironmentVariable("RS_PROFILE_FRAME") != nullptr;
 
 //車体の行列を基準に、描画と同じパーツ行列から赤枠とピッキング用の箱を作る
 //車軸は回転で箱が揺れるので対象外にする(車体や台車の内側に収まる)
@@ -59,12 +56,38 @@ void UpdateCarPickBox(SceneSlotPool::Slot& slot) {
     std::memcpy(car.carPickAabbMin, box.aabbMin, sizeof(car.carPickAabbMin));
     std::memcpy(car.carPickAabbMax, box.aabbMax, sizeof(car.carPickAabbMax));
 }
+
+// 組み立て(assemblyPlacements)の順に、def.parts添字のワールド行列(可動部合成後)から
+// 描画用のパーツ行列を作って carPartWorlds へ入れる。
+void BuildCarPartTransforms(SceneSlotPool::Slot& slot, const std::vector<rs::core::Mat4>& partWorlds) {
+    PluginSession& session = slot.session;
+    slot.carSnapshot.carPartWorlds.clear();
+    slot.carSnapshot.carPartWorlds.reserve(session.plugin.assemblyPlacements.size());
+    for (const rs::legacy_plugin::LoadedPlugin::PartPlacement& placement :
+         session.plugin.assemblyPlacements) {
+        rs::core::Mat4 world = rs::core::Mat4::Identity();
+        const int worldPartIndex = placement.WorldPartIndex();
+        if (worldPartIndex >= 0 &&
+            static_cast<size_t>(worldPartIndex) < partWorlds.size()) {
+            world = partWorlds[static_cast<size_t>(worldPartIndex)];
+        } else if (worldPartIndex == -1 && rs::legacy_plugin::FindStretchZyPartIndex(
+                       session.plugin, static_cast<uint32_t>(slot.carSnapshot.carPartWorlds.size())) >= 0) {
+            world = slot.carSnapshot.lastCarWorld;
+        }
+        rs::render::PartXform partTransform;
+        std::memcpy(partTransform.world, world.m, sizeof(partTransform.world));
+        std::memcpy(partTransform.normalMat, world.m, sizeof(partTransform.normalMat));
+        partTransform.normalMat[12] = partTransform.normalMat[13] =
+            partTransform.normalMat[14] = 0.0f;
+        slot.carSnapshot.carPartWorlds.push_back(partTransform);
+    }
+}
 }
 
 void SceneTrainController::SubmitRenderSnapshot(
-    App& app, const rs::world::TrackGraph& activeGraph, const float eye[3],
+    App& app, const rs::world::TrackGraph& activeGraph, const ViewContext& view,
     const rs::world::GameClock& clock, const rs::world::SolarState& sun, double latitudeDeg,
-    double nightThresholdSin, std::vector<SceneSlotPool::Slot>& slots, float viewerFovYRadians,
+    double nightThresholdSin, std::vector<SceneSlotPool::Slot>& slots,
     const WheelSoundFrame& wheelFrame, std::vector<rs::sim::WheelSoundEvent>& wheelEvents,
     const rs::legacy_plugin::TrackingTargetTable* trackingTargets) {
     using ProfileClock = std::chrono::steady_clock;
@@ -73,12 +96,11 @@ void SceneTrainController::SubmitRenderSnapshot(
     SubmitFrame frame;
     frame.app = &app;
     frame.activeGraph = &activeGraph;
-    frame.eye = eye;
+    frame.view = &view;
     frame.clock = &clock;
     frame.sun = &sun;
     frame.latitudeDeg = latitudeDeg;
     frame.nightThresholdSin = nightThresholdSin;
-    frame.viewerFovYRadians = viewerFovYRadians;
     frame.wheelFrame = &wheelFrame;
     frame.wheelEvents = &wheelEvents;
     frame.trackingTargets = trackingTargets;
@@ -104,28 +126,18 @@ void SceneTrainController::SubmitRenderSnapshot(
                                                    batchStats.textureOverrideTime +
                                                    batchStats.addInstanceTime +
                                                    batchStats.ensureBatchTime);
-    if (kProfileFrame) {
-        spdlog::debug("[profile-train-submit] batched={} fallback={} keys={}/{}"
-                     "(content={} folders={} hist=1:{}/2:{}/3-4:{}/5+:{}) modelSwaps={} "
-                     "geomUploads={} runtime={:.2f}ms "
-                     "partWorld={:.2f}ms batch={:.2f}ms(texture={:.2f}ms addInstance={:.2f}ms "
-                     "ensureBatch={:.2f}ms/{}calls/{}fail) fallback={:.2f}ms(material={:.2f}ms "
-                     "anim={:.2f}ms setPartWorlds={:.2f}ms) submit={:.2f}ms",
-                     frame.batchedCount, frame.fallbackCount, batchStats.distinctKeys, batchStats.indexedSlots,
-                     batchStats.distinctContentKeys, batchStats.distinctFolders,
-                     batchStats.keysWithCount1,
-                     batchStats.keysWithCount2, batchStats.keysWithCount3to4,
-                     batchStats.keysWithCount5plus,
-                     batchStats.batchKeyRefreshes,
-                     frame.geometryUploadCount, lastRenderSubmitStats_.runtimeMs,
-                     lastRenderSubmitStats_.partWorldMs, lastRenderSubmitStats_.batchMs,
-                     milliseconds(batchStats.textureOverrideTime),
-                     milliseconds(batchStats.addInstanceTime),
-                     milliseconds(batchStats.ensureBatchTime), batchStats.ensureBatchCalls,
-                     batchStats.ensureBatchFailures, lastRenderSubmitStats_.fallbackMs,
-                     frame.fallbackMaterialMs, frame.fallbackAnimationMs, frame.fallbackPartWorldsMs,
-                     lastRenderSubmitStats_.submitMs);
-    }
+    lastRenderSubmitStats_.fallbackMaterialMs = frame.fallbackMaterialMs;
+    lastRenderSubmitStats_.ensureBatchMs = milliseconds(batchStats.ensureBatchTime);
+    lastRenderSubmitStats_.batchedCars = frame.batchedCount;
+    lastRenderSubmitStats_.fallbackCars = frame.fallbackCount;
+    lastRenderSubmitStats_.batchKeys = batchStats.distinctKeys;
+    lastRenderSubmitStats_.singleCarKeys = batchStats.keysWithCount1;
+    lastRenderSubmitStats_.contentKeys = batchStats.distinctContentKeys;
+    lastRenderSubmitStats_.folders = batchStats.distinctFolders;
+    lastRenderSubmitStats_.modelSwaps = batchStats.batchKeyRefreshes;
+    lastRenderSubmitStats_.geometryUploads = frame.geometryUploadCount;
+    lastRenderSubmitStats_.ensureBatchCalls = batchStats.ensureBatchCalls;
+    lastRenderSubmitStats_.ensureBatchFailures = batchStats.ensureBatchFailures;
 }
 
 void SceneTrainController::SubmitCarSlot(SubmitFrame& frame, size_t slotIndex, Slot& slot) {
@@ -157,7 +169,7 @@ void SceneTrainController::SubmitCarSlot(SubmitFrame& frame, size_t slotIndex, S
     const ProfileClock::time_point runtimeStart = ProfileClock::now();
     float unitOrigin[3] = {slot.carSnapshot.lastCarWorld.m[12], slot.carSnapshot.lastCarWorld.m[13],
                            slot.carSnapshot.lastCarWorld.m[14]};
-    session.UpdateCamDist(frame.eye, unitOrigin, frame.viewerFovYRadians);
+    session.UpdateCamDist(frame.view->eye, unitOrigin, frame.view->viewerFovYRadians);
     session.UpdateTimeSwitches(*frame.clock, *frame.sun, frame.latitudeDeg, frame.nightThresholdSin,
                                app.ShadowsEnabled(), app.EnvMapEnabled());
     const double velocityKmh = runtime_.GroupCurrentSpeedKmh(slot.carSnapshot.carSnapshotTrainId);
@@ -170,11 +182,8 @@ void SceneTrainController::SubmitCarSlot(SubmitFrame& frame, size_t slotIndex, S
                                 static_cast<int>(rs::world::GuidHash{}(slot.carSnapshot.carSnapshotTrainId) & 0x7fffffffU));
     session.ApplyRoutineSwitchOverrides(slot.carSnapshot.carSnapshotRoutineSwitchOverrides);
     session.RefreshSwitchGeneration();
-    const SwitchEvaluationInput input = session.BuildSwitchEvaluationInput();
-    const rs::legacy_pi::SwitchResolver switchResolver =
-        [&input](const std::string& name) -> int32_t {
-            return input.ResolveSwitch(name);
-        };
+    LazySwitchEvaluation evaluation(session);
+    const rs::legacy_pi::SwitchResolver switchResolver = evaluation.Resolver();
     if (session.UpdateDynamicModels(switchResolver)) {
         slot.carSnapshot.carGeometryDirty = true;
         slot.carSnapshot.carPartBoundsDirty = true;
@@ -197,14 +206,24 @@ void SceneTrainController::SubmitCarSlot(SubmitFrame& frame, size_t slotIndex, S
         return rs::legacy_plugin::FindPartPlacementToWorld(
             session.plugin.def, slot.carSnapshot.trainTemplate, solved, partIndex, out);
     };
-    // 可動部を持つ車両は、ResolveDynamicPartWorlds で全パーツを
+    std::vector<SystemJointFrames> partSystemFrames;
+    if (session.referencesViewFrame) {
+        partSystemFrames.resize(session.plugin.def.parts.size());
+        for (size_t i = 0; i < partSystemFrames.size(); ++i) {
+            if (session.plugin.def.parts[i].joints3d.empty()) continue;
+            rs::core::Mat4 placement = rs::core::Mat4::Identity();
+            tracking.placementToWorld(i, placement);
+            partSystemFrames[i] = ToPluginLocal(frame.view->worldFrames, placement);
+        }
+    }
+    // 可動部または視点に依存する Joint3D を持つ車両は、ResolveDynamicPartWorlds で全パーツを
     // 解き直す(親の可動部が Joint3D の子へ伝わり、ZY系も今の姿勢で解ける)。
     std::vector<rs::core::Mat4> dynamicWorlds;
-    if (session.movablePartCount > 0) {
+    if (session.requiresDynamicPartWorlds) {
         dynamicWorlds = rs::app::ResolveDynamicPartWorlds(
             session.plugin.def, session.moverRuntimes, switchResolver, session.SwitchGeneration(),
             rs::render::ToGpuFloat(slot.carSnapshot.carSnapshotDeltaSeconds), kDynamicRotateSpeedScale,
-            frame.clock->SecondsOfDay(), &tracking);
+            frame.clock->SecondsOfDay(), &tracking, nullptr, &partSystemFrames);
     }
     if (session.hasTimedAnimation) {
         session.animationClockSeconds += slot.carSnapshot.carSnapshotDeltaSeconds;
@@ -249,26 +268,7 @@ void SceneTrainController::SubmitCarSlot(SubmitFrame& frame, size_t slotIndex, S
     rs::app::SetSoundEffectVelocities(
         session.soundEffectStates,
         rs::app::ComputeTrainSoundVelocity(headFrame.tangent, velocityKmh));
-    slot.carSnapshot.carPartWorlds.clear();
-    slot.carSnapshot.carPartWorlds.reserve(session.plugin.assemblyPlacements.size());
-    for (const rs::legacy_plugin::LoadedPlugin::PartPlacement& placement :
-         session.plugin.assemblyPlacements) {
-        rs::core::Mat4 world = rs::core::Mat4::Identity();
-        const int worldPartIndex = placement.WorldPartIndex();
-        if (worldPartIndex >= 0 &&
-            static_cast<size_t>(worldPartIndex) < partWorlds.size()) {
-            world = partWorlds[static_cast<size_t>(worldPartIndex)];
-        } else if (worldPartIndex == -1 && rs::legacy_plugin::FindStretchZyPartIndex(
-                       session.plugin, static_cast<uint32_t>(slot.carSnapshot.carPartWorlds.size())) >= 0) {
-            world = slot.carSnapshot.lastCarWorld;
-        }
-        rs::render::PartXform partTransform;
-        std::memcpy(partTransform.world, world.m, sizeof(partTransform.world));
-        std::memcpy(partTransform.normalMat, world.m, sizeof(partTransform.normalMat));
-        partTransform.normalMat[12] = partTransform.normalMat[13] =
-            partTransform.normalMat[14] = 0.0f;
-        slot.carSnapshot.carPartWorlds.push_back(partTransform);
-    }
+    BuildCarPartTransforms(slot, partWorlds);
     UpdateCarPickBox(slot);
     slot.carSnapshot.carSnapshotDeltaSeconds = 0.0;
     slot.carSnapshot.carSnapshotDistanceMeters = 0.0;
@@ -303,8 +303,8 @@ void SceneTrainController::SubmitFallbackSlot(SubmitFrame& frame, size_t slotInd
             slot.session.plugin.assemblyMesh.indices.empty()) {
             slot.carSnapshot.carGpuMeshUploadFailed = true;
         } else {
-            const std::string geometryKey = MakePluginMeshKey(slot.residency.contentKey) + "|" +
-                                            slot.session.ResolvedGeometrySignature();
+            const std::string geometryKey =
+                MakePluginGeometryKey(slot.residency.contentKey, slot.session);
             ++frame.geometryUploadCount;
             if (app.UploadSceneMeshToGpu(static_cast<UINT>(slotIndex), geometryKey,
                                          slot.session.SceneUploadMesh())) {
@@ -320,9 +320,6 @@ void SceneTrainController::SubmitFallbackSlot(SubmitFrame& frame, size_t slotInd
                       slot.appliedMaterialSwitchGeneration, forceMaterial, &timings);
     frame.fallbackMaterialMs +=
         std::chrono::duration<double, std::milli>(timings.materials).count();
-    frame.fallbackAnimationMs +=
-        std::chrono::duration<double, std::milli>(timings.animations).count();
-    const ProfileClock::time_point setPartWorldsStart = ProfileClock::now();
     app.SetScenePartWorlds(static_cast<UINT>(slotIndex), slot.carSnapshot.carPartWorlds,
                           slot.residency.generation);
     if (slot.hasGpuMesh && !slot.carSnapshot.carGeometryDirty && slot.session.HasDynamicStretchZy()) {
@@ -331,8 +328,6 @@ void SceneTrainController::SubmitFallbackSlot(SubmitFrame& frame, size_t slotInd
                 slot.session.plugin, slot.carSnapshot.carDefPartWorlds, slot.carSnapshot.lastCarWorld);
         if (!vertices.empty()) app.SetSceneDynamicVertices(static_cast<UINT>(slotIndex), vertices);
     }
-    frame.fallbackPartWorldsMs +=
-        std::chrono::duration<double, std::milli>(ProfileClock::now() - setPartWorldsStart).count();
     lastRenderSubmitStats_.fallbackMs +=
         std::chrono::duration<double, std::milli>(ProfileClock::now() - fallbackStart).count();
 }

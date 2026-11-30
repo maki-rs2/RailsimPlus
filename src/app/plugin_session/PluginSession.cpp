@@ -72,6 +72,11 @@ void PluginSession::BuildRuntimes() {
         }
     }
 
+    referencesCameraFrame = rs::legacy_pi::DefinitionReferencesJointFrame(plugin.def, "_CAMERA");
+    referencesLightFrame = rs::legacy_pi::DefinitionReferencesJointFrame(plugin.def, "_LIGHT");
+    referencesViewFrame = referencesCameraFrame || referencesLightFrame;
+    requiresDynamicPartWorlds = movablePartCount > 0 || referencesViewFrame;
+
     // ChangeTexture/ChangeMaterial ランタイムを各パーツ分ビルドする(テクスチャの
     // GPU 事前ロードは表示メッシュの UploadMeshToGpu が MeshPipeline::Reset() で
     // テクスチャスロットを初期化した"後"でないと上書きされてしまうため、ここでは
@@ -85,6 +90,12 @@ void PluginSession::BuildRuntimes() {
     particleAttachments.clear();
     rs::app::BuildParticleAttachments(plugin.def, loadedFolderUtf8, particleAttachments);
     particleStates.assign(particleAttachments.size(), rs::app::ParticleRuntimeState{});
+
+    changeModelGates_.assign(plugin.def.parts.size(), rs::legacy_pi::SwitchDependencyGate{});
+    for (size_t i = 0; i < plugin.def.parts.size(); ++i) {
+        for (const rs::legacy_pi::ChangeModelRef& cm : plugin.def.parts[i].changeModels)
+            changeModelGates_[i].AddTrigger(cm.trig);
+    }
 
     materialRuntimes.clear();
     materialRuntimes.resize(plugin.def.parts.size());
@@ -176,6 +187,10 @@ void PluginSession::UpdateTimeSwitches(const rs::world::GameClock& clock,
                                  writeCalendar);
 }
 
+void PluginSession::ApplyTimeSwitches(const TimeSwitchFrame& frame, bool writeCalendar) {
+    switches_.ApplyTimeSwitches(frame, writeCalendar);
+}
+
 void PluginSession::UpdateTrainSwitches(double velocityKmh, double accelMhPerS, bool front,
                                         bool connectFront, bool connectRear, int serial) {
     switches_.UpdateTrainSwitches(velocityKmh, accelMhPerS, front, connectFront, connectRear, serial);
@@ -185,28 +200,30 @@ bool PluginSession::UpdateStationSwitches(int32_t approach1, int32_t approach2,
                                           int32_t stopping) {
     return switches_.UpdateStationSwitches(approach1, approach2, stopping);
 }
-void PluginSession::ApplySwitchOptionsAndBake(
+SwitchEvaluationInput PluginSession::ApplySwitchOptions(
     const std::vector<int32_t>& switchOptions, std::optional<int32_t> camDistBand,
     std::optional<rs::world::SceneSharedSwitchValues> sharedState) {
-    ApplySwitchEvaluationAndBake(BuildSwitchEvaluationInput(&switchOptions, camDistBand, sharedState));
+    const SwitchEvaluationInput input = BuildSwitchEvaluationInput(&switchOptions, camDistBand, sharedState);
+    ApplySwitchEvaluation(input);
+    return input;
 }
 
-void PluginSession::ApplySwitchEvaluationAndBake(const SwitchEvaluationInput& input, BakeMode mode) {
+void PluginSession::ApplySwitchEvaluation(const SwitchEvaluationInput& input) {
     UserSwitches() = input.userSwitches;
     SystemSwitches() = input.systemSwitches;
     RoutineSwitchOverrides() = input.routineSwitchOverrides;
     RefreshSwitchGeneration();
+}
 
-    const rs::legacy_pi::SwitchResolver resolve = [&input](const std::string& name) -> int32_t {
-        return input.ResolveSwitch(name);
-    };
+void PluginSession::BakeSwitchMaterials(const SwitchEvaluationInput& input, BakeMode mode) {
+    const rs::legacy_pi::SwitchResolver resolve = input.Resolver();
 
     // ChangeModel(ジオメトリ差替)を先に解決する。assemblyMesh/assemblyPlacements/
     // materialRuntimesがここで作り直される(PluginModelVariant.cpp RebuildAssembly)。
     const bool assemblyRebuilt = UpdateDynamicModels(resolve);
 
     // 以下のテクスチャ/色上書きループは r.hasTextureOverride が立っている場合しか
-    // 書かないため、セッションを使い回して2回目以降ApplySwitchOptionsAndBakeを
+    // 書かないため、セッションを使い回して2回目以降BakeSwitchMaterialsを
     // 呼ぶと、assemblyRebuilt==falseのとき前回のスイッチ組み合わせで焼き込んだ
     // 上書きがmaterialsに残留する(=別のスイッチ値の見た目が漏れる無言の不正)。
     // これを防ぐため、上書きループへ入る前にassemblyMesh.materialsを「素の状態
@@ -306,6 +323,7 @@ bool PluginSession::UpdateDynamicModels(const rs::legacy_pi::SwitchResolver& res
     for (size_t i = 0; i < plugin.def.parts.size(); ++i) {
         const rs::legacy_pi::ModelPart& part = plugin.def.parts[i];
         if (part.changeModels.empty()) continue;
+        if (i < changeModelGates_.size() && !changeModelGates_[i].Changed(resolve)) continue;
 
         rs::legacy_pi::ChangeModelResolveResult r =
             rs::legacy_pi::ResolveChangeModel(part, resolve);
@@ -328,7 +346,8 @@ bool PluginSession::UpdateDynamicModels(const rs::legacy_pi::SwitchResolver& res
         }
     }
     if (changed) {
-        rs::legacy_plugin::RebuildAssembly(plugin);
+        // 発光面のまとまりは画像の読込で重いので、切り替えたフレームでは待たない(焼き込みは使うときに待つ)。
+        rs::legacy_plugin::RebuildAssembly(plugin, rs::legacy_plugin::EmissiveBuildTiming::Background);
         sceneUploadMesh_.reset();
         dynamicMaterialIndices_ = CollectDynamicMaterialIndices(plugin, materialRuntimes, animationRuntimes);
     }

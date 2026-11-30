@@ -34,7 +34,9 @@ public:
 
     // entry のピクセルシェーダでパイプラインを作る。format は描画先の形式。
     // 追加した順に 0 から番号が付き、Draw の pixelShaderIndex に使う。
-    bool AddPixelShader(const wchar_t* entry, HdrTargetFormat format);
+    bool AddPixelShader(const wchar_t* entry, HdrTargetFormat format, bool transmittanceBlend = false);
+    // バインド済みの描画先へ、クリアせずに全画面三角形を足す。
+    void DrawBound(const rs::rhi::CommandList& commandList, std::size_t pixelShaderIndex);
 
     // ディスクリプタヒープ・ルート署名・トポロジ・32bit 定数を設定する(Init の constantDwordCount 個ぶん)。
     void Bind(const rs::rhi::CommandList& commandList, const void* constants);

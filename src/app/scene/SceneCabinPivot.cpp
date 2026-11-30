@@ -4,8 +4,8 @@
 // 分離)。
 //
 #include "SceneTrainController.h"
+#include "../camera/CameraFollowRotation.h"
 
-#include <algorithm>
 #include <cstring>
 
 #include "../../plugins/schema/PluginSchema.h"
@@ -46,26 +46,20 @@ bool SelectCabinLeadCar(const std::vector<bool>& carReversedInOrder, bool travel
 bool ResolveCabinLeadCarEntityId(const rs::world::SceneRegistry& registry, TrainId trainId,
                                  bool travelReversed, rs::world::Guid& outLeadCarEntityId,
                                  bool& outTailCabin) {
-    // 1. trainIdのCarエンティティを連結順(carOrder)で並べる。
-    std::vector<const rs::world::SceneEntity*> cars;
-    for (const rs::world::SceneEntity& entity : registry.Entities()) {
-        if (entity.category != rs::world::SceneEntityCategory::Car) continue;
-        if (entity.trainId != trainId) continue;
-        cars.push_back(&entity);
-    }
-    if (cars.empty()) return false;
-    std::sort(cars.begin(), cars.end(),
-              [](const rs::world::SceneEntity* left, const rs::world::SceneEntity* right) {
-                  return left->carOrder < right->carOrder;
-              });
+    TrainCarOrderIndex index;
+    return ResolveCabinLeadCarEntityId(index, registry, trainId, travelReversed,
+                                       outLeadCarEntityId, outTailCabin);
+}
 
-    // 2. 先頭/後尾どちらの車両・カブを使うか(純関数SelectCabinLeadCar、単体テスト対象)。
-    std::vector<bool> carReversedInOrder;
-    carReversedInOrder.reserve(cars.size());
-    for (const rs::world::SceneEntity* car : cars) carReversedInOrder.push_back(car->reversed);
+bool ResolveCabinLeadCarEntityId(TrainCarOrderIndex& index,
+                                 const rs::world::SceneRegistry& registry, TrainId trainId,
+                                 bool travelReversed, rs::world::Guid& outLeadCarEntityId,
+                                 bool& outTailCabin) {
+    const TrainCarOrderIndex::Entry* entry = index.Find(registry, trainId);
+    if (entry == nullptr) return false;
     size_t leadIndex = 0;
-    if (!SelectCabinLeadCar(carReversedInOrder, travelReversed, leadIndex, outTailCabin)) return false;
-    outLeadCarEntityId = cars[leadIndex]->guid;
+    if (!SelectCabinLeadCar(entry->reversed, travelReversed, leadIndex, outTailCabin)) return false;
+    outLeadCarEntityId = entry->entityIds[leadIndex];
     return true;
 }
 
@@ -77,27 +71,45 @@ const SceneSlotPool::Slot* FindTrainCarSlot(const std::vector<SceneSlotPool::Slo
     return nullptr;
 }
 
-bool ResolveLeadCarAnchor(const rs::world::SceneRegistry& registry,
-                          const std::vector<SceneSlotPool::Slot>& slots, TrainId trainId,
-                          bool travelReversed, rs::core::Vec3& outAnchor) {
+const SceneSlotPool::Slot* SceneTrainController::ResolveLeadCarSlot(
+    const rs::world::SceneRegistry& registry, const std::vector<Slot>& slots,
+    TrainId trainId, bool travelReversed, bool& outTailCabin) const {
     rs::world::Guid leadCarEntityId = rs::world::NilGuid();
-    bool tailCabin = false;
-    if (!ResolveCabinLeadCarEntityId(registry, trainId, travelReversed, leadCarEntityId, tailCabin)) {
-        return false;
+    if (!ResolveCabinLeadCarEntityId(carOrderIndex_, registry, trainId, travelReversed,
+                                     leadCarEntityId, outTailCabin)) {
+        return nullptr;
+    }
+    const auto found = leadCarSlotIndices_.find(trainId);
+    if (found != leadCarSlotIndices_.end() && found->second < slots.size()) {
+        const Slot& slot = slots[found->second];
+        if (slot.used && slot.isTrainCar && slot.entityId == leadCarEntityId) return &slot;
     }
     const SceneSlotPool::Slot* slot = FindTrainCarSlot(slots, leadCarEntityId);
+    if (slot != nullptr) {
+        leadCarSlotIndices_[trainId] = static_cast<size_t>(slot - slots.data());
+    } else {
+        leadCarSlotIndices_.erase(trainId);
+    }
+    return slot;
+}
+
+bool SceneTrainController::ResolveCarFollowPose(const std::vector<SceneSlotPool::Slot>& slots,
+                          const rs::world::Guid& carEntityId, CarFollowPose& out) const {
+    const SceneSlotPool::Slot* slot = FindTrainCarSlot(slots, carEntityId);
     if (slot == nullptr) return false;
     const SceneSlotPool::CarRenderSnapshot& car = slot->carSnapshot;
     if (!car.carPickValid || !car.carVisible) return false;
 
     // 箱は車体の行列(carPickFrame)のローカル座標。上面の中央をワールドへ置く(row-vector: v' = v * M)。
-    const float localX = (car.carPickAabbMin[0] + car.carPickAabbMax[0]) * 0.5f;
-    const float localY = car.carPickAabbMax[1];
-    const float localZ = (car.carPickAabbMin[2] + car.carPickAabbMax[2]) * 0.5f;
+    const double localX = (static_cast<double>(car.carPickAabbMin[0]) + car.carPickAabbMax[0]) * 0.5;
+    const double localY = car.carPickAabbMax[1];
+    const double localZ = (static_cast<double>(car.carPickAabbMin[2]) + car.carPickAabbMax[2]) * 0.5;
     const float* frame = car.carPickFrame.m;
-    outAnchor = rs::core::Vec3(localX * frame[0] + localY * frame[4] + localZ * frame[8] + frame[12],
-                               localX * frame[1] + localY * frame[5] + localZ * frame[9] + frame[13],
-                               localX * frame[2] + localY * frame[6] + localZ * frame[10] + frame[14]);
+    out.anchor = {localX * frame[0] + localY * frame[4] + localZ * frame[8] + frame[12],
+                  localX * frame[1] + localY * frame[5] + localZ * frame[9] + frame[13],
+                  localX * frame[2] + localY * frame[6] + localZ * frame[10] + frame[14]};
+    out.rotation = {{frame[0], frame[1], frame[2]}, {frame[4], frame[5], frame[6]},
+                    {frame[8], frame[9], frame[10]}};
     return true;
 }
 
@@ -106,16 +118,7 @@ bool SceneTrainController::ResolveCabinPivot(const rs::world::SceneRegistry& reg
                                              TrainId trainId, bool travelReversed,
                                              bool& outTailCabin,
                                              rs::core::Mat4& outPivotWorld) const {
-    // 1〜2. 対象車両のSceneEntity::guidを解決する(共有ヘルパー、_CABINVIEWシステム
-    // スイッチ付与(SceneTrainController::Tick)と同じ選定ロジック)。
-    rs::world::Guid leadCarEntityId = rs::world::NilGuid();
-    if (!ResolveCabinLeadCarEntityId(registry, trainId, travelReversed, leadCarEntityId,
-                                     outTailCabin)) {
-        return false;
-    }
-
-    // 3. 対応するGPU常駐スロットを探す(非常駐ならfalse)。
-    const SceneSlotPool::Slot* slot = FindTrainCarSlot(slots, leadCarEntityId);
+    const SceneSlotPool::Slot* slot = ResolveLeadCarSlot(registry, slots, trainId, travelReversed, outTailCabin);
     if (slot == nullptr || !slot->carSnapshot.carSnapshotValid ||
         slot->carSnapshot.carDefPartWorlds.empty()) {
         return false;

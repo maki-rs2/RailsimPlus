@@ -24,14 +24,14 @@ bool EnvironmentPresets::LoadEmbedded() {
     if (ParseJsonText(reinterpret_cast<const char*>(rs::embedded::kEnvironmentPresetsJson),
                       rs::embedded::kEnvironmentPresetsJsonSize, "EnvironmentPresets")) return true;
     *this = EnvironmentPresets{};
-    spdlog::warn("EnvironmentPresets: 既定値を使います");
+    spdlog::warn("[environment_presets] 既定値を使います");
     return false;
 }
 
 bool EnvironmentPresets::LoadFromFile(const std::string& utf8Path) {
     const std::optional<std::string> text = rs::platform_file::ReadFileText(utf8Path);
     if (!text) {
-        spdlog::warn("EnvironmentPresets: ファイルを開けません: {}", utf8Path);
+        spdlog::warn("[environment_presets] ファイルを開けませんでした: {}", utf8Path);
         return false;
     }
 

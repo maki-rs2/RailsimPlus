@@ -9,11 +9,14 @@ namespace rs::app {
 
 class App;
 class CameraController;
+struct RenderSettingsViewModel;
 
 struct RenderSettingsRefs {
     App& app;
     CameraController& camera;
     UserSettingsData& userSettings;
+    // 起動時に1回作る控え。参照先はアプリの終了まで保持する。
+    const RenderSettingsViewModel* startupValues = nullptr;
 };
 
 struct RenderSettingsViewModel {
@@ -22,11 +25,14 @@ struct RenderSettingsViewModel {
     bool heightFog = true;               // 設定値(高さフォグを使うか)
     int tonemapMode = 0;              // TonemapModeの値
     int shadowQualityIndex = 0;       // kShadowQualityChoicesの添字(画面の選択肢の並びと同じ)
+    int cloudQualityIndex = 0;        // kCloudQualitiesの添字(画面の選択肢の並びと同じ)
     int shadowDistanceIndex = 0;      // kShadowDistanceChoicesの添字(同上)
     bool sunLensFlare = true;         // 太陽のフレア
     bool sunWhiteout = true;          // 太陽の白飛び
     bool miscLensFlare = true;        // 灯具のフレア
     bool miscParticle = true;
+    bool localLights = true;          // 灯りの照らし返し
+    bool pinkMissingTexture = false;  // 不明なテクスチャをピンクで表示する
     bool bloom = true;                // ブルーム
     bool motionBlur = false;          // モーションブラー
     bool volumetricFog = false;       // ボリュメトリックフォグ
@@ -34,6 +40,7 @@ struct RenderSettingsViewModel {
     int ambientOcclusionIndex = 0;    // kAoQualityChoicesの添字(同上)
     bool vsync = true;
     int fpsLimitIndex = 0;            // kFpsLimitChoicesの添字(同上)
+    const RenderSettingsViewModel* startupValues = nullptr;
 };
 
 // 保存済みの描画設定(空・影・レンズフレア・VSync・FPS上限)を描画側へ渡す。起動時に1回呼ぶ。
@@ -57,6 +64,7 @@ public:
     void SetTonemapMode(int mode);
     // choiceIndexはkShadowQualityChoicesの添字。範囲外は無視する。
     void SetShadowQualityIndex(int choiceIndex);
+    void SetCloudQualityIndex(int choiceIndex);
     // choiceIndexはkShadowDistanceChoicesの添字。範囲外は無視する。
     void SetShadowDistanceIndex(int choiceIndex);
     // 太陽のフレア・太陽の白飛び・灯具のフレアのオン・オフ。
@@ -64,6 +72,10 @@ public:
     void SetSunWhiteout(bool enabled);
     void SetMiscLensFlare(bool enabled);
     void SetMiscParticle(bool enabled);
+    // 灯具と自己発光の面がまわりを照らすか。次のフレームから反映する。
+    void SetLocalLights(bool enabled);
+    // 不明なテクスチャの代わりの色。読み込み済みのものは、次に読み込み直したときから変わる。
+    void SetPinkMissingTexture(bool enabled);
     void SetBloom(bool enabled);
     void SetMotionBlur(bool enabled);
     void SetVolumetricFog(bool enabled);

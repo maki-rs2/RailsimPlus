@@ -37,7 +37,7 @@ inline constexpr const char* kSignalPluginNotSelectedText = "信号プラグイ�
 // 速度表から選べる速度[km/h]の一覧。負の段は除かれ、0を含む整数の昇順。表が無ければ空。
 std::vector<int> SignalSpeedChoices(const rs::legacy_pi::sidecar::StationSidecar& sidecar);
 
-// 信号プラグインとして選べるか。選べるなら空文字、選べないなら日本語の理由を返す。
+// 信号プラグインとして選べるか。選べるなら空文字、選べないなら理由の翻訳キーを返す。
 std::string ValidateSignalSidecar(const rs::legacy_pi::sidecar::StationSidecar& sidecar);
 
 // 速度表の全段を信号の段にしたもの(置くときの初期値)。段の順序とsidecarIndexは
@@ -70,7 +70,7 @@ std::optional<rs::legacy_pi::sidecar::SwitchAssignment> SignalAspectSwitchAssign
 
 // 現示で決まる(エンジンが制御する)スイッチ名の集合。station.jsonのsignal表のどれかの要素が
 // 書き込むスイッチ名すべて。表が使えないときは空。エンジン制御かの判定はここ1か所に集約する。
-std::set<std::string> SignalEngineControlledSwitchNames(
+std::set<std::string> EngineControlledSwitchNames(
     const rs::legacy_pi::sidecar::StationSidecar& sidecar);
 
 // switchDefs(DefineSwitch宣言順)の添字ごとに、エンジン制御のスイッチか。同名・空名のスイッチが

@@ -15,6 +15,7 @@
 #include "../plugin_session/TrainGroupTemplateApplier.h"
 #include "../camera/CabinViewCamera.h"
 #include "../camera/CameraControl.h"
+#include "../../world/time/CalendarUtil.h"
 #include "../scene/SceneRenderer.h"
 #include "../ui/FormationPanel.h"
 #include "../workspace/FormationCarSlots.h"
@@ -142,7 +143,7 @@ std::size_t FormationAction::InsertTemplateCars(std::size_t defIndex, std::size_
     for (const FormationCarSpec& car : cars) {
         const std::string folder = ResolveTrainCarFolder(installRootUtf8, car);
         if (folder.empty()) {
-            warnings.push_back("TrainPluginが空です");
+            warnings.push_back(kEmptyTrainPluginWarning);
             continue;
         }
         const std::size_t position = slot + inserted;
@@ -151,7 +152,11 @@ std::size_t FormationAction::InsertTemplateCars(std::size_t defIndex, std::size_
             warnings.push_back(error);
             continue;
         }
-        ApplyFormationCarSpec(refs_.selector, defIndex, position, folder, car.reverse, car.switchOptions, true, warnings);
+        std::vector<rs::core::LayoutWarning> carWarnings;
+        ApplyFormationCarSpec(refs_.selector, defIndex, position, folder, car.reverse, car.switchOptions, true, carWarnings);
+        for (const rs::core::LayoutWarning& warning : carWarnings) {
+            warnings.push_back(warning.summary + (warning.detail.empty() ? "" : ": " + warning.detail));
+        }
         ++inserted;
     }
     return inserted;
@@ -191,9 +196,21 @@ void FormationAction::SetGroupTargetSpeedKmh(rs::world::TrainId trainId, float t
     refs_.sceneRenderer.SetGroupTargetSpeed(trainId, static_cast<double>(targetKmh));
 }
 
+void FormationAction::SetGroupSpeedPreset(rs::world::TrainId trainId, const workspace::SpeedPreset& preset) {
+    if (preset.speedRatio == 0.0f) {
+        SetGroupTargetSpeedKmh(trainId, 0.0f);
+        return;
+    }
+    const float maxKmh = static_cast<float>(refs_.sceneRenderer.GroupMaxVelocityKmh(refs_.sceneRegistry, trainId));
+    if (maxKmh <= 0.0f) return;
+    SetGroupTargetSpeedKmh(trainId, workspace::PresetTargetSpeedKmh(preset, maxKmh));
+}
+
 void FormationAction::StepGroupTargetSpeedKmh(rs::world::TrainId trainId, int steps) {
+    const float maxKmh = static_cast<float>(refs_.sceneRenderer.GroupMaxVelocityKmh(refs_.sceneRegistry, trainId));
+    if (maxKmh <= 0.0f) return;
     const float currentKmh = static_cast<float>(refs_.sceneRenderer.GroupTargetSpeedKmh(trainId));
-    SetGroupTargetSpeedKmh(trainId, workspace::StepTargetSpeedKmh(currentKmh, steps));
+    SetGroupTargetSpeedKmh(trainId, workspace::StepTargetSpeedKmh(currentKmh, steps, maxKmh));
 }
 
 void FormationAction::SetGroupStopDistance(rs::world::TrainId trainId, float distanceM) {
@@ -253,8 +270,12 @@ CabinHudViewModel FormationAction::CabinHud() const {
 }
 
 void FormationAction::FollowTrain(rs::world::TrainId trainId) {
-    rs::core::Vec3 anchor;
-    if (ResolveLeadCarAnchor(trainId, anchor)) refs_.camera.BeginFollow(trainId, anchor);
+    rs::world::Guid carEntityId = rs::world::NilGuid();
+    CarFollowPose pose;
+    if (refs_.sceneRenderer.ResolveLeadCarEntityId(refs_.sceneRegistry, trainId, carEntityId) &&
+        refs_.sceneRenderer.ResolveCarFollowPose(carEntityId, pose)) {
+        refs_.camera.BeginFollow(trainId, carEntityId, pose);
+    }
 }
 
 void FormationAction::FollowFormation(const rs::world::Guid& formationId) {
@@ -263,8 +284,7 @@ void FormationAction::FollowFormation(const rs::world::Guid& formationId) {
 }
 
 bool FormationAction::ResolveLeadCarAnchor(rs::world::TrainId trainId, rs::core::Vec3& outAnchor) const {
-    const bool travelReversed = refs_.sceneRenderer.TrainRuntime().GroupTravelReversed(trainId);
-    return refs_.sceneRenderer.ResolveLeadCarAnchor(refs_.sceneRegistry, trainId, travelReversed, outAnchor);
+    return refs_.sceneRenderer.ResolveLeadCarAnchor(refs_.sceneRegistry, trainId, outAnchor);
 }
 
 FormationViewModel FormationAction::ViewModel() const {
@@ -330,7 +350,7 @@ FormationViewModel FormationAction::ViewModel() const {
         group.hasDeparture =
             refs_.sceneRenderer.GroupDepartureAbsSeconds(trainId, departureAbsSeconds);
         if (group.hasDeparture) {
-            group.departureSecondsOfDay = static_cast<int>(std::fmod(departureAbsSeconds, 86400.0));
+            group.departureSecondsOfDay = static_cast<int>(std::fmod(departureAbsSeconds, rs::world::kSecondsPerDay));
         }
         group.cabinViewActive =
             refs_.cabinCamera.active && refs_.cabinCamera.followedTrainId == trainId;

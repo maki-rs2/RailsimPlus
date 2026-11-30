@@ -14,12 +14,13 @@
 #include "../../editor/tool/Editor.h"
 #include "../../platform/text/Encoding.h"
 #include "../../world/alignment/GuidJson.h"
+#include "../../world/scene/SceneRegistry.h"
 
 namespace rs::app::template_action {
 
 namespace {
 
-// 結果を日本語のトーストにする。診断文言(英語)は保存側がログへ出している。
+// 結果を日本語のトーストにする。診断文言は保存側がログへ出している。
 void ReportSaveResult(ToastQueue& queue, const TemplateSaveResult& result, std::string_view name) {
     if (result.ok) {
         queue.Post(ToastSeverity::Info, "テンプレート「" + std::string(name) + "」を保存しました");
@@ -57,8 +58,12 @@ void LoadLayingTemplate(ToastQueue& queue, const TemplateSaveRefs& refs, std::st
         return;
     }
     const std::filesystem::path path = TemplateSavePath(refs.pluginRoots.front(), TemplateKind::RailwayPluginSet, std::string(name));
-    const TrackPluginSetResult result = TrackPluginSetAction(refs.editor, refs.selector)
-                                            .ApplyTemplateFile(rs::platform_text::WideToUtf8(path.wstring()));
+    LoadLayingTemplateFile(queue, refs.editor, refs.selector, rs::platform_text::WideToUtf8(path.wstring()), name);
+}
+
+void LoadLayingTemplateFile(ToastQueue& queue, rs::editor::Editor& editor, PluginSelector& selector,
+                            const std::string& pathUtf8, std::string_view name) {
+    const TrackPluginSetResult result = TrackPluginSetAction(editor, selector).ApplyTemplateFile(pathUtf8);
     const std::string error = TrackPluginSetErrorText(result);
     if (error.empty()) {
         queue.Post(ToastSeverity::Info, "テンプレート「" + std::string(name) + "」を読み込みました");
@@ -83,6 +88,36 @@ void SaveFormationTemplate(ToastQueue& queue, const TemplateSaveRefs& refs, std:
     ReportSaveResult(queue,
                      SaveTrainGroupTemplate(root, nameUtf8, BuildTrainGroupTemplateDef(*found, refs.pluginRoots)),
                      name);
+}
+
+void SaveSceneryTemplate(ToastQueue& queue, const TemplateSaveRefs& refs, std::string_view,
+                          std::string_view name) {
+    const std::string root = SaveRoot(queue, refs);
+    if (root.empty()) return;
+    std::vector<rs::world::SceneEntity> selected;
+    if (refs.sceneRegistry != nullptr) {
+        for (const rs::world::Guid& id : refs.editor.SelectedSceneEntities()) {
+            const rs::world::SceneEntity* entity = refs.sceneRegistry->FindEntity(id);
+            if (entity != nullptr) selected.push_back(*entity);
+        }
+    }
+    const std::array<rs::legacy_layout::SceneryTemplateDef, 2> definitions =
+        BuildSceneryTemplateDef(selected, refs.editor.graph, refs.pluginRoots);
+    bool saved = false;
+    for (const rs::legacy_layout::SceneryTemplateDef& def : definitions) {
+        if (def.entries.empty()) continue;
+        const TemplateSaveResult result = rs::app::SaveSceneryTemplate(root, std::string(name), def);
+        if (!result.ok) {
+            ReportSaveResult(queue, result, name);
+            return;
+        }
+        saved = true;
+    }
+    if (saved) {
+        TemplateSaveResult result;
+        result.ok = true;
+        ReportSaveResult(queue, result, name);
+    } else queue.Post(ToastSeverity::Warning, "保存する駅・施設が選択されていません");
 }
 
 void InsertFormationTemplate(ToastQueue& queue, const FormationRefs& refs, const std::string& pluginRoot,

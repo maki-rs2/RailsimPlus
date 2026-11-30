@@ -33,8 +33,10 @@ void TrackLayingSession::CommitArc(Editor& ed, const Vec3& p1, const Guid& snapp
 
     // プレビューと同一のソルバで解く。確定拒否時は敷設状態を維持。
     PlacementSolution sln;
-    if (!SolvePlacement(ed, placeStartPos_, startTangentUsed, midPos_, p1, snappedNode, sln))
+    if (!SolvePlacement(ed, placeStartPos_, startTangentUsed, midPos_, p1, snappedNode, sln)) {
+        NoteOperationRejected(); // 理由はプレビューが表示している
         return;
+    }
 
     std::unique_ptr<CompositeCommand> composite = std::make_unique<CompositeCommand>();
     // track0の始点node。分岐敷設では確定直前に作る分割ノード(確定が拒否されたときに
@@ -61,7 +63,7 @@ void TrackLayingSession::CommitArc(Editor& ed, const Vec3& p1, const Guid& snapp
     // (プレビューが不成立を示すのと同じ入力・同じ関数で事前確認する)。
     const LaidTracksPlan plan =
         PlanLaidTracks(ed.graph, BuildLaidTracksInput(ed, sln, startTangentUsed, snappedNode, splitNode));
-    commitRejectReason_ = LaidTracksRejection(plan);
+    RejectOperation(LaidTracksRejection(plan).c_str(), true);
     if (!commitRejectReason_.empty()) return;  // 1本でも作れなければ全体拒否・敷設状態維持
     std::vector<Guid> trackEdges; // 中心線edge が平均元にする実レールedge群
     std::vector<Guid> newEndNodes;
@@ -69,7 +71,7 @@ void TrackLayingSession::CommitArc(Editor& ed, const Vec3& p1, const Guid& snapp
     for (const LaidEdgePlan& track : plan.tracks) {
         TrackEdge edge = track.edge;
         edge.guid = rs::world::GenerateGuid();
-        rs::world::SetEdgeFolders(edge, ed.layingSettings.defaultTrackPlugins);
+        rs::world::SetEdgeFolders(edge, ed.layingSettings.ActiveTrackPlugins());
         trackEdges.push_back(edge.guid);
         newEndNodes.push_back(edge.nodeB);
         composite->Add(std::make_unique<AddEdgeCommand>(edge, track.nodeAIsNew, track.nodeA,
@@ -95,7 +97,7 @@ void TrackLayingSession::CommitArc(Editor& ed, const Vec3& p1, const Guid& snapp
         TrackEdge center = plan.center.edge;
         ApplyCenterlineAttributes(center, static_cast<int>(plan.tracks.size()),
                                   ed.layingSettings.trackSpacing,
-                                  ed.layingSettings.defaultTrackPlugins, trackEdges);
+                                  ed.layingSettings.ActiveTrackPlugins(), trackEdges);
         composite->Add(std::make_unique<AddEdgeCommand>(center, plan.center.nodeAIsNew,
                                                          plan.center.nodeA, true, plan.center.nodeB));
         newCenterlineEndNode = center.nodeB;

@@ -234,7 +234,7 @@ inline const std::vector<std::string>& AllSystemSwitchNames() {
 
 // Dynamic のうち、駅舎の実行時スイッチ(source == StationRuntime)を除いた名前の一覧(表の順序)。
 // 駅舎の実行時スイッチが常に0の配置(信号プラグインのモデル)の静的判定に使う。
-inline const std::vector<std::string>& SystemSwitchNamesDynamicExceptStationRuntime() {
+inline const std::vector<std::string>& NonStationDynamicSwitchNames() {
     static const std::vector<std::string> kNames = [] {
         std::vector<std::string> built;
         for (const SystemSwitchAxis& axis : kSystemSwitchAxes) {

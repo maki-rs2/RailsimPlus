@@ -1,4 +1,5 @@
 #include "BlockOccupancy.h"
+#include "OccupancyFootprintIndex.h"
 #include "SimTuning.h"
 
 #include <algorithm>
@@ -11,15 +12,6 @@
 namespace rs::sim {
 
 namespace {
-
-
-// 在線区間とその持ち主(移動閉塞が、最も近い在線の持ち主を引くため)。
-struct OwnedRange {
-    rs::world::OccupiedRange range;
-    TrainId owner = rs::world::NilGuid();
-};
-using OwnedRangesByEdge =
-    std::unordered_map<rs::world::Guid, std::vector<OwnedRange>, rs::world::GuidHash>;
 
 void UpdateNearestOccupiedDistance(bool alongEdgeDir, double entryS, double entryDistanceM,
                                    const rs::world::OccupiedRange& range, double maxSearchM,
@@ -36,127 +28,141 @@ void UpdateNearestOccupiedDistance(bool alongEdgeDir, double entryS, double entr
     }
 }
 
-} // namespace
+using OwnedRange = OccupancyFootprintIndex::OwnedRange;
+using OwnedRangesByEdge =
+    std::unordered_map<rs::world::Guid, std::vector<OwnedRange>, rs::world::GuidHash>;
+using ScannedRangesBySceneAndEdge =
+    std::unordered_map<size_t, std::unordered_map<rs::world::Guid,
+                                                  std::vector<rs::world::OccupiedRangeAcrossScenes>,
+                                                  rs::world::GuidHash>>;
 
-std::vector<rs::world::OccupiedRange> ComputeTrainFootprintRanges(
-    const rs::world::TrackGraph& graph, const OccupancyTrain& train, size_t sceneIndex) {
-    if (train.occupiedPath != nullptr) {
-        // graphForSceneはtrain.sceneIndex以外のsceneも解決できるため、warpを跨いで
-        // 延びた占有区間をtrain.sceneIndex以外のsceneIndex呼び出しでも拾えるよう、
-        // scene一致チェックより先に評価する。未設定時はsceneIndexのgraphのみに限定する
-        // (単一Sceneだけのパス、非acrossScenes呼び出し向け)。
-        const GraphForScene pathGraphForScene = train.graphForScene
-            ? train.graphForScene
-            : GraphForScene{[&graph, sceneIndex](size_t requestedSceneIndex)
-                                -> const rs::world::TrackGraph* {
-                                  return requestedSceneIndex == sceneIndex ? &graph : nullptr;
-                              }};
-        const std::vector<rs::world::OccupiedRangeAcrossScenes> pathRanges =
-            OccupiedRangesFromPath(*train.occupiedPath, pathGraphForScene, train.trainLengthM);
-        if (!pathRanges.empty()) {
-            std::vector<rs::world::OccupiedRange> ranges;
-            for (const rs::world::OccupiedRangeAcrossScenes& pathRange : pathRanges) {
-                if (pathRange.sceneIndex != sceneIndex) continue;
-                ranges.push_back({pathRange.edge, pathRange.sBegin, pathRange.sEnd});
-            }
-            return ranges;
+// 占有経路から範囲を作れない編成の範囲を、問い合わせの時点の軌道で求める(自分は除く)。
+std::unordered_map<size_t, OwnedRangesByEdge> CollectFallbackRanges(
+    const std::function<const rs::world::TrackGraph*(size_t)>& graphForScene,
+    const OccupancyFootprintIndex& index, TrainId ownTrainId) {
+    std::unordered_map<size_t, OwnedRangesByEdge> result;
+    for (const size_t trainIndex : index.FallbackTrainIndices()) {
+        const OccupancyTrain& train = index.Trains()[trainIndex];
+        if (train.trainId == ownTrainId) continue;
+        const rs::world::TrackGraph* trainGraph = graphForScene(train.sceneIndex);
+        if (trainGraph == nullptr) continue;
+        const std::vector<rs::world::OccupiedRange> ranges =
+            ComputeTrainFootprintRanges(*trainGraph, train, train.sceneIndex);
+        OwnedRangesByEdge& rangesByEdge = result[train.sceneIndex];
+        for (const rs::world::OccupiedRange& range : ranges) {
+            rangesByEdge[range.edge].push_back({range, trainIndex});
         }
     }
-    if (train.sceneIndex != sceneIndex) return {};
-    rs::world::TrackPosition backwardStart = train.head;
-    backwardStart.direction = -backwardStart.direction;
-    return rs::world::ScanOccupiedRangesAhead(graph, backwardStart,
-                                              std::max(0.0, train.trainLengthM));
+    return result;
 }
 
-std::optional<double> FindNearestOccupiedAheadMAcrossScenes(
+const std::vector<OwnedRange>* FindOwnedRanges(
+    const std::unordered_map<size_t, OwnedRangesByEdge>& rangesBySceneAndEdge, size_t sceneIndex,
+    const rs::world::Guid& edge) {
+    const std::unordered_map<size_t, OwnedRangesByEdge>::const_iterator sceneIt =
+        rangesBySceneAndEdge.find(sceneIndex);
+    if (sceneIt == rangesBySceneAndEdge.end()) return nullptr;
+    const OwnedRangesByEdge::const_iterator edgeIt = sceneIt->second.find(edge);
+    return edgeIt == sceneIt->second.end() ? nullptr : &edgeIt->second;
+}
+
+// 2つの並び(どちらも編成の添字の昇順)を、添字の順に1つへまとめる。自分の範囲は除く。
+std::vector<const OwnedRange*> MergeOwnedRanges(const std::vector<OwnedRange>* pathRanges,
+                                                const std::vector<OwnedRange>* fallbackRanges,
+                                                const OccupancyFootprintIndex& index,
+                                                TrainId ownTrainId) {
+    static const std::vector<OwnedRange> kEmpty;
+    const std::vector<OwnedRange>& left = pathRanges != nullptr ? *pathRanges : kEmpty;
+    const std::vector<OwnedRange>& right = fallbackRanges != nullptr ? *fallbackRanges : kEmpty;
+    std::vector<const OwnedRange*> merged;
+    merged.reserve(left.size() + right.size());
+    size_t leftIndex = 0;
+    size_t rightIndex = 0;
+    while (leftIndex < left.size() || rightIndex < right.size()) {
+        const bool takeLeft = rightIndex >= right.size() ||
+            (leftIndex < left.size() && left[leftIndex].trainIndex <= right[rightIndex].trainIndex);
+        const OwnedRange& owned = takeLeft ? left[leftIndex++] : right[rightIndex++];
+        if (index.Trains()[owned.trainIndex].trainId == ownTrainId) continue;
+        merged.push_back(&owned);
+    }
+    return merged;
+}
+
+} // namespace
+
+std::optional<double> FindNearestOccupiedAheadAcrossScenes(
     const std::function<const rs::world::TrackGraph*(size_t)>& graphForScene,
     const rs::world::WarpLinkTable& warpTable, size_t startScene,
     const rs::world::TrackPosition& start, TrainId ownTrainId,
     const std::vector<OccupancyTrain>& trains, double maxSearchM,
     const rs::world::NodeSlotOverride* slotOverride, NearestOccupant* nearest) {
-    const rs::world::ForwardScanSpan span = rs::world::ScanForwardSpanAcrossScenes(
-        graphForScene, warpTable, startScene, start, maxSearchM, slotOverride);
-    return FindNearestOccupiedAheadMAcrossScenes(graphForScene, warpTable, startScene, start,
-                                                 ownTrainId, trains, maxSearchM, span, slotOverride,
+    const OccupancyFootprintIndex index(trains, graphForScene);
+    return FindNearestOccupiedAheadAcrossScenes(graphForScene, warpTable, startScene, start,
+                                                 ownTrainId, index, maxSearchM, nullptr, slotOverride,
                                                  nearest);
 }
 
-std::optional<double> FindNearestOccupiedAheadMAcrossScenes(
+std::optional<double> FindNearestOccupiedAheadAcrossScenes(
     const std::function<const rs::world::TrackGraph*(size_t)>& graphForScene,
     const rs::world::WarpLinkTable& warpTable, size_t startScene,
     const rs::world::TrackPosition& start, TrainId ownTrainId,
     const std::vector<OccupancyTrain>& trains, double maxSearchM,
     const rs::world::ForwardScanSpan& span, const rs::world::NodeSlotOverride* slotOverride,
     NearestOccupant* nearest) {
-    if (maxSearchM > span.scannedM && !span.termination.atEnd) {
-        const rs::world::ForwardScanSpan fallback = rs::world::ScanForwardSpanAcrossScenes(
+    const OccupancyFootprintIndex index(trains, graphForScene);
+    return FindNearestOccupiedAheadAcrossScenes(graphForScene, warpTable, startScene, start,
+                                                 ownTrainId, index, maxSearchM, &span, slotOverride,
+                                                 nearest);
+}
+
+std::optional<double> FindNearestOccupiedAheadAcrossScenes(
+    const std::function<const rs::world::TrackGraph*(size_t)>& graphForScene,
+    const rs::world::WarpLinkTable& warpTable, size_t startScene,
+    const rs::world::TrackPosition& start, TrainId ownTrainId,
+    const OccupancyFootprintIndex& index, double maxSearchM,
+    const rs::world::ForwardScanSpan* span, const rs::world::NodeSlotOverride* slotOverride,
+    NearestOccupant* nearest) {
+    if (span == nullptr || (maxSearchM > span->scannedM && !span->termination.atEnd)) {
+        const rs::world::ForwardScanSpan scanned = rs::world::ScanForwardSpanAcrossScenes(
             graphForScene, warpTable, startScene, start, maxSearchM, slotOverride);
-        return FindNearestOccupiedAheadMAcrossScenes(graphForScene, warpTable, startScene, start,
-                                                     ownTrainId, trains, maxSearchM, fallback,
+        return FindNearestOccupiedAheadAcrossScenes(graphForScene, warpTable, startScene, start,
+                                                     ownTrainId, index, maxSearchM, &scanned,
                                                      slotOverride, nearest);
     }
     std::optional<double> nearestDistanceM;
-    const std::vector<rs::world::EdgeAheadAcrossScenes>& edgeEntries = span.entries;
-    const std::vector<rs::world::OccupiedRangeAcrossScenes> scannedRanges =
-        rs::world::ScanOccupiedRangesAheadAcrossScenes(graphForScene, warpTable, startScene, start,
-                                                        maxSearchM, span, slotOverride);
-    std::unordered_map<size_t, OwnedRangesByEdge> rangesBySceneAndEdge;
-    for (const OccupancyTrain& train : trains) {
-        if (train.trainId == ownTrainId) continue;
-        // 占有edge列があれば、headのSceneに限らずwarpを跨いだ先Sceneの範囲まで
-        // sceneIndexごとに振り分ける(train.sceneIndex一本槍だと、warpを跨いで
-        // 停車中の編成の後方が別Sceneにある場合にそちらの接近編成から見落とす、
-        // ComputeTrainFootprintRangesと同じ問題)。
-        if (train.occupiedPath != nullptr) {
-            const GraphForScene pathGraphForScene =
-                train.graphForScene ? train.graphForScene : graphForScene;
-            const std::vector<rs::world::OccupiedRangeAcrossScenes> pathRanges =
-                OccupiedRangesFromPath(*train.occupiedPath, pathGraphForScene, train.trainLengthM);
-            if (!pathRanges.empty()) {
-                for (const rs::world::OccupiedRangeAcrossScenes& pathRange : pathRanges) {
-                    rangesBySceneAndEdge[pathRange.sceneIndex][pathRange.edge].push_back(
-                        {{pathRange.edge, pathRange.sBegin, pathRange.sEnd}, train.trainId});
-                }
-                continue;
-            }
-        }
-        const rs::world::TrackGraph* trainGraph = graphForScene(train.sceneIndex);
-        if (trainGraph == nullptr) continue;
-        const std::vector<rs::world::OccupiedRange> ranges =
-            ComputeTrainFootprintRanges(*trainGraph, train, train.sceneIndex);
-        OwnedRangesByEdge& rangesByEdge = rangesBySceneAndEdge[train.sceneIndex];
-        for (const rs::world::OccupiedRange& range : ranges) {
-            rangesByEdge[range.edge].push_back({range, train.trainId});
-        }
+    const std::unordered_map<size_t, OwnedRangesByEdge> fallbackRangesBySceneAndEdge =
+        CollectFallbackRanges(graphForScene, index, ownTrainId);
+    ScannedRangesBySceneAndEdge scannedRangesBySceneAndEdge;
+    // 他の編成の範囲が無いedgeは下の比較で使わないので、範囲へ変換しない(先読みの大半はこちら)。
+    struct OccupiedEntry {
+        size_t entryIndex = 0;
+        const std::vector<OwnedRange>* pathRanges = nullptr;
+        const std::vector<OwnedRange>* fallbackRanges = nullptr;
+    };
+    std::vector<OccupiedEntry> occupiedEntries;
+    for (size_t i = 0; i < span->entries.size(); ++i) {
+        const rs::world::EdgeAheadAcrossScenes& entry = span->entries[i];
+        const OccupiedEntry occupied{i, index.PathRangesOnEdge(entry.sceneIndex, entry.edge),
+                                     FindOwnedRanges(fallbackRangesBySceneAndEdge, entry.sceneIndex, entry.edge)};
+        if (occupied.pathRanges == nullptr && occupied.fallbackRanges == nullptr) continue;
+        occupiedEntries.push_back(occupied);
+        const std::optional<rs::world::OccupiedRangeAcrossScenes> scannedRange =
+            rs::world::OccupiedRangeOfSpanEntry(graphForScene, *span, i, maxSearchM);
+        if (!scannedRange.has_value()) continue;
+        scannedRangesBySceneAndEdge[entry.sceneIndex][entry.edge].push_back(*scannedRange);
     }
-    std::unordered_map<size_t, std::unordered_map<rs::world::Guid,
-                                                   std::vector<rs::world::OccupiedRangeAcrossScenes>,
-                                                   rs::world::GuidHash>>
-        scannedRangesBySceneAndEdge;
-    for (const rs::world::OccupiedRangeAcrossScenes& scannedRange : scannedRanges) {
-        scannedRangesBySceneAndEdge[scannedRange.sceneIndex][scannedRange.edge].push_back(
-            scannedRange);
-    }
-    for (const rs::world::EdgeAheadAcrossScenes& entry : edgeEntries) {
-        const std::unordered_map<size_t, OwnedRangesByEdge>::const_iterator rangesBySceneIt =
-            rangesBySceneAndEdge.find(entry.sceneIndex);
-        if (rangesBySceneIt == rangesBySceneAndEdge.end()) continue;
-        const OwnedRangesByEdge::const_iterator rangesIt = rangesBySceneIt->second.find(entry.edge);
-        if (rangesIt == rangesBySceneIt->second.end()) continue;
-        const std::unordered_map<size_t,
-                                 std::unordered_map<rs::world::Guid,
-                                                    std::vector<rs::world::OccupiedRangeAcrossScenes>,
-                                                    rs::world::GuidHash>>::const_iterator
-            scannedRangesBySceneIt = scannedRangesBySceneAndEdge.find(entry.sceneIndex);
+    for (const OccupiedEntry& occupied : occupiedEntries) {
+        const rs::world::EdgeAheadAcrossScenes& entry = span->entries[occupied.entryIndex];
+        const std::vector<OwnedRange>* pathRanges = occupied.pathRanges;
+        const std::vector<OwnedRange>* fallbackRanges = occupied.fallbackRanges;
+        const ScannedRangesBySceneAndEdge::const_iterator scannedRangesBySceneIt =
+            scannedRangesBySceneAndEdge.find(entry.sceneIndex);
         if (scannedRangesBySceneIt == scannedRangesBySceneAndEdge.end()) continue;
-        const std::unordered_map<rs::world::Guid,
-                                 std::vector<rs::world::OccupiedRangeAcrossScenes>,
-                                 rs::world::GuidHash>::const_iterator scannedRangesIt =
+        const ScannedRangesBySceneAndEdge::mapped_type::const_iterator scannedRangesIt =
             scannedRangesBySceneIt->second.find(entry.edge);
         if (scannedRangesIt == scannedRangesBySceneIt->second.end()) continue;
-        for (const OwnedRange& owned : rangesIt->second) {
-            const rs::world::OccupiedRange& range = owned.range;
+        for (const OwnedRange* owned : MergeOwnedRanges(pathRanges, fallbackRanges, index, ownTrainId)) {
+            const rs::world::OccupiedRange& range = owned->range;
             bool overlapsScannedRange = false;
             for (const rs::world::OccupiedRangeAcrossScenes& scannedRange : scannedRangesIt->second) {
                 if (std::max(scannedRange.sBegin, range.sBegin) <
@@ -167,7 +173,8 @@ std::optional<double> FindNearestOccupiedAheadMAcrossScenes(
             }
             if (!overlapsScannedRange) continue;
             UpdateNearestOccupiedDistance(entry.alongEdgeDir, entry.entryS, entry.distance, range,
-                                          maxSearchM, nearestDistanceM, owned.owner, nearest);
+                                          maxSearchM, nearestDistanceM,
+                                          index.Trains()[owned->trainIndex].trainId, nearest);
         }
     }
     return nearestDistanceM;
@@ -186,14 +193,21 @@ double ClosingTravelM(const OccupancyTrain& other, const NearestOccupant& contac
 BlockOccupancySnapshot ComputeBlockOccupancy(const rs::world::TrackGraph& graph,
                                              const std::vector<OccupancyTrain>& trains,
                                              size_t sceneIndex) {
+    if (graph.edgeToBlocks.empty()) return {};
+    const OccupancyFootprintIndex index(trains, GraphForSingleScene(graph, sceneIndex));
+    return ComputeBlockOccupancy(graph, index, sceneIndex);
+}
+
+BlockOccupancySnapshot ComputeBlockOccupancy(const rs::world::TrackGraph& graph,
+                                             const OccupancyFootprintIndex& index,
+                                             size_t sceneIndex) {
     BlockOccupancySnapshot result;
     if (graph.edgeToBlocks.empty()) return result;
 
-    for (const OccupancyTrain& train : trains) {
-        const std::vector<rs::world::OccupiedRange> ranges =
-            ComputeTrainFootprintRanges(graph, train, sceneIndex);
-
-        for (const rs::world::OccupiedRange& range : ranges) {
+    for (size_t trainIndex = 0; trainIndex < index.Trains().size(); ++trainIndex) {
+        const OccupancyTrain& train = index.Trains()[trainIndex];
+        for (const rs::world::OccupiedRangeAcrossScenes& range : index.FootprintOf(trainIndex)) {
+            if (range.sceneIndex != sceneIndex) continue;
             const std::unordered_map<rs::world::Guid, std::vector<size_t>, rs::world::GuidHash>::const_iterator
                 blockIt = graph.edgeToBlocks.find(range.edge);
             if (blockIt == graph.edgeToBlocks.end()) continue;

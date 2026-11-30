@@ -90,8 +90,7 @@ std::vector<TrainGroupSnapshot> CollectTrainGroups(
                     if (entity->placementSceneIndex != activeSceneIndex && warnedEntityIds != nullptr &&
                         warnedEntityIds->insert(entity->guid).second) {
                         spdlog::warn(
-                            "[scene] 編成性能の積算対象から除外: GPU常駐スロットも過去の"
-                            "ロード成功キャッシュも無い車両エンティティ({})",
+                            "[scene] GPU常駐スロットも読込成功のキャッシュも無いため、編成性能の積算から除外しました: 車両エンティティ({})",
                             rs::world::GuidToHex(entity->guid));
                     }
                     continue;

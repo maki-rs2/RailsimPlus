@@ -7,10 +7,6 @@
 #include <RmlUi/Core/DataModelHandle.h>
 #include <RmlUi/Core/DataStructHandle.h>
 #include <RmlUi/Core/Element.h>
-#include <RmlUi/Core/Elements/ElementFormControl.h>
-#include <RmlUi/Core/ID.h>
-#include <RmlUi/Core/Input.h>
-#include <RmlUi/Core/Traits.h>
 #include <RmlUi/Core/Types.h>
 
 #include "RmlUiDataEventArgs.h"
@@ -28,7 +24,7 @@ using workspace::GameSettingsModel;
 namespace {
 
 // 重ね表示の名前"gameSettings"(OverlayCatalog)と衝突しないよう、変数名は接頭辞gsを付ける。
-constexpr const char* kTabKey = "gsTab";
+constexpr const char* kFullscreenKey = "gsFullscreen";
 constexpr const char* kTabsKey = "gsTabs";
 constexpr const char* kTextKey = "gsText";
 constexpr const char* kLanguageKey = "gsLanguage";
@@ -46,8 +42,6 @@ constexpr const char* kLayoutSaveDirectoryKey = "gsLayoutSaveDirectory";
 constexpr const char* kLayoutSaveDirectoryIsDefaultKey = "gsLayoutSaveDirectoryIsDefault";
 constexpr const char* kPickingKey = "gsPicking";
 constexpr const char* kFramerateKey = "gsFramerate";
-constexpr const char* kDateTimeKey = "gsDateTime";
-constexpr const char* kTimeScaleKey = "gsTimeScale";
 
 std::string FolderToUtf8(const std::filesystem::path& folder) {
     return rs::platform_text::WideToUtf8(folder.wstring());
@@ -70,14 +64,13 @@ void RmlUiGameSettingsView::Attach(const GameSettingsRefs& refs, void* ownerWind
 }
 
 void RmlUiGameSettingsView::RegisterModel(Rml::DataModelConstructor& constructor) {
-    constructor.Bind("gsFullscreen", &presentation_.fullscreen_);
+    constructor.Bind(kFullscreenKey, &presentation_.fullscreen_);
     constructor.Bind("gsFullscreenLabel", &presentation_.label_);
     constructor.Bind("gsFullscreenNote", &presentation_.note_);
-    constructor.Bind("gsFullscreenChoices", &presentation_.choices_);
     constructor.BindEventCallback("gs_fullscreen", [this](Rml::DataModelHandle, Rml::Event& event,
         const Rml::VariantList&) {
         if (IsInsideContextUpdate() || !refs_.has_value()) return;
-        GameSettingsAction(*refs_).SetFullscreen(event.GetCurrentElement()->HasAttribute("checked"));
+        GameSettingsAction(*refs_).SetFullscreen(IsChecked(event.GetCurrentElement()));
     });
     inputSettings_.RegisterModel(constructor);
     RegisterAboutModel(constructor);
@@ -95,10 +88,6 @@ void RmlUiGameSettingsView::RegisterModel(Rml::DataModelConstructor& constructor
         handle.RegisterMember("layoutSaveDirectory", &GameSettingsTexts::layoutSaveDirectory);
         handle.RegisterMember("browse", &GameSettingsTexts::browse);
         handle.RegisterMember("resetToDefault", &GameSettingsTexts::resetToDefault);
-        handle.RegisterMember("camera", &GameSettingsTexts::camera);
-        handle.RegisterMember("resetCamera", &GameSettingsTexts::resetCamera);
-        handle.RegisterMember("dateTime", &GameSettingsTexts::dateTime);
-        handle.RegisterMember("timeScale", &GameSettingsTexts::timeScale);
         handle.RegisterMember("fpsDisplay", &GameSettingsTexts::fpsDisplay);
         handle.RegisterMember("effectsVolume", &GameSettingsTexts::effectsVolume);
         handle.RegisterMember("version", &GameSettingsTexts::version);
@@ -111,7 +100,7 @@ void RmlUiGameSettingsView::RegisterModel(Rml::DataModelConstructor& constructor
         handle.RegisterMember("updateCheckEnabled", &GameSettingsTexts::updateCheckEnabled);
         handle.RegisterMember("checkNow", &GameSettingsTexts::checkNow);
     }
-    constructor.Bind(kTabKey, &model_->tab);
+    constructor.Bind(kGameSettingsTabKey, &model_->tab);
     constructor.Bind(kTabsKey, &model_->tabs);
     constructor.Bind(kTextKey, &model_->texts);
     constructor.Bind(kLanguageKey, &model_->language);
@@ -135,8 +124,6 @@ void RmlUiGameSettingsView::RegisterModel(Rml::DataModelConstructor& constructor
     constructor.Bind(kLayoutSaveDirectoryIsDefaultKey, &model_->layoutSaveDirectoryIsDefault);
     constructor.Bind(kPickingKey, &model_->picking);
     constructor.Bind(kFramerateKey, &model_->framerate);
-    constructor.Bind(kDateTimeKey, &model_->dateTime);
-    constructor.Bind(kTimeScaleKey, &model_->timeScale);
 
     constructor.BindEventCallback("gs_select_tab", [this](Rml::DataModelHandle, Rml::Event&, const Rml::VariantList& a) {
         OnSelectTab(a);
@@ -200,18 +187,6 @@ void RmlUiGameSettingsView::RegisterModel(Rml::DataModelConstructor& constructor
                                   [this](Rml::DataModelHandle, Rml::Event&, const Rml::VariantList&) {
                                       if (refs_.has_value()) GameSettingsAction(*refs_).SetLayoutSaveDirectory("");
                                   });
-    constructor.BindEventCallback("gs_time_scale_focus",
-                                  [this](Rml::DataModelHandle, Rml::Event&, const Rml::VariantList&) {
-                                      timeScaleFocused_ = true;
-                                  });
-    constructor.BindEventCallback("gs_time_scale_commit",
-                                  [this](Rml::DataModelHandle, Rml::Event& event, const Rml::VariantList&) {
-                                      OnTimeScaleCommit(event);
-                                  });
-    constructor.BindEventCallback("gs_time_scale_key",
-                                  [this](Rml::DataModelHandle, Rml::Event& event, const Rml::VariantList&) {
-                                      OnTimeScaleKey(event);
-                                  });
 
     modelHandle_ = constructor.GetModelHandle();
 }
@@ -235,9 +210,8 @@ void RmlUiGameSettingsView::Tick(bool windowVisible, float framesPerSecond) {
     }
 
     if (!windowVisible) {
-        // 離したイベントを受けずに閉じた場合も、反映済みの音量は保存する。入力欄の状態も残さない。
+        // 離したイベントを受けずに閉じた場合も、反映済みの音量は保存する。
         if (volumeUncommitted_) OnVolumeCommit();
-        timeScaleFocused_ = false;
         return;
     }
 
@@ -247,7 +221,7 @@ void RmlUiGameSettingsView::Tick(bool windowVisible, float framesPerSecond) {
     }
     UpdateAboutModel();
 
-    UpdateVariable(modelHandle_, "gsFullscreen", presentation_.fullscreen_, std::string(viewModel.fullscreen ? "on" : "off"));
+    UpdateVariable(modelHandle_, kFullscreenKey, presentation_.fullscreen_, std::string(viewModel.fullscreen ? "on" : "off"));
     UpdateVariable(modelHandle_, kLanguageKey, model_->language, Rml::String(LanguageCode(viewModel.language)));
     if (themeSet_ != nullptr) {
         UpdateVariable(modelHandle_, kThemeKey, model_->theme,
@@ -273,10 +247,6 @@ void RmlUiGameSettingsView::Tick(bool windowVisible, float framesPerSecond) {
                    layoutDirectory.isDefault);
 
     UpdateVariable(modelHandle_, kFramerateKey, model_->framerate, Rml::String(FormatFramerate(framesPerSecond)));
-    UpdateVariable(modelHandle_, kDateTimeKey, model_->dateTime, Rml::String(FormatGameDateTime(viewModel, localization)));
-    if (!timeScaleFocused_) { // 編集中の欄は上書きしない
-        UpdateVariable(modelHandle_, kTimeScaleKey, model_->timeScale, Rml::String(FormatTimeScale(viewModel.timeScale)));
-    }
 }
 
 void RmlUiGameSettingsView::RefreshTexts() {
@@ -285,7 +255,6 @@ void RmlUiGameSettingsView::RefreshTexts() {
     inputSettings_.RefreshTexts(localization);
     modelHandle_.DirtyVariable("gsFullscreenLabel");
     modelHandle_.DirtyVariable("gsFullscreenNote");
-    modelHandle_.DirtyVariable("gsFullscreenChoices");
     UpdateVariable(modelHandle_, kTextKey, model_->texts, BuildGameSettingsTexts(localization));
     UpdateVariable(modelHandle_, kTabsKey, model_->tabs,
                    Rml::Vector<GameSettingsChoice>(BuildGameSettingsTabChoices(localization)));

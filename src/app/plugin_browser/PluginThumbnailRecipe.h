@@ -53,9 +53,12 @@ ThumbnailRecipeResult BuildThumbnailRecipe(const std::string& folderUtf8, Browse
 // プラグインを1つ読むごとに stopToken を見て、止める要求があれば ok=false で返す。
 // heights が無いときは、読めたプラグインから求める(敷設テンプレートのカードのように、セレクタを持たない呼び出し元用)。
 // view は構図(LayingSet=縦長の段、RailTemplate=カードの4:3)。
+// trackCount・trackSpacing[m] は敷設の本数と線間隔。実際の敷設と同じく、複線用(TrackNum>1)のプラグインは全線の中央に1本、
+// 単線用は線ごとに並べる。
 ThumbnailRecipeResult BuildLayingSetRecipe(const std::vector<std::string>& folders,
                                            const std::optional<rs::app::RailTieHeights>& heights, ThumbnailView view,
-                                           std::uint32_t width, std::uint32_t height, std::stop_token stopToken = {});
+                                           std::uint32_t width, std::uint32_t height, std::stop_token stopToken = {},
+                                           int trackCount = 1, float trackSpacing = 0.0f);
 
 // result.mesh(AABB計算済み)を撮るカメラを view の表から決めて result へ書く。
 // 方位はモデルのほうをY軸まわりに回して0に合わせるので、result.mesh も回る。

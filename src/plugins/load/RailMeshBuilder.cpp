@@ -184,7 +184,7 @@ rs::render::Mesh BuildRailMeshAlongSpline(
     const std::wstring& baseDir,
     const std::vector<rs::world::TrackNodeSample>& samples,
     std::vector<std::string>& log, int& missing,
-    float extraOffsetY) {
+    const ExtrusionTransform& transform) {
     rs::render::Mesh mesh;
     if (samples.size() < 2) return mesh;
 
@@ -209,17 +209,18 @@ rs::render::Mesh BuildRailMeshAlongSpline(
         const float cantRad = std::atan(samples[i].cant);
         const float sideSign = (samples[i].cant >= 0.0f) ? 1.0f : -1.0f;
         rollPhi[i] = -cantRad;
-        pivotX[i] = sideSign * def.gauge * 0.5f;
+        pivotX[i] = transform.cantPivotY.has_value() ? 0.0f : sideSign * def.gauge * 0.5f;
     }
+    const float pivotY = transform.cantPivotY.value_or(railTopY);
 
     // 頂点座標へカントを適用（ignoreCant または cant==0 はそのまま通す）。
     auto cantPos = [&](size_t i, float x, float y, bool ignore, float& ox, float& oy) {
         const float phi = rollPhi[i];
         if (ignore || phi == 0.0f) { ox = x; oy = y; return; }
         const float cphi = std::cos(phi), sphi = std::sin(phi);
-        const float dx = x - pivotX[i], dy = y - railTopY;
+        const float dx = x - pivotX[i], dy = y - pivotY;
         ox = pivotX[i] + dx * cphi - dy * sphi;
-        oy = railTopY + dx * sphi + dy * cphi;
+        oy = pivotY + dx * sphi + dy * cphi;
     };
     // 法線へカントを適用（回転のみ）。
     auto cantNrm = [&](size_t i, float nx, float ny, bool ignore, float& onx, float& ony) {
@@ -265,9 +266,8 @@ rs::render::Mesh BuildRailMeshAlongSpline(
                 auto addVert = [&](const rs::legacy_pi::RailProfileVertex& pv, size_t i,
                                    float v) {
                     rs::render::MeshVertex mv;
-                    // extraOffsetYはカント回転前に引く(RailSim II のAfterDump同様、下位レイヤの
-                    // 沈め量がカントロールと一緒に回転するようにする)。
-                    float lx, ly; cantPos(i, pv.coordX, pv.coordY - extraOffsetY,
+                    // 上下移動を先に適用し、上の層から受け取った原点のまわりに回す。
+                    float lx, ly; cantPos(i, pv.coordX, pv.coordY - transform.extraOffsetY,
                                           pv.ignoreCant, lx, ly);
                     float nx, ny; cantNrm(i, pv.normalX, pv.normalY, pv.ignoreCant, nx, ny);
                     const rs::core::Vec3& right = rightVec[i];

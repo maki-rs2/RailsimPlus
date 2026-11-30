@@ -4,6 +4,7 @@
 #include "BackBufferCapturePng.h"
 
 #include <DirectXTex.h>
+#include <spdlog/spdlog.h>
 #include <wincodec.h>
 
 #include "../../platform/text/Encoding.h"
@@ -11,9 +12,9 @@
 namespace rs::app {
 
 bool SaveBackBufferPng(const std::string& pathUtf8, const std::vector<uint8_t>& pixels,
-                       UINT width, UINT height, UINT rowPitch, std::vector<std::string>& log) {
+                       UINT width, UINT height, UINT rowPitch) {
     if (pixels.empty() || width == 0 || height == 0) {
-        log.push_back("[capture-png] バックバッファが空です");
+        spdlog::error("[capture-png] バックバッファが空です");
         return false;
     }
     DirectX::Image image{};
@@ -30,10 +31,10 @@ bool SaveBackBufferPng(const std::string& pathUtf8, const std::vector<uint8_t>& 
     const HRESULT hr = DirectX::SaveToWICFile(image, DirectX::WIC_FLAGS_NONE,
                                               GUID_ContainerFormatPng, pathWide.c_str());
     if (FAILED(hr)) {
-        log.push_back("[capture-png] PNG保存失敗: " + pathUtf8);
+        spdlog::error("[capture-png] PNG保存失敗: {}", pathUtf8);
         return false;
     }
-    log.push_back("[capture-png] 保存しました: " + pathUtf8);
+    spdlog::info("[capture-png] 保存しました: {}", pathUtf8);
     return true;
 }
 

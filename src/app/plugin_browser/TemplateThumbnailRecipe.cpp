@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "../../core/Math.h"
+#include "../../plugins/load/ModelMeshHelpers.h"
 #include "../../plugins/schema/PluginTypeTraits.h"
 #include "../../world/alignment/TrackGraph.h"
 #include "../../world/alignment/TrackTraversal.h"
@@ -16,6 +17,9 @@
 #include "../plugin_session/TrainGroupTemplateParse.h"
 #include "../scene/ParsedPluginCache.h"
 #include "../scene/TrainPreviewModel.h"
+#include "../scene/SceneryTemplateMesh.h"
+#include "../../plugins/layout/SceneryTemplateParse.h"
+#include "../../plugins/layout/SceneryTemplateResolve.h"
 
 namespace rs::app::plugin_browser {
 namespace {
@@ -63,8 +67,7 @@ std::vector<FormationCar> LoadTemplateCars(const TrainGroupTemplateParseResult& 
         const std::string folder = ResolveTrainCarFolder(parsed.installRootUtf8, spec);
         if (folder.empty()) continue;
         PluginSession session;
-        std::vector<std::string> loadLog;
-        GetParsedPluginCache().LoadInto(session, folder, loadLog);
+        GetParsedPluginCache().LoadInto(session, folder);
         if (!session.plugin.ok || session.plugin.def.header.type != rs::legacy_pi::PluginType::Train) continue;
 
         FormationCar car;
@@ -76,43 +79,6 @@ std::vector<FormationCar> LoadTemplateCars(const TrainGroupTemplateParseResult& 
         cars.push_back(std::move(car));
     }
     return cars;
-}
-
-// 結合メッシュ(車ごとに partIndex)へ、車ごとのワールド行列を頂点へ焼き込み、全頂点を partIndex=0 にする。
-// 行列は row-vector 慣習(v' = v * M)の剛体変換。
-void BakePartWorlds(rs::render::Mesh& mesh, const std::vector<rs::core::Mat4>& worlds) {
-    auto worldOf = [&worlds](std::uint32_t part) -> const rs::core::Mat4& {
-        return worlds[std::min<std::size_t>(part, worlds.size() - 1)];
-    };
-    auto transformPoint = [](const rs::core::Mat4& m, const float in[3], float out[3]) {
-        const float x = in[0] * m.m[0] + in[1] * m.m[4] + in[2] * m.m[8] + m.m[12];
-        const float y = in[0] * m.m[1] + in[1] * m.m[5] + in[2] * m.m[9] + m.m[13];
-        const float z = in[0] * m.m[2] + in[1] * m.m[6] + in[2] * m.m[10] + m.m[14];
-        out[0] = x;
-        out[1] = y;
-        out[2] = z;
-    };
-
-    // サブメッシュの中心は、元の partIndex が分かるうちに求める(1つのサブメッシュは1両の中に収まる)。
-    for (rs::render::SubMesh& submesh : mesh.submeshes) {
-        if (submesh.indexCount == 0 || submesh.indexOffset >= mesh.indices.size()) continue;
-        const std::uint32_t part = mesh.vertices[mesh.indices[submesh.indexOffset]].partIndex;
-        transformPoint(worldOf(part), submesh.center, submesh.center);
-    }
-    for (rs::render::MeshVertex& vertex : mesh.vertices) {
-        const rs::core::Mat4& m = worldOf(vertex.partIndex);
-        transformPoint(m, vertex.pos, vertex.pos);
-        // 法線は回転部だけを掛ける。
-        const float nx = vertex.normal[0] * m.m[0] + vertex.normal[1] * m.m[4] + vertex.normal[2] * m.m[8];
-        const float ny = vertex.normal[0] * m.m[1] + vertex.normal[1] * m.m[5] + vertex.normal[2] * m.m[9];
-        const float nz = vertex.normal[0] * m.m[2] + vertex.normal[1] * m.m[6] + vertex.normal[2] * m.m[10];
-        vertex.normal[0] = nx;
-        vertex.normal[1] = ny;
-        vertex.normal[2] = nz;
-        rs::core::Normalize3(vertex.normal);
-        vertex.partIndex = 0;
-    }
-    mesh.ComputeAabb();
 }
 
 } // namespace
@@ -133,13 +99,12 @@ ThumbnailRecipeResult BuildTrainTemplateRecipe(const std::string& templatePathUt
 
     // 配置前のプレビューと同じ結合・軸/台車の解決を使う。
     TrainPreviewModel model;
-    std::vector<std::string> log;
-    model.Update(cars, cars.size(), log);
+    model.Update(cars, cars.size());
     if (model.DrawnCarCount() == 0 || stopToken.stop_requested()) return result;
     const std::vector<rs::core::Mat4> worlds = model.SolveWorlds(cars, track.head, track.graph);
 
     result.mesh = model.Mesh();
-    BakePartWorlds(result.mesh, worlds);
+    rs::legacy_plugin::BakeStaticPartWorlds(result.mesh, worlds);
     if (result.mesh.Empty()) return result;
     FillThumbnailCamera(result, ThumbnailView::TrainTemplate, width, height);
     result.ok = true;
@@ -152,7 +117,21 @@ ThumbnailRecipeResult BuildRailTemplateRecipe(const std::string& templatePathUtf
     const RailwayPluginSetResolveResult resolved = ResolveRailwayPluginSetFile(templatePathUtf8, pluginRootUtf8);
     if (!resolved.ok) return {};
     return BuildLayingSetRecipe(resolved.folders, std::nullopt, ThumbnailView::RailTemplate, width, height,
-                                stopToken);
+                                stopToken, resolved.track.LayingTrackCount(), resolved.track.trackInterval);
+}
+
+ThumbnailRecipeResult BuildSceneryTemplateRecipe(const std::string& templatePathUtf8,
+    const std::vector<std::string>& pluginRoots, std::uint32_t width, std::uint32_t height,
+    std::stop_token stopToken) {
+    ThumbnailRecipeResult result;
+    const rs::legacy_layout::SceneryTemplateParseResult parsed =
+        rs::legacy_layout::ParseSceneryTemplateFile(templatePathUtf8, pluginRoots);
+    if (!parsed.ok || stopToken.stop_requested()) return result;
+    result.mesh = BuildSceneryTemplateMesh(rs::legacy_layout::ResolveSceneryTemplate(parsed.def, parsed.roots), stopToken);
+    if (result.mesh.Empty() || stopToken.stop_requested()) return result;
+    FillThumbnailCamera(result, ThumbnailView::SceneryTemplate, width, height);
+    result.ok = true;
+    return result;
 }
 
 } // namespace rs::app::plugin_browser

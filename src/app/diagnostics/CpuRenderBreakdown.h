@@ -1,7 +1,7 @@
 //
-// CpuRenderBreakdown.h - 描画まわりのCPU区間の内訳(RS_PROFILE_FRAMEのCSV用)
+// CpuRenderBreakdown.h - 描画まわりのCPU区間の内訳(フレームの計測の列)
 //
-// 全て単位ms。区間は入れ子になりうる(appRenderMsはrendererMsなどを含む)。
+// 時間の単位はms。区間は入れ子になりうる(appRenderMsはrendererMsなどを含む)。
 //
 #pragma once
 
@@ -15,12 +15,18 @@ struct CpuRenderBreakdown {
     double environmentUpdateMs = 0.0;  // 大気LUT・IBLの更新の記録
     double rendererMs = 0.0;           // FrameRenderer::Render全体
     double cullMs = 0.0;               // スロットの視錐台カリング
+    double cullDrawnSlots = 0.0;       // カリングのあとに描くスロット
+    double cullTotalSlots = 0.0;       // カリングの対象のスロット
+    double localLightGridMs = 0.0;  // CPU の格子への振り分け時間[ms]
+    double localLightCount = 0.0;  // GPU へ送った光源数
+    double localLightDropped = 0.0;  // 総数の上限で捨てた光源数
+    double localLightMaxCellCount = 0.0;  // マスごとの最大光源数
+    double localLightOverflow = 0.0;  // マスへ入りきらなかった光源とマスの組の数
     double batchSyncMs = 0.0;          // スロットのパーツ行列転送とインスタンスバッチの同期
     double shadowCpuMs = 0.0;          // 影の準備と影パスの記録
     double meshRecordMs = 0.0;         // メッシュ描画(不透明・半透明)の記録
     double overlay2dMs = 0.0;          // 2D注記の記録
     double rmlUiRecordMs = 0.0;        // RmlUiの記録
-    double imguiRecordMs = 0.0;        // ImGuiの描画データ作成と記録
     double endFrameMs = 0.0;           // EndFrameとRmlUiのSubmitFrame
     // 2D注記の入力の件数(Overlay2DPassが毎フレーム頂点へ展開する量)。
     double overlayPolylines = 0.0;     // 折れ線の本数

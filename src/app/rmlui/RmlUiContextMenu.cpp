@@ -32,7 +32,8 @@ Rml::String PxString(float value) {
 
 } // namespace
 
-RmlUiContextMenu::RmlUiContextMenu(Rml::ElementDocument& document) : document_(document) {
+RmlUiContextMenu::RmlUiContextMenu(Rml::ElementDocument& document, std::function<void()> onChooseSound)
+    : document_(document), onChooseSound_(std::move(onChooseSound)) {
     menu_ = document.GetElementById(kMenuElementId);
     if (menu_ == nullptr) return;
     document.AddEventListener("mouseup", this, true);
@@ -168,6 +169,7 @@ void RmlUiContextMenu::OnClick(Rml::Event& event) {
 void RmlUiContextMenu::ChooseItem(int index) {
     if (!open_ || index < 0 || index >= static_cast<int>(itemElements_.size())) return;
     if (!EnabledFlags()[static_cast<std::size_t>(index)]) return;
+    if (onChooseSound_) onChooseSound_();
     const ContextMenuKind kind = kind_;
     const std::string targetId = targetId_;
     const std::string_view itemId = workspace::GetContextMenuItems(kind)[static_cast<std::size_t>(index)].id;

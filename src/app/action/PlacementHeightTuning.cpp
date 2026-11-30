@@ -15,8 +15,9 @@ PlacementHeightTuning ParseEmbedded() {
         rs::embedded::kPlacementHeightTuningJson, rs::embedded::kPlacementHeightTuningJsonSize, "PlacementHeightTuning",
         [](const nlohmann::json& root) {
             PlacementHeightTuning tuning;
-            tuning.repeatDelaySeconds = root.value("repeatDelaySeconds", tuning.repeatDelaySeconds);
-            tuning.repeatStepsPerSecond = root.value("repeatStepsPerSecond", tuning.repeatStepsPerSecond);
+            rs::core::ReadFields(root, tuning,
+                "repeatDelaySeconds", &PlacementHeightTuning::repeatDelaySeconds,
+                "repeatStepsPerSecond", &PlacementHeightTuning::repeatStepsPerSecond);
             return tuning;
         });
 }

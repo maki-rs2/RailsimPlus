@@ -81,20 +81,18 @@ void PlacementEditCommand::Apply(rs::world::TrackGraph& graph) {
         break;
     case Kind::Add:
         overlayOps_.AddManualPlacement(overlay_, graph, request_.edge, request_.s,
-                                       request_.folderUtf8, request_.keepUpright,
-                                       request_.verticalOffsetM);
+                                       request_.folderUtf8, request_.verticalOffsetM);
         break;
     case Kind::Move:
         overlayOps_.MovePlacementTo(overlay_, graph, request_.edge, request_.s,
                                     request_.folderUtf8, request_.newEdge, request_.newS,
-                                    request_.keepUpright, request_.verticalOffsetM,
                                     request_.oldLateralOffsetM, request_.newLateralOffsetM,
                                     request_.newDir);
         break;
     case Kind::ConnectWire:
         if (!overlayOps_.ConnectWirePoints(overlay_, request_.wirePointA, request_.wirePointB,
                                            request_.lineFolderUtf8)) {
-            spdlog::warn("[PlacementEdit] wire connect endpoints were not materialized; ignored");
+            spdlog::warn("[placement_edit] 架線接続の端点が実体化されていないため、無視しました");
         }
         break;
     case Kind::DisconnectWire:

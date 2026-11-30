@@ -42,7 +42,7 @@ bool BuildDownloadScreen(const Localization& localization, const UpdateScreenInp
         screen.button = UpdateButton::Cancel;
         return true;
     case UpdateDownloadState::Verifying:
-        screen.status = localization.Text("game_settings.about.checking");
+        screen.status = localization.Text("game_settings.about.update_toast_checking");
         return true;
     case UpdateDownloadState::Extracting:
         screen.status = localization.Text("game_settings.about.extracting");

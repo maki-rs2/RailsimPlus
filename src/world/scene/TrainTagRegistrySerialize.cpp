@@ -14,7 +14,7 @@ nlohmann::json ColorToJson(const rs::core::Color& color) {
 rs::core::Color ColorFromJson(const nlohmann::json& json) {
     rs::core::Color color;
     if (!json.is_array() || json.size() != 4) {
-        spdlog::warn("[train_tag_registry_serialize] color is invalid; using the default value.");
+        spdlog::warn("[train_tag_registry_serialize] colorが不正なため、既定値を使います");
         return color;
     }
     try {
@@ -24,7 +24,7 @@ rs::core::Color ColorFromJson(const nlohmann::json& json) {
         const float a = json[3].get<float>();
         color = rs::core::Color(r, g, b, a);
     } catch (const nlohmann::json::exception&) {
-        spdlog::warn("[train_tag_registry_serialize] color is invalid; using the default value.");
+        spdlog::warn("[train_tag_registry_serialize] colorが不正なため、既定値を使います");
     }
     return color;
 }
@@ -66,21 +66,21 @@ TrainTagRegistrySnapshot TrainTagRegistrySnapshotOf(const TrainTagRegistry& regi
 TrainTagRegistrySnapshot TrainTagRegistryFromJson(const nlohmann::json& json) {
     TrainTagRegistrySnapshot result;
     if (!json.is_object()) {
-        spdlog::warn("[train_tag_registry_serialize] trainTags is not an object; skipping it.");
+        spdlog::warn("[train_tag_registry_serialize] trainTagsがオブジェクトではないため、飛ばします");
         return result;
     }
     const nlohmann::json tags = json.value("tags", nlohmann::json::array());
     if (!tags.is_array()) {
-        spdlog::warn("[train_tag_registry_serialize] tags is not an array; skipping it.");
+        spdlog::warn("[train_tag_registry_serialize] tagsが配列ではないため、飛ばします");
     } else {
         for (const nlohmann::json& item : tags) {
             if (!item.is_object()) {
-                spdlog::warn("[train_tag_registry_serialize] tag is not an object; skipping it.");
+                spdlog::warn("[train_tag_registry_serialize] タグがオブジェクトではないため、飛ばします");
                 continue;
             }
             try {
                 if (!item.contains("id") || !item.contains("label")) {
-                    spdlog::warn("[train_tag_registry_serialize] tag is incomplete; skipping it.");
+                    spdlog::warn("[train_tag_registry_serialize] タグが不完全なため、飛ばします");
                     continue;
                 }
                 TrainTagDef tag;
@@ -89,42 +89,42 @@ TrainTagRegistrySnapshot TrainTagRegistryFromJson(const nlohmann::json& json) {
                 tag.color = ColorFromJson(item.value("color", nlohmann::json::array()));
                 result.tags.push_back(std::move(tag));
             } catch (const nlohmann::json::exception&) {
-                spdlog::warn("[train_tag_registry_serialize] tag is invalid; skipping it.");
+                spdlog::warn("[train_tag_registry_serialize] タグが不正なため、飛ばします");
             }
         }
     }
     const nlohmann::json formations = json.value("formations", nlohmann::json::array());
     if (!formations.is_array()) {
-        spdlog::warn("[train_tag_registry_serialize] formations is not an array; skipping it.");
+        spdlog::warn("[train_tag_registry_serialize] formationsが配列ではないため、飛ばします");
     } else {
         for (const nlohmann::json& item : formations) {
             try {
                 if (!item.is_object() || !item.contains("formation") || !item.contains("tagIds")) {
-                    spdlog::warn("[train_tag_registry_serialize] formation tags are incomplete; skipping them.");
+                    spdlog::warn("[train_tag_registry_serialize] 編成のタグが不完全なため、飛ばします");
                     continue;
                 }
                 result.formationTags.push_back(
                     { GuidFromJson(item["formation"]), item["tagIds"].get<std::vector<int>>() });
             } catch (const nlohmann::json::exception&) {
-                spdlog::warn("[train_tag_registry_serialize] formation tags are invalid; skipping them.");
+                spdlog::warn("[train_tag_registry_serialize] 編成のタグが不正なため、飛ばします");
             }
         }
     }
     const nlohmann::json links = json.value("trainFormations", nlohmann::json::array());
     if (!links.is_array()) {
-        spdlog::warn("[train_tag_registry_serialize] trainFormations is not an array; skipping it.");
+        spdlog::warn("[train_tag_registry_serialize] trainFormationsが配列ではないため、飛ばします");
         return result;
     }
     for (const nlohmann::json& item : links) {
         try {
             if (!item.is_object() || !item.contains("train") || !item.contains("formation")) {
-                spdlog::warn("[train_tag_registry_serialize] train link is incomplete; skipping it.");
+                spdlog::warn("[train_tag_registry_serialize] 列車のリンクが不完全なため、飛ばします");
                 continue;
             }
             result.trainFormations.push_back(
                 { GuidFromJson(item["train"]), GuidFromJson(item["formation"]) });
         } catch (const nlohmann::json::exception&) {
-            spdlog::warn("[train_tag_registry_serialize] train link is invalid; skipping it.");
+            spdlog::warn("[train_tag_registry_serialize] 列車のリンクが不正なため、飛ばします");
         }
     }
     return result;

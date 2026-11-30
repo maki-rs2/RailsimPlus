@@ -15,7 +15,7 @@ namespace rs::app {
 
 bool FrameRenderer::InitLuminanceMeter(const rs::rhi::Device& device, const rs::rhi::SrvHeap& srvHeap) {
     if (!luminanceMeter_.Init(device, srvHeap, kSrvLayout.luminanceMeter)) {
-        spdlog::warn("[luminance_meter] 測光を初期化できなかったため、ISO オートは使えません");
+        spdlog::warn("[luminance_meter] 測光の初期化に失敗したため、ISOオートを無効にします");
         return false;
     }
     return true;

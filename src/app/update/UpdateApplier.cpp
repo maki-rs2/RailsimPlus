@@ -36,7 +36,7 @@ bool RenameForUpdate(const fs::path& from, const fs::path& to, bool allowCopy, c
         if (::MoveFileExW(from.c_str(), to.c_str(), flags)) return true;
         const DWORD error = ::GetLastError();
         if (error != ERROR_SHARING_VIOLATION || attempt >= options.renameRetryCount) {
-            spdlog::warn("[update] Rename failed ({}): {} -> {}", error, rs::platform_text::WideToUtf8(from.wstring()),
+            spdlog::warn("[update] 名前の変更に失敗しました({}): {} -> {}", error, rs::platform_text::WideToUtf8(from.wstring()),
                          rs::platform_text::WideToUtf8(to.wstring()));
             return false;
         }
@@ -68,7 +68,7 @@ bool RestoreFile(const fs::path& installDirectory, const UpdateOperation& operat
 bool WriteMarkerOrLog(const fs::path& installDirectory, const UpdateMarker& marker) {
     std::string error;
     if (WriteUpdateMarker(UpdateMarkerPath(installDirectory), marker, error)) return true;
-    spdlog::warn("[update] Could not write update marker: {}", error);
+    spdlog::warn("[update] 更新マーカーの書き込みに失敗しました: {}", error);
     return false;
 }
 
@@ -130,7 +130,7 @@ bool CleanupUpdateFiles(const fs::path& installDirectory, const UpdatePlan& plan
             std::error_code error;
             fs::remove(WithSuffix(mainPath, suffix), error);
             if (error) {
-                spdlog::warn("[update] Could not remove leftover file: {}", operation.path);
+                spdlog::warn("[update] 残ったファイルの削除に失敗しました: {}", operation.path);
                 allRemoved = false;
             }
         }
@@ -142,7 +142,7 @@ UpdateApplyStatus ApplyUpdate(const UpdateApplyRequest& request, const UpdateApp
                               std::string& outError) {
     // 事前確認。ここまでは何も書かない。
     if (!rs::platform_file::IsDirectoryWritable(request.installDirectory)) {
-        outError = "install directory is not writable";
+        outError = "インストール先のフォルダに書き込めません";
         return UpdateApplyStatus::Failed;
     }
     std::uint64_t requiredBytes = 0;
@@ -151,7 +151,7 @@ UpdateApplyStatus ApplyUpdate(const UpdateApplyRequest& request, const UpdateApp
         std::error_code error;
         const std::uintmax_t size = fs::file_size(Resolve(request.stagingDirectory, operation.path), error);
         if (error) {
-            outError = "staged file is missing: " + operation.path;
+            outError = "展開済みのファイルがありません: " + operation.path;
             return UpdateApplyStatus::Failed;
         }
         requiredBytes += size;
@@ -160,7 +160,7 @@ UpdateApplyStatus ApplyUpdate(const UpdateApplyRequest& request, const UpdateApp
         ? options.queryFreeBytes(request.installDirectory)
         : rs::platform_file::QueryFreeDiskBytes(request.installDirectory);
     if (freeBytes && !HasEnoughDiskSpace(requiredBytes, *freeBytes)) {
-        outError = "not enough free disk space";
+        outError = "ディスクの空き容量が足りません";
         return UpdateApplyStatus::InsufficientSpace;
     }
 
@@ -170,7 +170,7 @@ UpdateApplyStatus ApplyUpdate(const UpdateApplyRequest& request, const UpdateApp
     marker.plan = request.plan;
     marker.state = UpdateMarkerState::Applying;
     if (!WriteMarkerOrLog(request.installDirectory, marker)) {
-        outError = "could not write update marker";
+        outError = "更新マーカーを書き込めませんでした";
         return UpdateApplyStatus::Failed;
     }
 
@@ -178,9 +178,9 @@ UpdateApplyStatus ApplyUpdate(const UpdateApplyRequest& request, const UpdateApp
         marker.state = UpdateMarkerState::Pending;
         marker.attempts = 0;
         if (WriteMarkerOrLog(request.installDirectory, marker)) return UpdateApplyStatus::Applied;
-        outError = "could not update marker to pending";
+        outError = "更新マーカーをpendingに変更できませんでした";
     } else {
-        outError = "could not replace files";
+        outError = "ファイルを置き換えられませんでした";
     }
     return RollbackUpdate(request.installDirectory, marker, options) ? UpdateApplyStatus::Failed
                                                                      : UpdateApplyStatus::RollbackIncomplete;

@@ -141,6 +141,7 @@ public:
 
     // ---- 敷設設定（app/uiのパネルから変更される。詳細はTrackLayingSettings.h参照） ----
     TrackLayingSettings layingSettings;
+    bool layingArrowMode = false;
     // 現在のSceneのSurfaceの範囲。あれば、新規ノードの置き場所(ResolvePlacementSnap)を範囲内へ押し戻す。
     // appが毎フレーム更新する(Surfaceが無ければnullopt)。
     std::optional<rs::world::SurfaceBounds> surfaceBounds;
@@ -271,7 +272,15 @@ public:
     std::string selectedPlacementFolder;
     bool HasSelectedPlacement() const { return selectedPlacementEdge != rs::world::NilGuid(); }
     // 選択とホバーと進行中のドラッグをすべて解除する(表示モード・編集サブモードの切替、レイアウト読込・新規)。
-    void ClearSelectionAndHover();
+    // 選択とホバーとドラッグをすべて解除する(モード切替、レイアウト読込・新規)。
+    void ResetInteractionState();
+    void ClearPrimarySelection();
+    void ClearStructureHover();
+    void ClearObjectSelection();
+    void ClearObjectHover();
+    void CancelSelectionDrags();
+    void ClearTrackHover();
+    void ClearWireSelection();
     void ClearSelectedPlacement() {
         selectedPlacementEdge = rs::world::NilGuid();
         selectedPlacementS = 0.0;
@@ -373,12 +382,10 @@ public:
                               float pxRadius = kDefaultEdgePickRadiusPx,
                               bool skipCenterlineOnly = false) const;
 
-    // 指定edge1本の spline へスクリーン点を射影し、最近傍のsを返す(半径制限なし、
+    // 指定edge1本の spline のうち、レイに最も近い点のsを返す(半径制限なし、
     // ドラッグ中プレビュー用: 既に掴んだ配置物のedgeへ追従させ続ける)。
-    // edgeが存在しない/spline不足/全点が画面裏なら false。
-    bool ProjectSOnEdge(const rs::world::Guid& edge, const rs::core::Ray& ray, float screenX, float screenY,
-                       const rs::core::Mat4& viewProj, uint32_t width, uint32_t height,
-                       double& outS) const;
+    // edgeが存在しない/spline不足なら false。
+    bool ProjectSOnEdge(const rs::world::Guid& edge, const rs::core::Ray& ray, double& outS) const;
 
     // 配置物(Pier/Pole)の自由移動ドラッグ用(情景モードでのedge沿いs＋
     // 左右lateralOffsetMの2軸ドラッグ)。マウスレイと水平面(Y=planeY、ドラッグ開始時
@@ -505,6 +512,8 @@ public:
     // 現在敷設操作の途中か(TrackLayingSession::IsPlacing()への委譲、
     // スペース+edgeクリック開始判定用)。
     bool IsPlacingArc() const { return layingSession_.IsPlacing(); }
+    std::size_t FixedLayingPointCount() const { return layingSession_.FixedPointCount(); }
+    std::size_t RejectedOperationCount() const { return layingSession_.RejectedCount(); }
     // スペース+edgeクリックでの分岐敷設開始(TrackLayingSession::StartBranchFromEdge()
     // への委譲)。約束事は TrackLayingSession.h を参照。
     bool StartBranchFromEdge(const rs::world::Guid& edge, double s) {
@@ -536,7 +545,7 @@ public:
     void SetSelectedEdgesProperty(const EditorEdgeProperties::EdgeDeltaFn& makeDelta) {
         const EditorEdgeProperties::EdgeDeltaFn skipCenterline =
             [&makeDelta](const rs::world::TrackEdge& edge) -> std::optional<EdgePropertyDelta> {
-            if (edge.centerlineOnly) return std::nullopt;
+            if (rs::world::IsCenterlineOnlyEdge(edge)) return std::nullopt;
             return makeDelta(edge);
         };
         edgeProps_.SetEdgesProperty(*this, SelectedEdges(), skipCenterline, &manualOverlay);
@@ -583,7 +592,9 @@ public:
         return SelectedEdgeCount() == 1 ? selectedEdge : rs::world::NilGuid();
     }
     bool SplitSelectedEdgeSectionAt(SectionLayer layer, double s) {
-        return sectionEdit_.SplitSectionAt(*this, SectionTargetEdge(), layer, s);
+        if (!sectionEdit_.SplitSectionAt(*this, SectionTargetEdge(), layer, s)) return false;
+        NotePlaced();
+        return true;
     }
     bool RemoveSelectedEdgeSectionBoundary(SectionLayer layer, std::size_t boundaryIndex) {
         return sectionEdit_.RemoveSectionBoundary(*this, SectionTargetEdge(), layer, boundaryIndex);
@@ -595,7 +606,7 @@ public:
     }
     bool SetSelectedEdgeSectionFolders(std::size_t sectionIndex,
                                        std::vector<std::string> folders) {
-        return sectionEdit_.SetSectionFolders(*this, selectedEdge, sectionIndex,
+        return sectionEdit_.SetSectionFolders(*this, SectionTargetEdge(), sectionIndex,
                                               std::move(folders), manualOverlay);
     }
 
@@ -727,16 +738,20 @@ public:
 
     bool sceneryPlacementMode = false;
     std::string sceneryPlacementFolder;
+    std::string sceneryTemplateKey;
+    std::vector<rs::world::SceneEntity> sceneryTemplateEntities;
+    std::size_t sceneryTemplateMissingCount = 0;
+    double sceneryTemplateYawDeg = 0.0;
+    bool IsPlacingSceneryTemplate() const { return sceneryPlacementMode && !sceneryTemplateKey.empty(); }
     bool sceneryPlacementContinuous = false;
     float sceneryPlacementHeightOffset = 0.0f;
 
-    // keepUpright/verticalOffsetMは自動配置(CollectTrackPluginPlacements)と同じ
-    // 意味(Pier/Poleは直立、Poleは架線支持点の高さ=paired LineのTrolleyAlt+Height)。
-    // プラグイン定義を知る app 層が算出して渡す必要がある(既定のfalse/0のままだと
-    // PoleがLineの高さから外れて描画される)。
+    // verticalOffsetMは自動配置(CollectTrackPluginPlacements)と同じ
+    // 意味(Poleは架線支持点の高さ=paired LineのTrolleyAlt+Height)。
+    // プラグイン定義を知る app 層が算出して渡す必要がある(既定の0のままだと
+    // PoleがLineの高さから外れて描画される)。Pier/Poleはオーバーレイを反映するとき常に直立にする。
     void AddManualPlacement(const rs::world::Guid& edge, double s,
-                            const std::string& folderUtf8, bool keepUpright = false,
-                            float verticalOffsetM = 0.0f,
+                            const std::string& folderUtf8, float verticalOffsetM = 0.0f,
                             std::vector<rs::world::MaterializeSnapshot> snapshots = {});
 
     // ---- 配置物のedge沿い移動
@@ -786,7 +801,6 @@ public:
     // 同一edge内へ移動するAPI(クロスエッジ非対応・dir不変)。
     void MovePlacementTo(const rs::world::Guid& edge, double oldS,
                          const std::string& folderUtf8, double newS,
-                         bool keepUpright = false, float verticalOffsetM = 0.0f,
                          float oldLateralOffsetM = 0.0f, float newLateralOffsetM = 0.0f,
                          std::vector<rs::world::MaterializeSnapshot> snapshots = {});
 
@@ -794,7 +808,7 @@ public:
     // (PlacementDragInput.cppがホップ毎に算出、PlacementDragUiState::originDirの説明を参照)。
     void MovePlacementTo(const rs::world::Guid& oldEdge, double oldS,
                          const std::string& folderUtf8, const rs::world::Guid& newEdge, double newS,
-                         bool keepUpright, float verticalOffsetM, float oldLateralOffsetM,
+                         float oldLateralOffsetM,
                          float newLateralOffsetM, int newDir,
                          std::vector<rs::world::MaterializeSnapshot> snapshots = {});
 
@@ -821,6 +835,7 @@ public:
     }
     // 操作を拒否した理由を、敷設の拒否と同じ表示経路(パネルの警告)へ出す。reasonは文字列リテラル。
     void NoteOperationRejected(const char* reason) { layingSession_.NoteOperationRejected(reason); }
+    void NoteOperationRejected() { layingSession_.NoteOperationRejected(); }
     void ClearOperationRejected() { layingSession_.ClearOperationRejected(); }
     // 2点を結ぶ(同じ2点の既存径間は置き換える)。実体化が要る柱はsnapshotsで同じコマンドに含める。
     // 何も変わらない要求(同じ点どうし等)はUndoに積まずfalseを返す。

@@ -45,7 +45,7 @@ std::string DxcCompilerId(IDxcCompiler3* compiler) {
 bool DxcShaderCompiler::Init() {
     if (FAILED(DxcCreateInstance(CLSID_DxcUtils, IID_PPV_ARGS(&utils_))) ||
         FAILED(DxcCreateInstance(CLSID_DxcCompiler, IID_PPV_ARGS(&compiler_)))) {
-        spdlog::error("[dxc] DXC初期化に失敗(dxcompiler.dllが見つかりません)");
+        spdlog::error("[dxc] DXCの初期化に失敗しました(dxcompiler.dllが見つかりません)");
         return false;
     }
     compilerId_ = DxcCompilerId(compiler_.Get());
@@ -99,7 +99,7 @@ bool DxcShaderCompiler::Compile(const std::string& source, const wchar_t* entry,
                 ComPtr<IDxcBlobUtf8> errors;
                 result->GetOutput(DXC_OUT_ERRORS, IID_PPV_ARGS(&errors), nullptr);
                 if (errors && errors->GetStringLength() > 0)
-                    spdlog::error("[{}] dxc: {}", logTag, errors->GetStringPointer());
+                    spdlog::error("[{}] DXCのエラー: {}", logTag, errors->GetStringPointer());
                 return false;
             }
             ComPtr<IDxcBlob> objectBlob;

@@ -46,7 +46,7 @@ bool ReadPluginRecord(const std::wstring& folder, const std::string& kind, Compa
     if (out.warnings.empty()) {
         bool meshFailed = std::any_of(lp.models.begin(), lp.models.end(),
                                       [](const auto& m) { return !m.meshOk; });
-        if (meshFailed) out.warnings.push_back("mesh load failed");
+        if (meshFailed) out.warnings.push_back("メッシュの読込に失敗しました");
     }
     return true;
 }
@@ -62,7 +62,7 @@ CompatRecord ReadRs2Record(const std::filesystem::path& file) {
         if (d.severity == rs::legacy_pi::Severity::Warning) rec.warnings.push_back(d.message);
     if (diag.HasErrors()) return rec;
 
-    std::vector<std::string> warnings;
+    std::vector<rs::core::LayoutWarning> warnings;
     rs::legacy_layout::Rs2Layout layout = rs::legacy_layout::ParseRs2Layout(doc, warnings);
     if (layout.scenes.empty()) return rec;
 
@@ -73,7 +73,9 @@ CompatRecord ReadRs2Record(const std::filesystem::path& file) {
         rs::legacy_layout::ImportPlacements(scene, installRoot, warnings);
     }
     rec.parsed = true;
-    rec.warnings.insert(rec.warnings.end(), warnings.begin(), warnings.end());
+    for (const rs::core::LayoutWarning& warning : warnings) {
+        rec.warnings.push_back(warning.summary + (warning.detail.empty() ? "" : ": " + warning.detail));
+    }
     return rec;
 }
 

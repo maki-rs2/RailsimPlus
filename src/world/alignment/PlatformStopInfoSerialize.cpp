@@ -26,7 +26,7 @@ const char* StopReferenceToString(StopReference reference) {
 
 StopReference StopReferenceFromJson(const nlohmann::json& json) {
     if (!json.is_string()) {
-        spdlog::warn("[platform_stop_info_serialize] stopReference is invalid; using Center.");
+        spdlog::warn("[platform_stop_info_serialize] stopReferenceが不正なため、Centerを使います");
         return StopReference::Center;
     }
     const std::string value = json.get<std::string>();
@@ -39,7 +39,7 @@ StopReference StopReferenceFromJson(const nlohmann::json& json) {
     if (value == "rear") {
         return StopReference::Rear;
     }
-    spdlog::warn("[platform_stop_info_serialize] unknown stopReference '{}'; using Center.", value);
+    spdlog::warn("[platform_stop_info_serialize] 未知のstopReference '{}'のため、Centerを使います", value);
     return StopReference::Center;
 }
 
@@ -209,7 +209,7 @@ PlatformStopInfo PlatformStopInfoFromJson(const nlohmann::json& json) {
             result.openDoor[0] = json["openDoor"].value("left", result.openDoor[0]);
             result.openDoor[1] = json["openDoor"].value("right", result.openDoor[1]);
         } catch (const nlohmann::json::exception&) {
-            spdlog::warn("[platform_stop_info_serialize] openDoor is invalid; using the default value.");
+            spdlog::warn("[platform_stop_info_serialize] openDoorが不正なため、既定値を使います");
         }
     }
     return result;

@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <utility>
 
+#include "ForwardSpanReplay.h"
+#include "PointExitDecision.h"
 #include "PointRoutine.h"
 #include "RailLinkOverlay.h"
 #include "TrackEdge.h"
@@ -10,32 +12,6 @@
 
 namespace rs::world {
 namespace {
-
-// node・exitSideについての決定をoverrideから引く。無ければnullopt。
-std::optional<int> FindDecision(const NodeSlotOverride* decisions, const Guid& nodeGuid,
-                                int exitSide) {
-    if (decisions == nullptr) return std::nullopt;
-    const NodeSlotOverride::const_iterator it = decisions->find(nodeGuid);
-    if (it == decisions->end()) return std::nullopt;
-    return it->second[static_cast<size_t>(exitSide)];
-}
-
-// enteredEdgeからnodeへ入ったときの出口の面と、その面の分岐数。enteredEdgeがnodeに
-// つながっていなければnullopt。
-struct PointExit {
-    int exitSide = 0;
-    int count = 0;
-};
-std::optional<PointExit> ResolvePointExit(const TrackNode& node, const Guid& enteredEdge) {
-    for (const TrackNode::Link& link : node.links) {
-        if (link.edge != enteredEdge) continue;
-        PointExit exit;
-        exit.exitSide = 1 - link.side;
-        exit.count = node.LinkCountOnSide(exit.exitSide);
-        return exit;
-    }
-    return std::nullopt;
-}
 
 struct PointRoutineScanResult {
     double remaining = 0.0;
@@ -70,12 +46,17 @@ PointRoutineScanResult ApplyPointRoutinesInScene(
     PointRoutineScanResult result;
     result.remaining = std::max(ds, 0.0);
     constexpr int kMaxHops = 4096;
+    // position.edgeのedge。前の1歩で引いていればそれを使う(同じedgeを引き直さない)。
+    const TrackEdge* edgePtr = nullptr;
 
     for (; totalHops <= kMaxHops; ++totalHops) {
-        const std::unordered_map<Guid, TrackEdge, GuidHash>::const_iterator edgeIt =
-            graph.edges.find(position.edge);
-        if (edgeIt == graph.edges.end()) return result;
-        const TrackEdge& edge = edgeIt->second;
+        if (edgePtr == nullptr) {
+            const std::unordered_map<Guid, TrackEdge, GuidHash>::const_iterator edgeIt =
+                graph.edges.find(position.edge);
+            if (edgeIt == graph.edges.end()) return result;
+            edgePtr = &edgeIt->second;
+        }
+        const TrackEdge& edge = *edgePtr;
         const double edgeLength = EdgeLength(edge);
         const double toEnd = position.direction >= 0 ? edgeLength - position.s : position.s;
         if (result.remaining <= toEnd) return result;
@@ -86,81 +67,33 @@ PointRoutineScanResult ApplyPointRoutinesInScene(
         if (nodePtr == nullptr) return result;
         TrackNode& node = *nodePtr;
 
-        const std::optional<PointExit> pointExit = ResolvePointExit(node, position.edge);
-        if (!pointExit.has_value()) return result;
-        const int exitSide = pointExit->exitSide;
-        const int count = pointExit->count;
-        if (count >= 2 && IsNodeAdjacentToOccupiedBlock(graph, node, occupiedBlocks)) {
-            if (heldOut != nullptr) {
-                std::optional<int> held = FindDecision(previousDecisions, sharedNode, exitSide);
-                if (!held.has_value()) held = FindDecision(previousHeld, sharedNode, exitSide);
-                if (held.has_value()) {
-                    (*heldOut)[sharedNode][static_cast<size_t>(exitSide)] = held;
-                }
-            }
-        } else if (count >= 2) {
-            std::optional<int> decidedSlot = FindDecision(previousDecisions, sharedNode, exitSide);
-            if (!decidedSlot.has_value()) {
-                decidedSlot = FindDecision(previousHeld, sharedNode, exitSide);
-            }
-            if (!decidedSlot.has_value()) {
-                const std::optional<int> conditionHand = ResolvePointConditionHand(
-                    node, conditionContext.trainId, conditionContext.formationId,
-                    *conditionContext.trainTagIds, *conditionContext.previousOccupiedBlocks, conditionContext.nowAbsSeconds);
-                if (conditionHand.has_value()) {
-                    decidedSlot = ResolveHandToOrdinal(graph, node, exitSide, *conditionHand);
-                    // ルーチンのカーソルは消費しない(条件が勝ったので未使用のまま。
-                    // ポイント在線ガードと同じ理由: 消費すると転換していないのに順番だけ進む)
-                } else {
-                    const ResolvedPointRoutine resolved = ResolvePointTrainRoutine(
-                        node.pointTrainRoutines, node.pointFormationRoutines,
-                        node.pointTagRoutines, node.pointRoutine, conditionContext.trainId,
-                        conditionContext.formationId, *conditionContext.trainTagIds);
-                    // ルーチンが空の層ではカーソルを作らない(ポイントを通過するたびに
-                    // 空のカーソル項目が増えるのを避ける)。
-                    if (!resolved.routine->empty()) {
-                        int& cursor = !GuidIsNil(resolved.trainId)
-                            ? routineCursors.trainCursors[sharedNode][resolved.trainId]
-                            : routineCursors.layerCursors[sharedNode][resolved.layerKey];
-                        const PointRoutineElement* element =
-                            DequeuePointRoutineElement(*resolved.routine, cursor);
-                        if (element != nullptr) {
-                            const int hand = element->random
-                                ? static_cast<int>(routineCursors.rng() & 1u)
-                                : element->hand;
-                            decidedSlot = ResolveHandToOrdinal(graph, node, exitSide, hand);
-                        }
-                    }
-                }
-                // 条件もルーチンも該当なし: trailing。decidedSlotは未設定のまま
-                // (以下で現在のactiveSlotの値へフォールバックする)。
-            }
-            const int finalSlot =
-                decidedSlot.value_or(node.activeSlot[static_cast<size_t>(exitSide)]);
-            if (commitToActiveSlot) node.activeSlot[static_cast<size_t>(exitSide)] = finalSlot;
-            if (decisionsOut != nullptr) {
-                (*decisionsOut)[sharedNode][static_cast<size_t>(exitSide)] = finalSlot;
-            }
+        const PointExitDecisionInput decisionInput{routineCursors, occupiedBlocks, conditionContext,
+                                                   previousDecisions, previousHeld, decisionsOut, heldOut};
+        const std::optional<PointExitOutcome> outcome =
+            DecidePointExit(graph, node, sharedNode, position.edge, decisionInput);
+        if (!outcome.has_value()) return result;
+        if (commitToActiveSlot && outcome->decidedSlot.has_value()) {
+            node.activeSlot[static_cast<size_t>(outcome->exitSide)] = *outcome->decidedSlot;
         }
 
+        const TrackEdge* nextEdge = nullptr;
         const LinkSelection selection =
-            SelectNextRealLink(graph, node, position.edge, decisionsOut);
+            SelectNextRealLink(graph, node, position.edge, decisionsOut, &nextEdge);
         if (!selection.next.has_value()) {
             result.endNode = sharedNode;
             result.reachedSceneEnd = true;
             return result;
         }
-        const std::unordered_map<Guid, TrackEdge, GuidHash>::const_iterator nextEdgeIt =
-            graph.edges.find(selection.next->edge);
-        if (nextEdgeIt == graph.edges.end()) return result;
+        if (nextEdge == nullptr) return result;
         position.edge = selection.next->edge;
         if (selection.next->end == 0) {
             position.s = 0.0;
             position.direction = +1;
         } else {
-            position.s = EdgeLength(nextEdgeIt->second);
+            position.s = EdgeLength(*nextEdge);
             position.direction = -1;
         }
+        edgePtr = nextEdge;
     }
     return result;
 }
@@ -217,19 +150,6 @@ void ApplyPointRoutinesAcrossScenesCore(
 }
 
 }  // namespace
-
-bool IsNodeAdjacentToOccupiedBlock(const TrackGraph& graph, const TrackNode& node,
-                                   const std::unordered_set<Guid, GuidHash>& occupiedBlocks) {
-    for (const TrackNode::Link& link : node.links) {
-        const std::unordered_map<Guid, std::vector<size_t>, GuidHash>::const_iterator blockIt =
-            graph.edgeToBlocks.find(link.edge);
-        if (blockIt == graph.edgeToBlocks.end()) continue;
-        for (size_t blockIndex : blockIt->second) {
-            if (occupiedBlocks.contains(graph.blocks[blockIndex].guid)) return true;
-        }
-    }
-    return false;
-}
 
 void PointRoutineCursors::Clear() {
     layerCursors.clear();
@@ -292,12 +212,82 @@ void ApplyPointRoutinesAheadAcrossScenes(
                                        /*commitToActiveSlot=*/true, nullptr, nullptr);
 }
 
-void ResolveSeekAheadPointRoutines(
-    const std::function<TrackGraph*(size_t)>& graphForScene, const WarpLinkTable& warpTable,
+namespace {
+
+// 先読みの走査が分岐に着くたびに、開通先を決める。ApplyPointRoutinesInSceneの先読み版
+// (commitToActiveSlot=false)と同じ手順で、距離の数え方も同じ(出口までの距離を引いていく)。
+class SeekPointObserver final : public ForwardScanObserver {
+public:
+    SeekPointObserver(const PointExitDecisionInput& input, double ds)
+        : input_(input), remaining_(std::max(ds, 0.0)) {}
+
+    void OnExitNode(const TrackGraph& graph, const TrackNode& node, const Guid& sharedNode,
+                    const Guid& cameFromEdge, double toEndM) override {
+        if (!ConsumeDistance(toEndM)) return;
+        if (!DecidePointExit(graph, node, sharedNode, cameFromEdge, input_).has_value()) {
+            finished_ = true;
+            stoppedForOtherReason_ = true;
+        }
+    }
+    void OnExitSkipped(double toEndM) override { ConsumeDistance(toEndM); }
+
+    // 分岐でない出口と、前回の決定をそのまま使うだけの出口は、再生してよい。次に選ばれる枝が、前回と
+    // 同じになるから。決定を行わない分岐(距離を使い切った後)は、今の開通先で進むので、前回の決定で
+    // 選んだ枝とは違うことがある。前回の決定が無い・今ガード中・出口が解決できない出口も含めて、
+    // 本物の走査に任せる。
+    bool CanReplayExit(const TrackGraph& graph, const TrackNode& node, const Guid& sharedNode,
+                       const Guid& cameFromEdge, double toEndM) const override {
+        const std::optional<PointExit> exit = ResolvePointExit(node, cameFromEdge);
+        if (!exit.has_value()) return false;
+        if (exit->count < 2) return true;
+        if (finished_ || remaining_ <= toEndM) return false;
+        if (!FindDecision(input_.previousDecisions, sharedNode, exit->exitSide).has_value()) return false;
+        return !IsNodeAdjacentToOccupiedBlock(graph, node, input_.occupiedBlocks);
+    }
+    bool StoppedForOtherReason() const override { return stoppedForOtherReason_; }
+    const NodeSlotOverride* SlotOverride() const override { return input_.decisionsOut; }
+
+private:
+    // 出口までの距離を、残り距離から引く。決定を行うべき出口なら真。距離を使い切ったら、以降の
+    // 分岐は決めない。
+    bool ConsumeDistance(double toEndM) {
+        if (finished_) return false;
+        if (remaining_ <= toEndM) {
+            finished_ = true;
+            return false;
+        }
+        remaining_ -= toEndM;
+        return true;
+    }
+
+    PointExitDecisionInput input_;
+    double remaining_;
+    // 距離を使い切った、または出口がつながっていない。以降の分岐は決めない。
+    bool finished_ = false;
+    // 距離以外の理由(出口がつながっていない)で打ち切った。
+    bool stoppedForOtherReason_ = false;
+};
+
+}  // namespace
+
+ForwardScanSpan ResolveSeekAheadSpan(
+    const std::function<const TrackGraph*(size_t)>& graphForScene, const WarpLinkTable& warpTable,
     TrainId trainId, size_t startScene, const TrackPosition& start, double ds,
     PointRoutineCursors& routineCursors,
     const std::unordered_set<Guid, GuidHash>& occupiedBlocks,
     const PointConditionContext& conditionContext) {
+    ForwardScanSpan span;
+    ResolveSeekAheadSpanReusing(graphForScene, warpTable, trainId, startScene, start, ds, routineCursors,
+                                occupiedBlocks, conditionContext, span, 0);
+    return span;
+}
+
+bool ResolveSeekAheadSpanReusing(
+    const std::function<const TrackGraph*(size_t)>& graphForScene, const WarpLinkTable& warpTable,
+    TrainId trainId, size_t startScene, const TrackPosition& start, double ds,
+    PointRoutineCursors& routineCursors,
+    const std::unordered_set<Guid, GuidHash>& occupiedBlocks,
+    const PointConditionContext& conditionContext, ForwardScanSpan& span, size_t maxHeadSearch) {
     const std::unordered_map<TrainId, NodeSlotOverride, GuidHash>::const_iterator seekIt =
         routineCursors.seekDecisions.find(trainId);
     const NodeSlotOverride* previousDecisions =
@@ -307,20 +297,37 @@ void ResolveSeekAheadPointRoutines(
     const NodeSlotOverride* previousHeld =
         heldIt != routineCursors.heldDecisions.end() ? &heldIt->second : nullptr;
 
-    // 重要: 先読みは共有activeSlotを一切書き込まない(commitToActiveSlot=false)。
-    // 列車ごとのnewDecisionsだけを更新し、経路のプレビューに留める。
     NodeSlotOverride newDecisions;
     NodeSlotOverride newHeld;
-    ApplyPointRoutinesAcrossScenesCore(graphForScene, warpTable, startScene, start, ds,
-                                       routineCursors, occupiedBlocks, conditionContext,
-                                       previousDecisions, previousHeld,
-                                       /*commitToActiveSlot=*/false, &newDecisions, &newHeld);
-
-    // 今回のwalkで到達した分岐の決定で丸ごと置き換える(前回pass分は破棄)。
+    const PointExitDecisionInput input{routineCursors, occupiedBlocks, conditionContext,
+                                       previousDecisions, previousHeld, &newDecisions, &newHeld};
+    SeekPointObserver observer(input, ds);
+    const bool reused =
+        maxHeadSearch > 0 && ReplayForwardSpanAcrossScenes(graphForScene, warpTable, span, startScene, start, ds,
+                                                          maxHeadSearch, observer);
+    if (!reused) {
+        span = ScanForwardSpanAcrossScenes(graphForScene, warpTable, startScene, start, ds, nullptr, &observer);
+    }
+    // 今回の走査で通った分岐の決定で丸ごと置き換える(前回の分は破棄)。
     // ガード中の分岐の決定はseekDecisionsへ入れず(span経路と実際の走行がずれるため)、
     // heldDecisionsへ預ける。
     routineCursors.seekDecisions[trainId] = std::move(newDecisions);
     routineCursors.heldDecisions[trainId] = std::move(newHeld);
+    return reused;
+}
+
+void ResolveSeekAheadPointRoutines(
+    const std::function<TrackGraph*(size_t)>& graphForScene, const WarpLinkTable& warpTable,
+    TrainId trainId, size_t startScene, const TrackPosition& start, double ds,
+    PointRoutineCursors& routineCursors,
+    const std::unordered_set<Guid, GuidHash>& occupiedBlocks,
+    const PointConditionContext& conditionContext) {
+    const std::function<const TrackGraph*(size_t)> constGraphForScene = [&graphForScene](size_t sceneIndex) {
+        return static_cast<const TrackGraph*>(graphForScene(sceneIndex));
+    };
+    // 先読みは共有activeSlotを一切書き込まない。決定だけが欲しいので、spanは使わない。
+    ResolveSeekAheadSpan(constGraphForScene, warpTable, trainId, startScene, start, ds, routineCursors,
+                         occupiedBlocks, conditionContext);
 }
 
 std::optional<double> FindGuardedPointStopAheadM(
@@ -332,6 +339,9 @@ std::optional<double> FindGuardedPointStopAheadM(
         const EdgeAheadAcrossScenes& next = span.entries[index + 1];
         // warpをまたぐ境目は分岐ではない。
         if (entry.warpHops != next.warpHops || entry.sceneIndex != next.sceneIndex) continue;
+        if (!entry.exitMayBePoint) continue;
+        // 次のedgeに閉塞が無ければ、占有の判定の対象にならない。
+        if (!SpanEntryHas(next, kEdgeInBlock)) continue;
         const TrackGraph* graph = graphForScene(entry.sceneIndex);
         if (graph == nullptr) continue;
         const std::unordered_map<Guid, TrackEdge, GuidHash>::const_iterator edgeIt =

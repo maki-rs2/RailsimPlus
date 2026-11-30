@@ -17,14 +17,22 @@
 
 #include "../plugin_session/TrainGroupTemplateParse.h"
 #include "TemplateImageStore.h"
+#include "PluginCatalog.h"
 
 namespace rs::app::plugin_browser {
 
 struct TemplateCardInfo {
-    bool hasSummary = false; // 両数と警告を持つか(編成だけ)
+    bool hasSummary = false; // 個数と警告を持つか
     std::size_t carCount = 0;
     std::size_t missingCount = 0;
     TemplateImageKey imageKey = 0;
+    std::string leadRelativeKey; // 先頭車が属する階層を引くキー。空の編成は最上位に置く
+};
+
+struct BrowserTemplateCard {
+    PluginCatalogEntry entry;
+    TemplateImageSource source;
+    std::optional<TemplateCardInfo> info;
 };
 
 // 編成テンプレートのパース関数(テストで差し替えられるよう外から渡す)。
@@ -41,6 +49,7 @@ struct TemplateCardInfoCacheKey {
     std::string rootUtf8;
     std::int64_t writeTime = 0; // ファイルが読めないときは0
     std::uint64_t generation = 0;
+    std::vector<std::string> pluginRoots;
     std::strong_ordering operator<=>(const TemplateCardInfoCacheKey&) const = default;
 };
 

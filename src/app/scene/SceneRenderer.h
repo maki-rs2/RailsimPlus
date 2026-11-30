@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "../plugin_session/PluginSession.h"
+#include "../../plugins/load/EmissiveClusterJob.h"
 #include "../../plugins/load/TrainAssembly.h"
 #include "../../plugins/load/runtime/TrackingMoveSolve.h"
 #include "../../render/mesh/Mesh.h"
@@ -52,6 +53,8 @@ namespace rs::app {
 
 class App;
 class CameraController;
+struct ViewContext;
+struct CarFollowPose;
 
 class SceneRenderer {
 public:
@@ -59,6 +62,8 @@ public:
     struct PlacementPreviewSpec {
         std::string folderUtf8;
         rs::core::Mat4 world = rs::core::Mat4::Identity();
+        // 置いたときと同じ規則で焼き込むスイッチ確定値(DefineSwitch宣言順)。空なら全スイッチ既定0。
+        std::vector<int32_t> switchOptions;
     };
 
     // 情景(Struct/Station等)の配置プレビュー。nulloptで消す。
@@ -67,14 +72,14 @@ public:
     const std::optional<rs::world::SurfaceBounds>& CurrentSurfaceBounds(const rs::world::SceneRegistry& registry) {
         return surfaceBoundsTracker_.Update(registry);
     }
-    void SetPlacementPreview(App& app, const std::optional<PlacementPreviewSpec>& preview,
-                             std::vector<std::string>& log);
+    void SetPlacementPreview(App& app, const std::optional<PlacementPreviewSpec>& preview);
 
     // 組み立て済みメッシュ1つ(架線の接続プレビュー)を半透明で出す。keyが前回と同じなら
     // buildを呼ばず、GPUのメッシュもそのまま使う(毎フレーム呼んでよい)。メッシュが空なら消す。
     // 情景プレビュー・編成プレビューと同じ描画枠を使うので、同時には出せない。
     void SetMeshPlacementPreview(App& app, const std::string& key,
-                                 const std::function<rs::render::Mesh()>& build);
+                                 const std::function<rs::render::Mesh()>& build,
+                                 const rs::core::Mat4& world = rs::core::Mat4::Identity());
     void ClearMeshPlacementPreview(App& app);
 
     // 編成配置プレビューの入力。cars/graphは呼び出し中だけ参照する。
@@ -82,17 +87,18 @@ public:
         const std::vector<FormationCar>* cars = nullptr;
         const rs::world::TrackGraph* graph = nullptr;
         rs::world::TrackPosition head;
+        // 渡すと、warpの先へ渡る車の位置まで解く(渡った先の車は描かない)。呼び出し中だけ参照する。
+        const TrainPlacementScenes* scenes = nullptr;
     };
     // 編成の実際の車両モデルを半透明で出す。nulloptまたは描く車が無いときは、編成プレビューを
     // 出している場合に限って消す(情景プレビューの表示は触らない)。モデルのロードとGPUへの
     // アップロードは編成の中身が変わったときだけで、毎フレーム呼んでよい。
-    void SetTrainPlacementPreview(App& app, const std::optional<TrainPreviewSpec>& preview,
-                                  std::vector<std::string>& log);
+    void SetTrainPlacementPreview(App& app, const std::optional<TrainPreviewSpec>& preview);
     // 編成配置プレビューに使う車の解析を先読みへ出す。カーソルが線路に乗る前から解析を進めておくため、
     // 編成を選んでいる間は毎フレーム呼んでよい(同じ並びでは1回だけ出す)。
     void PrefetchTrainPlacementPreview(const std::vector<FormationCar>& cars);
     // SceneRegistryとの差分を反映する(追加分をロード/アップロード、削除分を解放)。
-    // 空きスロットが無い場合、新規エンティティは無視されlogに警告を出す。
+    // 空きスロットが無い場合、新規エンティティは無視される。
     // category==Trainのエンティティは、ロードに成功すると併せて
     // TrainVehicleTemplateを構築し軸/台車chase解決の対象にする。
     // category==Sceneryのうち静的判定(PluginSession::IsFullyStatic)を通るものは
@@ -101,7 +107,7 @@ public:
     // registryのRevision()が前回Sync時から変わっていなければ何もしない
     // (毎フレーム呼んでも差分が無ければO(1)。大規模レイアウトでの
     // 毎フレームO(entities×slots)走査を避けるため)。
-    void Sync(App& app, const rs::world::SceneRegistry& registry, std::vector<std::string>& log);
+    void Sync(App& app, const rs::world::SceneRegistry& registry);
     bool ConsumeInitialCarBatchTick() {
         return synchronizer_.ConsumeInitialCarBatchTick();
     }
@@ -114,6 +120,16 @@ public:
     // 現在のフェーズ(進捗表示のラベル)と、ジョブ全体の進み具合0〜1(進捗バーと%表示)。
     LoadJobPhase SyncJobPhase() const { return synchronizer_.JobPhase(); }
     double SyncJobOverallFraction() const { return synchronizer_.JobOverallFraction(); }
+    // 読込ジョブの直後に始まった離散配置のバッチ登録が、複数フレームにまたがって続いているか
+    // (ビューポートが毎フレーム設定する)。
+    void SetLoadPlacementUploadPending(bool pending) { loadPlacementUploadPending_ = pending; }
+    // 読込がまだ画面に出せる状態でないか(読込ジョブ中か、その続きの配置登録中か、読込の間に積んだ
+    // 発光面の仕事が残っている)。この間はメッシュを描かず「読込中」を出し続ける(配置物が半分だけ見える
+    // 時間を作らないため)。走行中のモデルの切り替えで積んだ仕事は待たない。
+    bool LoadSettling() const {
+        return SyncJobActive() || loadPlacementUploadPending_ ||
+               rs::legacy_plugin::EmissiveClusterJobsFinished() < loadEmissiveJobTarget_;
+    }
 
     // 毎フレーム、使用中スロットの各パーツのワールド行列を再計算して反映する
     // (Joint3D階層+mover込み。dtはmover位相更新に使う)。Trainカテゴリはtrain_group_idごとにグループ化し、
@@ -138,14 +154,14 @@ public:
     // cabinViewTrainId: 運転台視点がアクティブに
     // 追従中の編成(非アクティブならrs::world::NilGuid())。SceneTrainController::Tickへ
     // そのままそのまま通す(_CABINVIEWシステムスイッチ付与対象の決定に使う)。
-    // eye/viewerFovYRadians: 情景スロットの`_CAMDIST`算出に使う視点位置と垂直視野角
+    // view: 情景スロットの`_CAMDIST`とシステム基準姿勢に使う視点
     // (SubmitTrainRenderSnapshotと同じ値)。
     void Tick(App& app, rs::world::SceneRegistry& registry,
              const std::function<rs::world::TrackGraph*(size_t)>& graphForScene,
              const rs::world::WarpLinkTable& warpTable, size_t activeSceneIndex, double dt,
              double nowAbsSeconds, uint64_t activeGraphRevision, const rs::world::GameClock& clock,
              const rs::world::SolarState& sun, double latitudeDeg, double nightThresholdSin,
-             TrainId cabinViewTrainId, const float eye[3], float viewerFovYRadians);
+             TrainId cabinViewTrainId, const ViewContext& view, bool refreshFrameSwitches);
 
     // 使用中の非静的Sceneryスロットのうち、時間駆動アニメ(SetAnimation)を持つものへ
     // 現在の再生位相を反映する(描画フレームごとに1回呼ぶこと。固定tickループ内で
@@ -153,9 +169,9 @@ public:
     // Tick()側(session.animationClockSeconds += dt)が担う。
     void UpdateSceneAnimations(App& app);
     void SubmitTrainRenderSnapshot(App& app, const rs::world::TrackGraph& activeGraph,
-                                     const float eye[3], const rs::world::GameClock& clock,
+                                     const ViewContext& view, const rs::world::GameClock& clock,
                                      const rs::world::SolarState& sun, double latitudeDeg,
-                                     double nightThresholdSin, float viewerFovYRadians,
+                                     double nightThresholdSin,
                                      const WheelSoundFrame& wheelFrame,
                                      std::vector<rs::sim::WheelSoundEvent>& wheelEvents);
     void ResetTrainWarpFade();
@@ -165,9 +181,8 @@ public:
     // trainIdの編成を目標速度[km/h]で走行させる(0で停止=headを固定。
     // 負値=後退方向への目標速度)。
     // 未配置のgroupIdを指定しても次回Tick時に無視されるだけで安全。
-    // 直近のTick()呼び出し1回で、パーツ行列を実際に再計算したスロット数
-    // (非Train・非静的Scenery対象のみ)。計測用(FrameProfiler経由でCSV出力)。
-    size_t LastTickRecomputedSlots() const { return sceneryRuntime_.LastTickRecomputedSlots(); }
+    // 直近のTick()呼び出し1回の情景の統計(計測の記録が読む)。
+    const SceneSceneryRuntime::TickStats& LastSceneryTickStats() const { return sceneryRuntime_.LastTickStats(); }
     std::vector<SceneSlotPool::Slot>& Slots() { return synchronizer_.Slots(); }
     const std::vector<SceneSlotPool::Slot>& Slots() const { return synchronizer_.Slots(); }
     double LastTrainTickMs() const { return lastTrainTickMs_; }
@@ -175,9 +190,11 @@ public:
     const SceneTrainController::TickStats& LastTrainTickStats() const {
         return trainController_.LastTickStats();
     }
-    const SceneTrainController::TickStats& LastTrainRenderSubmitStats() const {
+    const SceneTrainController::RenderSubmitStats& LastTrainRenderSubmitStats() const {
         return trainController_.LastRenderSubmitStats();
     }
+    // 計測中か(計測中だけ数える統計がある)。起動時に1回入れる。
+    void SetProfiling(bool profiling) { trainController_.SetProfiling(profiling); }
 
     // 信号の現示(実行時状態)。強制Rの切り替えと表示用の参照に使う。
     rs::sim::SignalAspectRuntime& SignalAspects() { return trainController_.SignalAspects(); }
@@ -192,6 +209,8 @@ public:
     void SetGroupTargetSpeed(TrainId trainId, double targetSpeedKmh);
     void SetGroupCurrentSpeed(TrainId trainId, double speedKmh);
     double GroupTargetSpeedKmh(TrainId trainId) const;
+    // 編成内の車両の最高速[km/h]の最大値。車両の性能が取れない(未読込など)・編成が無いときは0。
+    double GroupMaxVelocityKmh(const rs::world::SceneRegistry& registry, TrainId trainId) const;
     double GroupCurrentSpeedKmh(TrainId trainId) const;
     rs::sim::TrainRuntime& TrainRuntime();
     const rs::sim::TrainRuntime& TrainRuntime() const;
@@ -211,11 +230,14 @@ public:
     bool ResolveCabinPivot(const rs::world::SceneRegistry& registry, TrainId trainId,
                            bool travelReversed, bool& outTailCabin,
                            rs::core::Mat4& outPivotWorld) const;
+    bool ResolveLeadCarEntityId(const rs::world::SceneRegistry& registry, TrainId trainId,
+                                rs::world::Guid& outCarEntityId) const;
+    bool ResolveCarFollowPose(const rs::world::Guid& carEntityId, CarFollowPose& out) const;
     // trainIdの編成の先頭車(走行方向込み)の車体の上面中央のワールド座標。解決できなければfalse。
     // 編成情報カードの追従先に使う(カブのJointを持たない車両でも解決できる)。
     bool ResolveLeadCarAnchor(const rs::world::SceneRegistry& registry, TrainId trainId,
-                              bool travelReversed, rs::core::Vec3& outAnchor) const;
-    // カメラが列車を追跡中なら、先頭車の今の位置へ基準点を合わせる。先頭車が見つからなければ追跡をやめる。
+                              rs::core::Vec3& outAnchor) const;
+    // カメラが列車を追跡中なら、固定した車両の姿勢を渡す。姿勢が取れなければ追跡をやめる。
     // そのあと、基準点をSurfaceの範囲の中へ押し戻す(Surfaceが無ければ押し戻さない)。
     void UpdateCameraFollow(const rs::world::SceneRegistry& registry, CameraController& camera);
     // HUD用の前駅・次駅・次駅の番線(SceneTrainController::GroupStopLabels)。
@@ -253,17 +275,16 @@ public:
     // 同一folderでもswitchOptionsが異なれば別キャッシュ・別バッチにする必要がある
     // (PluginSession::ApplySwitchOptionsAndBakeのコメント参照)。
     bool TryGetStaticInstanceMesh(const std::string& folderUtf8,
-                                  const std::vector<int32_t>& switchOptions,
-                                  std::vector<std::string>& log, const rs::render::Mesh** outMesh,
+                                  const std::vector<int32_t>& switchOptions, const rs::render::Mesh** outMesh,
                                   bool signalModel = false, const std::string& definitionFile = std::string());
 
     // 静的バッチで描いている個体のうち、灯具を持つものの一覧(ViewportSceneryInstances が積み直しのたびに更新)。
     StaticHeadlightRoster& StaticHeadlights() { return staticHeadlights_; }
     const StaticHeadlightRoster& StaticHeadlights() const { return staticHeadlights_; }
+    TrackLights& TrackLightSources() { return trackLights_; }
     // TryGetStaticInstanceMeshの拡張版(StaticMeshCache::TryGetStaticInstanceVariants参照)。
     bool TryGetStaticInstanceVariants(const std::string& folderUtf8,
                                       const std::vector<int32_t>& switchOptions,
-                                      std::vector<std::string>& log,
                                       const StaticMeshVariantSet** outVariants, bool signalModel = false, const std::string& definitionFile = std::string());
 
     // TryGetStaticInstanceMesh/InstanceBatchManagerのキャッシュ・バッチキーとして使う
@@ -275,11 +296,14 @@ public:
     // (リビルド時の登録先)。
     StaticBandedSceneryInstances& BandedStaticInstances() { return bandedStaticInstances_; }
 
-    // 視点と共有状態の値を保存し、バンドか共有状態でバリアントが変わった静的配置のバッチを
-    // 積み直す(毎フレーム)。更新間隔はRenderTuningのcamDistBandUpdateHz。共有状態が変わった
-    // フレームは間隔を待たない。
+    // 視点・共有状態の値・カメラと光の基準姿勢を保存し、バンドか共有状態でバリアントが変わった静的配置の
+    // バッチを積み直し、向きを変える静的配置の行列を作り直す(毎フレーム)。バリアントの更新間隔は
+    // RenderTuningのcamDistBandUpdateHzで、共有状態が変わったフレームは間隔を待たない。向きは間引かない。
     void UpdateBandedStaticInstances(App& app, const float eye[3], float viewerFovYRadians,
-                                     const rs::world::SceneSharedSwitchValues& shared);
+                                     const rs::world::SceneSharedSwitchValues& shared,
+                                     const SystemJointFrames& viewFrames);
+    // 静的インスタンスを描く行列。向きを変えるものは、配置の行列に最後の基準姿勢の向きを反映する。
+    rs::core::Mat4 StaticInstanceDrawWorld(const ScenePickItem& item);
     // 保存済みの視点と共有状態で積み直す(リビルド直後の呼び出し用。AddMember直後は更新間隔に
     // 関わらず必ず更新が走る)。
     void ApplyBandedStaticInstances(App& app);
@@ -292,18 +316,16 @@ public:
     // 扱わない(TrackPluginPlacementItemはswitchOptionsを持たない。TrackPlugin
     // 配置ループの判定はok&&hasAssemblyとする)。
     bool TryGetTrackPluginAssemblyMesh(const std::string& folderUtf8,
-                                      std::vector<std::string>& log,
-                                      const rs::render::Mesh** outMesh);
+                                      const rs::render::Mesh** outMesh, ModelLights* outLights = nullptr);
 
     // Pier(橋脚)専用: folderUtf8 + 実際の設置点高さ(heightM)でアセンブリメッシュを
     // キャッシュする(StaticMeshCache::TryGetPierAssemblyMeshへ委譲)。
-    bool TryGetPierAssemblyMesh(const std::string& folderUtf8, float heightM,
-                                std::vector<std::string>& log, const rs::render::Mesh** outMesh);
+    bool TryGetPierAssemblyMesh(const std::string& folderUtf8, float heightM, const rs::render::Mesh** outMesh,
+                                ModelLights* outLights = nullptr);
 
     // folderUtf8のプラグインが宣言するスイッチ定義(DefineSwitch、宣言順)を返す
     // (StaticMeshCache::TryGetSwitchDefsへ委譲、配置スイッチ表示パネル向け)。
-    const std::vector<rs::legacy_pi::SwitchDef>* TryGetSwitchDefs(const std::string& folderUtf8,
-                                                                   std::vector<std::string>& log);
+    const std::vector<rs::legacy_pi::SwitchDef>* TryGetSwitchDefs(const std::string& folderUtf8);
     const rs::legacy_pi::sidecar::StationSidecar& TryGetStationSidecar(const std::string& folderUtf8);
 
     // 静的メッシュキャッシュの上限超過分を破棄する(StaticMeshCache::PruneStaticMeshCacheへ
@@ -344,14 +366,13 @@ public:
     using ScenePickItem = rs::app::ScenePickItem;
     void CollectSceneryPickCandidates(const rs::world::SceneRegistry& registry,
                                       const rs::world::TrackGraph& graph,
-                                      std::vector<std::string>& log,
                                       std::vector<ScenePickItem>& out);
 
     // 1件だけ(entityId指定)欲しい場合の軽量版(ホバー/選択のハイライト描画用、
     // 全Scenery走査を避ける)。categoryがSceneryでない/entityId未存在ならfalse。
     bool TryGetSceneryPickCandidate(const rs::world::SceneRegistry& registry,
                                     const rs::world::TrackGraph& graph,
-                                    const rs::world::Guid& entityId, std::vector<std::string>& log,
+                                    const rs::world::Guid& entityId,
                                     ScenePickItem& out);
 
     // Scenery選択ハイライト用(非静的=slots_側)。
@@ -418,6 +439,8 @@ private:
     SceneSceneryPicker sceneryPicker_;
     SurfaceBoundsTracker surfaceBoundsTracker_;
     StructLinePoleTracker structLinePoleTracker_;
+    bool loadPlacementUploadPending_ = false;
+    std::uint64_t loadEmissiveJobTarget_ = 0; // 読込の間に積んだ発光面の仕事の数(終わるまで読込中)
     double lastTrainTickMs_ = 0.0;
     double lastSceneryTickMs_ = 0.0;
 
@@ -426,9 +449,11 @@ private:
     uint64_t viewportPluginGeneration_ = 0;
     SignalModelSet signalModels_;
     StaticHeadlightRoster staticHeadlights_;
+    TrackLights trackLights_;
     StaticBandedSceneryInstances bandedStaticInstances_;
     // UpdateBandedStaticInstancesで最後に受け取った共有状態の値(リビルド直後の積み直しが使う)。
     rs::world::SceneSharedSwitchValues lastSharedSwitches_;
+    SystemJointFrames lastViewFrames_; // 同じく、最後に受け取ったカメラと光の基準姿勢
     PluginSession placementPreviewSession_;
     // GPUへアップロード済みのプレビューメッシュの中身を表すキー("S|"+folder=情景、
     // "T|"+編成の中身=編成)。種類を含めるので、情景と編成を行き来しても取り違えない。
@@ -444,7 +469,6 @@ private:
     // Sync()を丸ごとスキップできる(revision_は0開始のため、UINT64_MAXを初期値にして
     // 初回は必ず不一致にする)。
 
-    // LastTickRecomputedSlots()用(Tick()冒頭で0にリセットし、再計算した分だけ加算)。
 
     int FindSlotByEntityId(const rs::world::Guid& id) const {
         return synchronizer_.FindSlotByEntityId(id);

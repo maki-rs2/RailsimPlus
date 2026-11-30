@@ -11,7 +11,7 @@ bool ReadNumber(const PiBlock& block, const char* key, Diagnostics& diag, double
     if (assignment == nullptr) return false;
     const PiValue* first = assignment->First();
     if (first == nullptr || first->kind != PiValue::Kind::Number) {
-        diag.Warn(0, 0, std::string("[pi] ") + block.name + "." + key + " is not a number");
+        diag.Warn(0, 0, std::string("[pi] 数値ではありません: ") + block.name + "." + key);
         return false;
     }
     value = first->number;
@@ -24,7 +24,7 @@ bool ReadColor(const PiBlock& block, const char* key, Diagnostics& diag, PiColor
     const PiValue* first = assignment->First();
     if (first == nullptr || first->kind != PiValue::Kind::HexColor ||
         !ParseArgbHex(first->text, color.r, color.g, color.b, color.a)) {
-        diag.Warn(0, 0, std::string("[pi] ") + block.name + "." + key + " is not a #AARRGGBB color");
+        diag.Warn(0, 0, std::string("[pi] #AARRGGBB形式の色ではありません: ") + block.name + "." + key);
         return false;
     }
     return true;

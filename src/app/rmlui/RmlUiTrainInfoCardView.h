@@ -8,7 +8,7 @@
 //
 // 更新は2段に分ける。文字・色などカメラに依存しない値はRefresh(WorkspaceEditorBridge::Tick)で、
 // 画面上の位置と表示の有無(距離による省略を含む)はカメラ確定後にUpdatePositionsで求める。
-// どちらも前回と比べて変わった変数だけDirtyVariableする(DirtyAllVariablesは呼ばない)。
+// 位置だけが変わるときは要素へ直接書き、内容や表示対象が変わるときだけ配列をDirtyVariableする。
 //
 #pragma once
 
@@ -57,7 +57,7 @@ public:
     // 毎フレーム呼ぶ。activeは「列車モードのとき」。運転台視点が有効な間と、アクティブSceneにいない編成は
     // カードを作らない。imagesは編成リストと共有する画像で、呼び出し側が1フレームに1回だけBeginFrame/EndFrameで
     // 囲む(activeがtrueのときは囲みの中で呼ぶ)。documentは文書(押している微調整ボタンと、カードの大きさを引く)。
-    // 位置と表示の有無は前回UpdatePositionsの結果を引き継ぐ。Attach前は何もしない。
+    // 位置は前回UpdatePositionsの結果を引き継ぐ。Attach前は何もしない。
     void Refresh(bool active, std::size_t activeSceneIndex, double deltaSeconds, Rml::ElementDocument* document,
                  RmlUiFormationImages& images);
 
@@ -85,7 +85,7 @@ private:
     std::unique_ptr<FormationRefs> refs_;
     Rml::DataModelHandle modelHandle_;
     std::unique_ptr<TrainInfoCardsModel> model_;
-    std::vector<rs::world::Guid> trainIds_; // model_->cardsと同じ並びの列車(TrainIdはGuid)
+    std::vector<rs::world::Guid> trainIds_; // 内部の全カードと同じ並びの列車(TrainIdはGuid)
     RmlUiConfirmDialog* confirmDialog_ = nullptr;
     Rml::ElementDocument* document_ = nullptr;
     KeyRepeatStepper stepper_;

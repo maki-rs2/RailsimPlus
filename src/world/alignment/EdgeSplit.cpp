@@ -49,7 +49,7 @@ SplitDraft DraftEdgeSplit(const TrackGraph& graph, const TrackEdge& edge, double
         draft.refusal = EdgeSplitRefusal::HasSeam;
         return draft;
     }
-    const double totalLen = static_cast<double>(edge.spline.back().s);
+    const double totalLen = EdgeLength(edge);
     if (s < kMinSpanLen || s > totalLen - kMinSpanLen) {
         draft.refusal = EdgeSplitRefusal::OutOfRange;
         return draft;

@@ -13,13 +13,14 @@ const ParticleRenderTuning& ParticleRenderTuning::Embedded() {
         embedded::kParticleRenderTuningJson, embedded::kParticleRenderTuningJsonSize, "ParticleRenderTuning",
         [](const nlohmann::json& root) {
             ParticleRenderTuning tuning;
-            tuning.stretchSeconds = root.value("stretchSeconds", tuning.stretchSeconds);
-            tuning.maxStretchRatio = root.value("maxStretchRatio", tuning.maxStretchRatio);
-            tuning.softDepthMeters = root.value("softDepthMeters", tuning.softDepthMeters);
-            tuning.nearFadeStartMeters = root.value("nearFadeStartMeters", tuning.nearFadeStartMeters);
-            tuning.nearFadeEndMeters = root.value("nearFadeEndMeters", tuning.nearFadeEndMeters);
-            tuning.ambientScale = root.value("ambientScale", tuning.ambientScale);
-            tuning.sunScale = root.value("sunScale", tuning.sunScale);
+            rs::core::ReadFields(root, tuning,
+                "stretchSeconds", &ParticleRenderTuning::stretchSeconds,
+                "maxStretchRatio", &ParticleRenderTuning::maxStretchRatio,
+                "softDepthMeters", &ParticleRenderTuning::softDepthMeters,
+                "nearFadeStartMeters", &ParticleRenderTuning::nearFadeStartMeters,
+                "nearFadeEndMeters", &ParticleRenderTuning::nearFadeEndMeters,
+                "ambientScale", &ParticleRenderTuning::ambientScale,
+                "sunScale", &ParticleRenderTuning::sunScale);
             if (!std::isfinite(tuning.stretchSeconds) || tuning.stretchSeconds < 0.0 ||
                 !std::isfinite(tuning.maxStretchRatio) || tuning.maxStretchRatio < 1.0 ||
                 !std::isfinite(tuning.softDepthMeters) || tuning.softDepthMeters <= 0.0 ||

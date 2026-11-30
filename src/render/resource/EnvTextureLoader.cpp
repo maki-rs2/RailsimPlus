@@ -37,14 +37,14 @@ bool ToEnvTexelFormat(DXGI_FORMAT format, EnvTexelFormat& out) {
 EnvTextureData LoadWithDirectXTex(const std::wstring& wpath) {
     DirectX::ScratchImage scratch;
     if (FAILED(DirectX::LoadFromDDSFile(wpath.c_str(), DirectX::DDS_FLAGS_NONE, nullptr, scratch))) {
-        return Fail("DirectXTex failed to read the DDS (unsupported or corrupt)");
+        return Fail("DDSを読めません(未対応の形式か、壊れています)");
     }
     const DirectX::TexMetadata& meta = scratch.GetMetadata();
-    if (meta.dimension == DirectX::TEX_DIMENSION_TEXTURE3D) return Fail("volume DDS is not supported");
+    if (meta.dimension == DirectX::TEX_DIMENSION_TEXTURE3D) return Fail("ボリュームDDSは未対応です");
 
     EnvTextureData data;
     if (!ToEnvTexelFormat(meta.format, data.format)) {
-        return Fail("DDS pixel format is not supported (expected RGB24/RGBA8, A16B16G16R16F or A32B32G32R32F)");
+        return Fail("DDSのピクセル形式が未対応です(RGB24・RGBA8・A16B16G16R16F・A32B32G32R32Fのいずれかが必要です)");
     }
     data.isCube = (meta.miscFlags & DirectX::TEX_MISC_TEXTURECUBE) != 0;
     data.width = static_cast<std::uint32_t>(meta.width);
@@ -56,7 +56,7 @@ EnvTextureData LoadWithDirectXTex(const std::wstring& wpath) {
     for (std::uint32_t item = 0; item < data.arraySize; ++item) {
         for (std::uint32_t mip = 0; mip < data.mipLevels; ++mip) {
             const DirectX::Image* image = scratch.GetImage(mip, item, 0);
-            if (image == nullptr) return Fail("DDS subresource is missing");
+            if (image == nullptr) return Fail("DDSのサブリソースがありません");
             EnvTextureSubresource sub;
             sub.offset = data.bytes.size();
             sub.rowPitch = image->width * bytesPerPixel;
@@ -79,11 +79,11 @@ EnvTextureData LoadEnvTextureDds(const std::string& utf8Path) {
     try {
         const std::wstring wpath = rs::platform_text::Utf8ToWide(utf8Path);
         std::error_code ec;
-        if (!std::filesystem::exists(wpath, ec)) return Fail("file not found");
+        if (!std::filesystem::exists(wpath, ec)) return Fail("ファイルがありません");
 
         return LoadWithDirectXTex(wpath);
     } catch (const std::exception& e) {
-        return Fail(std::string("exception while reading the DDS: ") + e.what());
+        return Fail(std::string("DDSの読込中に例外が発生しました: ") + e.what());
     }
 }
 

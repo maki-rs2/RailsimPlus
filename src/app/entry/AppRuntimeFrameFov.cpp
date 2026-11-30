@@ -32,6 +32,7 @@ void ResolveFrameFieldOfView(FrameLoopState& loopState, FrameScratch& scratch) {
 
     if (finder && !loopState.photoFinderActive) {
         EnterFinder(loopState, workspaceView->CameraScreen(), camera.fly.fieldOfView);
+        scratch.photoFinderEntered = true;
     } else if (!finder && loopState.photoFinderActive && workspaceView != nullptr) {
         const CameraTuning& tuning = CameraTuning::Embedded();
         const PhotoCamera photoCamera = MakePhotoCamera(workspaceView->CameraScreen().Presentation());

@@ -28,9 +28,13 @@
 //
 #pragma once
 
+#include <string>
+#include "../sky/AerialSamplingShader.h"
+#include "../sky/AmbientLightShader.h"
+
 namespace rs::render {
 
-inline constexpr const char* kMeshFogShader = R"HLSL(
+inline const std::string kMeshFogShader = std::string(kAerialSamplingShader) + kAmbientLightShader + R"HLSL(
 // 散乱光に掛ける、空の背景と同じ明るさの倍率。gApScaleAndFog.x は空の背景の放射輝度の倍率そのもの
 // (標準の空は skyRadianceScale、プラグインの空は skyRadianceScale × pluginSkyAtmosphereScale。FrameRenderer が入れる)。
 // 標準の空だけ、空パスと同じく暗順応の倍率を掛ける(プラグインの空に暗順応はない)。
@@ -41,7 +45,19 @@ float3 AerialScatterScale() {
 }
 
 // 0..1の位置を、LUTの端のテクセル中心の内側へ収める(AtmosphereShader.h の SubUvFromUnit と同じ)。
-float ApSubUvFromUnit(float u, float resolution) { return (u * (resolution - 1.0) + 0.5) / resolution; }
+
+// 霧に当たる光(albedo を掛ける前の放射輝度)。法線(0,1,0)の拡散IBL。夜の床・AO は掛けない。
+float3 HeightFogLight() {
+    // IBL無効: 固定の環境光(AmbientLight の最後の分岐と同じく、時刻で弱める)。
+    if (gIblFlags.x == 0u) return float3(1.0, 1.0, 1.0) * (kAmbientIntensity * saturate(gLightDir.w));
+    float3 up = float3(0.0, 1.0, 0.0);
+    // プラグインの空: 焼き済みの拡散キューブ。光の倍率と pluginSkyDiffuseIntensity は SampleIblDiffuse の中で掛け済みなので、
+    // ここでは掛けない。
+    if (IsPluginSky()) return SampleIblDiffuse(up);
+    // 標準の空: ShadeSurface の standardSky 分岐と同じ。暗順応の倍率はキューブ側に掛け済みなので掛けない。
+    TextureCube<float4> diffuseCube = gBindlessTexCube[gIblIndex.x];
+    return StandardSkyAmbientLight(diffuseCube, gIblSmp, gIblParams.y, IblExposureCorrection());
+}
 
 void ApplyAerialPerspective(inout SurfaceShading shading, float3 wpos) {
     if (gApIndex.w == 0u) return;
@@ -63,37 +79,18 @@ void ApplyAerialPerspective(inout SurfaceShading shading, float3 wpos) {
     }
 
     // 奥行き。距離 = 最大距離 × 位置^2。最後のスライスより遠い画素は最後のスライスで止まる。
-    float sliceCount = float(gApIndex.y);
-    float tileSize = float(gApIndex.z);
-    float unitZ = sqrt(saturate(distanceMeters * 0.001 / gApForward.w));
-    float slicePos = unitZ * (sliceCount - 1.0);
-    float slice0 = floor(slicePos);
-    float slice1 = min(slice0 + 1.0, sliceCount - 1.0);
-    float blend = slicePos - slice0;
-
-    float atlasWidth = sliceCount * tileSize;
-    float inTileU = ApSubUvFromUnit(unitX, tileSize) * tileSize;
-    float v = ApSubUvFromUnit(unitY, tileSize);
     Texture2D<float4> lut = gBindlessTex2D[gApIndex.x];
-    float4 fogA = lut.SampleLevel(gIblSmp, float2((slice0 * tileSize + inTileU) / atlasWidth, v), 0);
-    float4 fogB = lut.SampleLevel(gIblSmp, float2((slice1 * tileSize + inTileU) / atlasWidth, v), 0);
-    float4 fog = lerp(fogA, fogB, blend);
+    float4 fog = SampleAerialPerspective(lut, gIblSmp, float2(unitX, unitY), distanceMeters * 0.001,
+                                         float(gApIndex.y), float(gApIndex.z), gApForward.w);
 
     float transmittance = fog.a;
-    shading.diffuseSide = shading.diffuseSide * transmittance + fog.rgb * AerialScatterScale();
+    // 雲の影に入った空気は太陽に照らされないので、太陽の散乱を弱め、そのぶんを空の光(拡散IBL)に照らされた散乱に置き換える。
+    float cloudShadow = CloudShadowAlongRay(gCameraPos.xyz, wpos, normalize(-gLightDir.xyz), gCloudShadowArea,
+                                            gCloudShadowIndex, gSmp);
+    float3 scatter = fog.rgb * AerialScatterScale() * cloudShadow;
+    if (cloudShadow < 1.0) scatter += (1.0 - cloudShadow) * (1.0 - transmittance) * HeightFogLight();
+    shading.diffuseSide = shading.diffuseSide * transmittance + scatter;
     shading.specularSide = shading.specularSide * transmittance;
-}
-
-// 霧に当たる光(albedo を掛ける前の放射輝度)。法線(0,1,0)の拡散IBL。夜の床・AO は掛けない。
-float3 HeightFogLight() {
-    // IBL無効: 固定の環境光(AmbientLight の最後の分岐と同じく、時刻で弱める)。
-    if (gIblFlags.x == 0u) return float3(1.0, 1.0, 1.0) * (kAmbientIntensity * saturate(gLightDir.w));
-    float3 up = float3(0.0, 1.0, 0.0);
-    // プラグインの空: 焼き済みの拡散キューブ。光の倍率と pluginSkyDiffuseIntensity は SampleIblDiffuse の中で掛け済みなので、
-    // ここでは掛けない。
-    if (IsPluginSky()) return SampleIblDiffuse(up);
-    // 標準の空: ShadeSurface の standardSky 分岐と同じ。暗順応の倍率はキューブ側に掛け済みなので掛けない。
-    return gIblParams.y * SampleIblDiffuse(up) * IblExposureCorrection();
 }
 
 // 視線に沿った光学的厚さ。HeightFogMath.cpp の OpticalDepth と同じ式(変えるときは両方)。
@@ -136,8 +133,10 @@ void ApplyVolumetricFog(inout SurfaceShading shading, float3 wpos) {
         float opticalDepth = HeightFogOpticalDepth(gApScaleAndFog.y, gApScaleAndFog.z, gApScaleAndFog.w, boundaryHeight,
                                                    wpos.y, distanceMeters * (1.0 - boundary));
         farTransmittance = exp(-opticalDepth);
+        float cloudShadow = CloudShadowAlongRay(gCameraPos.xyz, wpos, normalize(-gLightDir.xyz), gCloudShadowArea,
+                                                gCloudShadowIndex, gSmp);
         farScatter = (1.0 - farTransmittance) * asfloat(gHeightFogParams.w) *
-                     (HeightFogLight() + VolumetricFogSunLight(toPixel / distanceMeters));
+                     (HeightFogLight() + VolumetricFogSunLight(toPixel / distanceMeters) * cloudShadow);
     }
     float transmittance = grid.a * farTransmittance;
     shading.diffuseSide = shading.diffuseSide * transmittance + farScatter * grid.a + grid.rgb;

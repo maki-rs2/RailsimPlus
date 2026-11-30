@@ -7,13 +7,18 @@
 
 namespace rs::render {
 
-bool MeshPipelineSharedState::CreateSolidAndCutoutPsos(
+bool MeshPipelineSharedState::CreateSolidPso(
     ID3D12Device* device, const D3D12_GRAPHICS_PIPELINE_STATE_DESC& pd) {
     if (FAILED(device->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&psoSolid_)))) {
-        spdlog::error("[mesh] solid PSO");
+        spdlog::error("[mesh] solid PSOの作成に失敗しました");
         return false;
     }
 
+    return true;
+}
+
+bool MeshPipelineSharedState::CreateCutoutPso(
+    ID3D12Device* device, const D3D12_GRAPHICS_PIPELINE_STATE_DESC& pd) {
     // カットアウト用 PSO: psoSolid_ と同一(ブレンドON+深度書込ON+アルファテストは
     // シェーダ側)だが、深度比較を GREATER_EQUAL にする。RailSim II は全パス LESSEQUAL で
     // 共面(ホーム黄線と床など)を「後に描いた方が勝つ」で処理している。
@@ -25,7 +30,7 @@ bool MeshPipelineSharedState::CreateSolidAndCutoutPsos(
     D3D12_GRAPHICS_PIPELINE_STATE_DESC pc = pd;
     pc.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_GREATER_EQUAL;
     if (FAILED(device->CreateGraphicsPipelineState(&pc, IID_PPV_ARGS(&psoCutout_)))) {
-        spdlog::error("[mesh] cutout PSO");
+        spdlog::error("[mesh] cutout PSOの作成に失敗しました");
         return false;
     }
     return true;
@@ -42,12 +47,12 @@ bool MeshPipelineSharedState::CreateInstancedPsos(
     D3D12_GRAPHICS_PIPELINE_STATE_DESC pi = pd;
     pi.VS = vsInstanced;
     if (FAILED(device->CreateGraphicsPipelineState(&pi, IID_PPV_ARGS(&psoInstancedSolid_)))) {
-        spdlog::error("[mesh] instanced solid PSO");
+        spdlog::error("[mesh] instanced solid PSOの作成に失敗しました");
         return false;
     }
     pi.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_GREATER_EQUAL;
     if (FAILED(device->CreateGraphicsPipelineState(&pi, IID_PPV_ARGS(&psoInstancedCutout_)))) {
-        spdlog::error("[mesh] instanced cutout PSO");
+        spdlog::error("[mesh] instanced cutout PSOの作成に失敗しました");
         return false;
     }
 
@@ -62,7 +67,7 @@ bool MeshPipelineSharedState::CreateInstancedPsos(
     ph.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
     ph.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_GREATER_EQUAL;
     if (FAILED(device->CreateGraphicsPipelineState(&ph, IID_PPV_ARGS(&psoInstancedHighlight_)))) {
-        spdlog::error("[mesh] instanced highlight PSO");
+        spdlog::error("[mesh] instanced highlight PSOの作成に失敗しました");
         return false;
     }
     return true;
@@ -83,7 +88,7 @@ bool MeshPipelineSharedState::CreateHighlightPso(
     phs.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
     phs.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_GREATER_EQUAL;
     if (FAILED(device->CreateGraphicsPipelineState(&phs, IID_PPV_ARGS(&psoHighlight_)))) {
-        spdlog::error("[mesh] highlight PSO");
+        spdlog::error("[mesh] highlight PSOの作成に失敗しました");
         return false;
     }
     return true;

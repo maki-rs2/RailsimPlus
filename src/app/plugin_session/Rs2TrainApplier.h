@@ -6,6 +6,8 @@
 //
 #pragma once
 
+#include "../../core/LayoutWarning.h"
+
 #include <string>
 #include <vector>
 
@@ -46,7 +48,7 @@ struct Rs2TrainApplyResult {
     size_t formationsAdded = 0;  // 編成リストへ登録できた編成数
     size_t trainsPlaced = 0;    // 実際にシーンへ配置できた編成数
     size_t carsPlaced = 0;
-    std::vector<std::string> warnings;
+    std::vector<rs::core::LayoutWarning> warnings;
 };
 
 // layout.trainGroups の各TrainGroupについて、installRootUtf8配下のTrainPluginを

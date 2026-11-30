@@ -2,10 +2,10 @@
 // DiaPanelBranchAction.cpp - ダイヤの左タブの操作のうち、分岐を対象にする分
 //
 #include "DiaPanelBranchAction.h"
+#include "RoutineListEdit.h"
 
 #include <optional>
 
-#include "PointOpeningAction.h"
 #include "PointRoutineAction.h"
 #include "PointRoutineChange.h"
 #include "../workspace/DiaPanelFormat.h"
@@ -20,10 +20,7 @@ using namespace point_routine_change;
 using rs::world::PointCondition;
 using rs::world::PointRoutineElement;
 
-template <typename T>
-const T* At(const std::vector<T>& values, int index) {
-    return index >= 0 && static_cast<std::size_t>(index) < values.size() ? &values[static_cast<std::size_t>(index)] : nullptr;
-}
+using routine_list_edit::At;
 
 struct ResolvedBranch {
     const workspace::DiaPanelTarget* target = nullptr;
@@ -48,7 +45,7 @@ PointLayerRef LayerRefOf(const workspace::DiaPanelLayer& layer) {
         ref.formationId = layer.formationId_;
     } else {
         ref.kind = PointLayerRef::Kind::Tag;
-        ref.tagId = -(layer.routineKey_ + 2);
+        ref.tagId = rs::world::TagIdOfLayerKey(layer.routineKey_);
     }
     return ref;
 }
@@ -126,7 +123,7 @@ void AddLayer(const Refs& refs, const Request& request) {
     if (choice->key_ == workspace::kDiaFormationLayerKey) {
         action.AddFormationLayer(choice->id_);
     } else {
-        action.AddTagLayer(-(choice->key_ + 2));
+        action.AddTagLayer(rs::world::TagIdOfLayerKey(choice->key_));
     }
 }
 
@@ -238,19 +235,6 @@ void EditCondition(const Refs& refs, const Request& request) {
                           }
                       }
                   });
-}
-
-// request.rowIndex_ は開通先の行の番号、value_ は 左 / 右。
-// 在線中の分岐は切り替えない(判定は ChangePointOpening)。
-void ChangeOpening(const Refs& refs, const Request& request) {
-    const std::optional<ResolvedBranch> resolved = ResolveActiveBranch(refs, request);
-    if (!resolved || (request.value_ != "左" && request.value_ != "右")) return;
-    const std::vector<rs::world::PointSideLinks> sides = rs::world::BuildPointSideLinks(refs.editor.graph, *resolved->node);
-    const rs::world::PointSideLinks* side = At(sides, request.rowIndex_);
-    // 画面の行の数と合わなければ画面が古い。
-    if (side == nullptr || sides.size() != resolved->target->openings_.size()) return;
-    ChangePointOpening(refs.queue, refs.editor, resolved->target->nodeId_,
-                       request.value_ == "左" ? side->leftLinkIndex : side->rightLinkIndex, refs.OccupiedBlocks());
 }
 
 } // namespace rs::app::dia_panel_action

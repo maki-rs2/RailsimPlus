@@ -6,10 +6,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "../../render/mesh/Mesh.h"
+#include "EmissiveSource.h"
 #include "StaticHeadlight.h"
+#include "ViewFacing.h"
 
 namespace rs::app {
 
@@ -37,10 +40,15 @@ struct StaticMeshVariantSet {
     // (状態スロット×BandCount()+バンド番号)。灯具が無い組は nullptr。静的バッチ側の灯具のレンズフレアが使う
     // (StaticHeadlightRoster)。共有するのは、キャッシュを切り詰めても個体の一覧が灯具を持ち続けられるように。
     std::vector<std::shared_ptr<const std::vector<StaticHeadlight>>> headlightsOfVariant;
+    // (状態スロット, バンド)ごとの、自己発光の面の光源の元(個体の座標)。添字は headlightsOfVariant と同じ。
+    // 発光する面が無い組は nullptr。共有する理由も灯具と同じ。
+    std::vector<std::shared_ptr<const EmissiveSourceSet>> emissiveOfVariant;
 
     bool ReferencesCamDist() const { return !bandStarts.empty(); }
     // どれかの組に灯具があるか。
     bool HasAnyHeadlight() const;
+    // どれかの組に、照らす光の元(灯具か自己発光の面)があるか。
+    bool HasAnyLocalLight() const;
     bool ReferencesSharedState() const { return sharedStateMask != 0; }
 
     // バンドの個数。_CAMDISTを参照しない場合は1。
@@ -52,6 +60,13 @@ struct StaticMeshVariantSet {
     bool NeedsVariantSwitching() const {
         return variants.size() > 1 && (ReferencesCamDist() || ReferencesSharedState());
     }
+
+    // 値があれば、描くメッシュがある組はこの中心でカメラ・光の方を向く(配置の行列を基準姿勢に合わせて作り直す)。
+    std::optional<ViewFacing> facing;
+
+    // 配置を StaticBandedSceneryInstances に預けて、行列の積み直しを受ける対象か。
+    // 偽なら、配置の行列を1回積むだけでよい。
+    bool NeedsMembers() const { return NeedsVariantSwitching() || facing.has_value(); }
 
     // 状態スロットstateSlotとバンド開始値bandStartに対応するvariantsの添字。bandStartsに
     // 無い値は直近下のバンドとして扱い、先頭より小さい値は先頭のバンドとして扱う。

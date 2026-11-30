@@ -66,7 +66,7 @@ bool LuminanceMeterPass::CreateResources() {
     Impl& impl = *impl_;
     if (impl.output.Ready() && impl.readback) return true;
     if (!impl.output.Resize(LuminanceMeterGrid::kWidth, LuminanceMeterGrid::kHeight)) {
-        spdlog::error("[luminance_meter] 出力を作れませんでした");
+        spdlog::error("[luminance_meter] 出力の作成に失敗しました");
         return false;
     }
     D3D12_HEAP_PROPERTIES heap = {};
@@ -82,7 +82,7 @@ bool LuminanceMeterPass::CreateResources() {
     desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
     if (FAILED(impl.device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COPY_DEST,
                                                     nullptr, IID_PPV_ARGS(&impl.readback)))) {
-        spdlog::error("[luminance_meter] 読み戻しバッファを作れませんでした");
+        spdlog::error("[luminance_meter] 読み戻しバッファの作成に失敗しました");
         return false;
     }
     impl.pollsLeft = 0;
@@ -108,7 +108,8 @@ void LuminanceMeterPass::Record(const rs::rhi::CommandList& commandList, SceneHd
     impl.pipelines.Bind(commandList, &constants);
     impl.pipelines.Draw(commandList, impl.output, 0);
     // 描いた出力の大きさのビューポートが残るので、後段のために入力の大きさへ戻す。
-    commandList.SetViewportAndScissor(0.0f, 0.0f, static_cast<float>(input.Width()), static_cast<float>(input.Height()));
+    commandList.SetViewport(0.0f, 0.0f, static_cast<float>(input.Width()), static_cast<float>(input.Height()));
+    commandList.SetScissor(0.0f, 0.0f, static_cast<float>(input.Width()), static_cast<float>(input.Height()));
     if (impl.output.RecordCopyToBuffer(commandList, impl.readback.Get(), kReadbackRowPitch)) {
         impl.pollsLeft = kReadbackDelayPolls;
     }
@@ -120,7 +121,7 @@ bool LuminanceMeterPass::Poll(LuminanceMeterGrid& grid) {
     std::uint8_t* data = nullptr;
     const D3D12_RANGE range = {0, static_cast<SIZE_T>(kReadbackBytes)};
     if (FAILED(impl_->readback->Map(0, &range, reinterpret_cast<void**>(&data)))) {
-        spdlog::error("[luminance_meter] 読み戻しバッファの Map に失敗しました");
+        spdlog::error("[luminance_meter] 読み戻しバッファのMapに失敗しました");
         return false;
     }
     for (std::uint32_t y = 0; y < LuminanceMeterGrid::kHeight; ++y) {

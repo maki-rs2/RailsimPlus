@@ -2,8 +2,7 @@
 // TrackPluginSetAction.h - レールの敷設プラグインセット(敷設テンプレート/選択区間)の編集
 //
 // 対象は、既存レールの区間を選んでいればその区間のpluginSections、選んでいなければ
-// 敷設テンプレート(layingSettings.defaultTrackPlugins)。ImGui版とRmlUi版のブラウザが
-// 同じ操作を呼ぶ。
+// 敷設テンプレート(layingSettings.defaultTrackPlugins)。ブラウザからの操作をここで受ける。
 //
 #pragma once
 
@@ -48,6 +47,7 @@ struct TrackPluginSetItem {
     bool loaded = false;
     bool discrete = false;        // 離散配置(Pier)か
     float intervalMeters = 0.0f;  // discreteのときの間隔[m](PI定義値、未定義なら既定値)
+    bool enabled = true;          // Templateで、次の敷設に使うか(Sectionでは常にtrue)
 };
 
 struct TrackPluginSetViewModel {
@@ -71,6 +71,8 @@ public:
     TrackPluginSetResult Add(const std::string& folderUtf8);
     // SamePluginPathで一致する項目を外す。
     TrackPluginSetResult Remove(const std::string& folderUtf8);
+    // 敷設テンプレートの項目を、一覧に残したまま次の敷設で使うか切り替える。区間が対象なら何もしない。
+    void SetEnabled(const std::string& folderUtf8, bool enabled);
     // 敷設テンプレート(RailwayPluginSet配下のtxt)のCheck=yesの要素を対象へまとめて足す。
     TrackPluginSetResult ApplyTemplateFile(const std::string& pathUtf8);
 

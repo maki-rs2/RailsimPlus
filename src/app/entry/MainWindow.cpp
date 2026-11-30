@@ -8,13 +8,9 @@
 
 #include <spdlog/spdlog.h>
 
-#include "imgui_impl_win32.h"
-
 #include "AppIconResource.h"
 #include "../gpu/App.h"
 #include "../rmlui/RmlUiIntegration.h"
-
-extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 
 namespace rs::app {
 
@@ -54,7 +50,8 @@ bool MainWindow::Create(CameraController& camera, bool viewerMode, UINT width, U
     height_ = height;
     s_instance = this;
 
-    ImGui_ImplWin32_EnableDpiAwareness();
+    // モニターごとのDPIに合わせる(ウィンドウを別のDPIのモニターへ移すと、WM_DPICHANGEDが届く)。
+    SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
     wc_ = WNDCLASSEXW{sizeof(wc_)};
     wc_.style = CS_HREDRAW | CS_VREDRAW;
@@ -75,10 +72,15 @@ bool MainWindow::Create(CameraController& camera, bool viewerMode, UINT width, U
                             wr.bottom - wr.top, nullptr, nullptr, wc_.hInstance, nullptr);
     if (!hwnd_) {
         createError_ = GetLastError();
-        spdlog::error("CreateWindow failed (error {})", createError_);
+        spdlog::error("[window] CreateWindowに失敗しました(error {})", createError_);
         return false;
     }
     ApplyTitleBarTheme();
+    if (!inputRecorder_.RegisterRelativeMouse(hwnd_)) {
+        createError_ = GetLastError();
+        spdlog::error("[window] RegisterRawInputDevicesに失敗しました(error {})", createError_);
+        return false;
+    }
     return true;
 }
 
@@ -113,21 +115,26 @@ bool MainWindow::PumpMessages() {
 }
 
 void MainWindow::Destroy() {
+    ExitLayingArrowMode();
     DestroyWindow(hwnd_);
     UnregisterClassW(wc_.lpszClassName, wc_.hInstance);
 }
 
 LRESULT CALLBACK MainWindow::WndProcThunk(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-    // --rmlui-proto/--rmlui-workspace有効時。RmlUiIntegration::HandleWin32Message
+    if (s_instance) s_instance->SyncLayingPointer();
+    const bool arrowInput = s_instance && s_instance->IsLayingPointerActive() &&
+                            ((msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST) || msg == WM_MOUSELEAVE ||
+                             (msg >= WM_KEYFIRST && msg <= WM_KEYLAST) || msg == WM_SETCURSOR);
+    // RmlUiIntegration::HandleWin32Message
     // が「UIに当たっているか」等でメッセージごとに消費するかそのまま通すかを判定する
     // (常時全消費ではない。--rmlui-workspaceでは背後の3Dビューがマウス/キーボードを
     // 通常どおり操作できる必要があるため)。消費したメッセージには0を返す
     // (上流RmlUi_Backend_Win32と同じ)。WM_IME_REQUESTに非0を返すと、IMEは未記入の
     // IMECHARPOSITIONを有効とみなし、変換候補の位置がずれる。
-    if (s_instance && s_instance->rmlUi_ != nullptr &&
+    if (s_instance && !arrowInput && s_instance->rmlUi_ != nullptr &&
         s_instance->rmlUi_->HandleWin32Message(hwnd, msg, wp, lp))
         return 0;
-    if (ImGui_ImplWin32_WndProcHandler(hwnd, msg, wp, lp)) return TRUE;
+    if (s_instance) s_instance->inputRecorder_.OnMessage(hwnd, msg, wp, lp);
     if (s_instance) return s_instance->HandleMessage(hwnd, msg, wp, lp);
     return DefWindowProc(hwnd, msg, wp, lp);
 }
@@ -138,6 +145,22 @@ LRESULT MainWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     const bool uiCapturesPointer = inputSource_ != nullptr && !inputSource_->AllowsPointer(input::InputContext::View);
 
     switch (msg) {
+    case WM_SETCURSOR:
+        if (IsLayingPointerActive()) {
+            SetCursor(nullptr);
+            return TRUE;
+        }
+        break;
+    case WM_ACTIVATE:
+        if (LOWORD(wp) == WA_INACTIVE) ExitLayingArrowMode();
+        break;
+    case WM_KILLFOCUS:
+    case WM_CANCELMODE:
+        ExitLayingArrowMode();
+        break;
+    case WM_ENABLE:
+        if (wp == FALSE) ExitLayingArrowMode();
+        break;
     case WM_GETMINMAXINFO: {
         // クライアント領域300×300を、現在のウィンドウスタイルで枠込みへ
         // 換算する(タイトルバー・枠の分だけウィンドウ全体のサイズは大きくなる)。
@@ -151,6 +174,7 @@ LRESULT MainWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_ENTERSIZEMOVE:
+        ExitLayingArrowMode();
         // ここから抜けるまでDispatchMessageの中のモーダルループに入り、メインループ
         // (RunFrameLoop)が呼ばれなくなる。タイマーで代わりに1フレームずつ進める。
         inSizeMove_ = true;
@@ -164,6 +188,7 @@ LRESULT MainWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (wp == kSizeMoveTimerId && inSizeMove_) RunModalFrame();
         return 0;
     case WM_SIZE:
+        if (wp == SIZE_MINIMIZED) ExitLayingArrowMode();
         if (wp != SIZE_MINIMIZED) {
             width_ = LOWORD(lp);
             height_ = HIWORD(lp);
@@ -187,6 +212,7 @@ LRESULT MainWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_LBUTTONDOWN:
     case WM_RBUTTONDOWN:
     case WM_MBUTTONDOWN: {
+        if (IsLayingPointerActive()) return 0;
         const PointerButton button = msg == WM_LBUTTONDOWN ? PointerButton::Left :
                                      msg == WM_RBUTTONDOWN ? PointerButton::Right : PointerButton::Middle;
         const input::KeyModifiers modifiers{(GetKeyState(VK_CONTROL) & 0x8000) != 0,
@@ -238,6 +264,7 @@ LRESULT MainWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_MOUSEMOVE:
+        if (IsLayingPointerActive()) return 0;
         if (cabinCamera_ != nullptr && cabinCamera_->active) {
             cabinCamera_->OnMouseMove(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
         } else {
@@ -263,6 +290,7 @@ LRESULT MainWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         return 0;
     case WM_CLOSE:
+        ExitLayingArrowMode();
         // 登録があれば閉じずに要求だけ渡す(未保存の警告を出すため)。閉じるときはCloseNow。
         if (closeRequestHandler_) {
             closeRequestHandler_();
@@ -270,6 +298,7 @@ LRESULT MainWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         break;
     case WM_DESTROY:
+        ExitLayingArrowMode();
         PostQuitMessage(0);
         return 0;
     }
@@ -281,10 +310,44 @@ void MainWindow::SetCloseRequestHandler(std::function<void()> handler) {
 }
 
 void MainWindow::ClearFrameLoopHandlers() {
+    ExitLayingArrowMode();
+    layingPointerActive_ = nullptr;
+    leaveLayingArrowMode_ = nullptr;
     closeRequestHandler_ = nullptr;
     ctrlWheelHandler_ = nullptr;
     fovWheelHandler_ = nullptr;
     modalFrameCallback_ = nullptr;
+}
+
+void MainWindow::SetLayingPointerHandlers(std::function<bool()> active, std::function<void()> leave) {
+    layingPointerActive_ = std::move(active);
+    leaveLayingArrowMode_ = std::move(leave);
+}
+
+void MainWindow::SyncLayingPointer() {
+    if (!IsLayingPointerActive()) {
+        ExitLayingArrowMode();
+        return;
+    }
+    if (inputRecorder_.RelativeMouseActive()) {
+        SetCursor(nullptr);
+        return;
+    }
+    inputRecorder_.SetRelativeMouseActive(true);
+    camera_->CancelPointerDrags();
+    camera_->middleDragMovesTarget = false;
+    camera_->leftDragMovesTarget = false;
+    camera_->shiftLeftDragMovesTarget = false;
+    if (rmlUi_ != nullptr) rmlUi_->SuspendPointerInput();
+    SetCursor(nullptr);
+}
+
+void MainWindow::ExitLayingArrowMode() {
+    if (leaveLayingArrowMode_) leaveLayingArrowMode_();
+    if (!inputRecorder_.RelativeMouseActive()) return;
+    inputRecorder_.SetRelativeMouseActive(false);
+    camera_->CancelPointerDrags();
+    if (GetCapture() == hwnd_) ReleaseCapture();
 }
 
 void MainWindow::CloseNow() {

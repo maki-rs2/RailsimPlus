@@ -12,13 +12,13 @@ void RunStopConstraintPhase(
     const std::function<const rs::world::TrackGraph*(size_t)>& graphForScene,
     const rs::world::WarpLinkTable& warpTable, TrainId trainId,
     rs::sim::TrainRuntime& runtime,
-    const std::vector<rs::sim::OccupancyTrain>& occupancyTrains,
+    const rs::sim::OccupancyFootprintIndex& occupancy,
     const std::unordered_set<rs::world::Guid, rs::world::GuidHash>& blocksOccupiedByOthers,
     double movingBlockSeekAheadM,
     const rs::world::ForwardScanSpan* forwardSpan, const rs::world::NodeSlotOverride* slotOverride,
     double dtSeconds) {
     const std::optional<double> movingBlockStopDistanceM = runtime.ComputeMovingBlockConstraint(
-        graphForScene, warpTable, trainId, occupancyTrains, movingBlockSeekAheadM,
+        graphForScene, warpTable, trainId, occupancy, movingBlockSeekAheadM,
         forwardSpan, slotOverride, dtSeconds);
     if (movingBlockStopDistanceM.has_value()) {
         runtime.SetGroupStopConstraint(trainId,

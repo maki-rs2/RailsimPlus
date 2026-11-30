@@ -4,7 +4,7 @@
 
 #include "../../core/DebugDraw.h"
 #include "../../editor/tool/Editor.h"
-#include "../entry/SlowSectionLog.h"
+#include "../diagnostics/SlowSectionLog.h"
 #include "../gpu/App.h"
 #include "../scene/ScenePicking.h"
 #include "../scene/SceneRenderer.h"
@@ -42,7 +42,7 @@ void DrawSceneEntityOverlay(const EditorViewportContext& ctx, const ViewProjResu
     }
     const auto findCandidate = [&](const rs::world::Guid& id, SceneRenderer::ScenePickItem& item) -> bool {
         if (rs::world::GuidIsNil(id)) return false;
-        if (ctx.sceneRenderer.TryGetSceneryPickCandidate(ctx.sceneRegistry, editor.graph, id, ctx.log, item)) return true;
+        if (ctx.sceneRenderer.TryGetSceneryPickCandidate(ctx.sceneRegistry, editor.graph, id, item)) return true;
         return ctx.sceneRenderer.TryGetTrainPickCandidate(ctx.sceneRegistry, id, item);
     };
     const auto applyHighlight = [&](UINT slot, const rs::world::Guid& id, const float tint[4]) -> bool {
@@ -69,7 +69,7 @@ void DrawSceneEntityOverlay(const EditorViewportContext& ctx, const ViewProjResu
             SceneRenderer::MakeStaticInstanceKey(item.folderUtf8, item.switchOptions, item.signalModel, item.definitionFile);
         if (editor.highlightUploadedKey[slot] != key) {
             const rs::render::Mesh* mesh = nullptr;
-            if (!ctx.sceneRenderer.TryGetStaticInstanceMesh(item.folderUtf8, item.switchOptions, ctx.log, &mesh,
+            if (!ctx.sceneRenderer.TryGetStaticInstanceMesh(item.folderUtf8, item.switchOptions, &mesh,
                                                             item.signalModel, item.definitionFile) ||
                 mesh == nullptr || mesh->Empty()) {
                 ctx.app.SetHighlightActive(slot, false, rs::core::Mat4::Identity(), tint);
@@ -80,7 +80,7 @@ void DrawSceneEntityOverlay(const EditorViewportContext& ctx, const ViewProjResu
             ctx.app.UploadHighlightMesh(slot, *mesh);
             editor.highlightUploadedKey[slot] = key;
         }
-        ctx.app.SetHighlightActive(slot, true, item.candidate.worldMatrix, tint);
+        ctx.app.SetHighlightActive(slot, true, ctx.sceneRenderer.StaticInstanceDrawWorld(item), tint);
         return true;
     };
     const OverlayColorTuning& colors = OverlayColorTuning::Embedded();

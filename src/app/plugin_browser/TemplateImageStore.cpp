@@ -1,5 +1,6 @@
 #include "TemplateImageStore.h"
 
+#include <bit>
 #include <charconv>
 #include <filesystem>
 #include <functional>
@@ -10,6 +11,7 @@
 #include "../plugin_session/RailwayPluginSetResolve.h"
 #include "../plugin_session/TrainGroupTemplateParse.h"
 #include "LayingSetPreviewStore.h"
+#include "../../plugins/layout/SceneryTemplateParse.h"
 
 namespace rs::app::plugin_browser {
 namespace {
@@ -45,8 +47,17 @@ TemplateImageKey MakeKeyFromFolders(const TemplateImageSource& source, const std
 } // namespace
 
 TemplateImageKey MakeTemplateImageKey(const TemplateImageSource& source) {
+    if (source.kind == TemplateImageKind::Scenery) {
+        return MakeSceneryTemplateImageKey(source,
+            rs::legacy_layout::ParseSceneryTemplateFile(source.pathUtf8, source.Roots()));
+    }
     if (source.kind == TemplateImageKind::Rail) {
-        return MakeKeyFromFolders(source, ResolveRailwayPluginSetFile(source.pathUtf8, source.rootUtf8).folders);
+        const RailwayPluginSetResolveResult resolved = ResolveRailwayPluginSetFile(source.pathUtf8, source.rootUtf8);
+        TemplateImageKey key = MakeKeyFromFolders(source, resolved.folders);
+        // 本数と線間隔で画像が変わるので、キーにも混ぜる(前に撮った単線の画像を使い回さない)。
+        Mix(key, static_cast<std::uint64_t>(resolved.track.LayingTrackCount()));
+        Mix(key, std::bit_cast<std::uint32_t>(resolved.track.trackInterval));
+        return key;
     }
     return MakeTrainTemplateImageKey(source, ParseTrainGroupTemplateFile(source.pathUtf8, source.rootUtf8));
 }
@@ -54,6 +65,11 @@ TemplateImageKey MakeTemplateImageKey(const TemplateImageSource& source) {
 TemplateImageKey MakeTrainTemplateImageKey(const TemplateImageSource& source,
                                            const TrainGroupTemplateParseResult& parsed) {
     return MakeKeyFromFolders(source, TrainDependencyFolders(parsed));
+}
+
+TemplateImageKey MakeSceneryTemplateImageKey(const TemplateImageSource& source,
+                                             const rs::legacy_layout::SceneryTemplateParseResult& parsed) {
+    return MakeKeyFromFolders(source, rs::legacy_layout::SceneryTemplateDependencyFolders(parsed));
 }
 
 std::string MakeTemplateImageName(TemplateImageKey key) {
@@ -76,10 +92,10 @@ void TemplateImageStore::Request(const std::vector<WantedTemplateImage>& wanted,
         if (pending_.contains(item.key) || failed_.contains(item.key) || Find(item.key) != nullptr) continue;
 
         PluginImageRequest request;
-        request.kind = item.source.kind == TemplateImageKind::Train ? ImageKind::TrainTemplate
-                                                                    : ImageKind::RailTemplate;
+        request.kind = kTemplateImageTraits[static_cast<std::size_t>(item.source.kind)].imageKind;
         request.templatePathUtf8 = item.source.pathUtf8;
         request.templateRootUtf8 = item.source.rootUtf8;
+        request.templatePluginRoots = item.source.Roots();
         request.templateKey = item.key;
         pending_.insert(item.key);
         poster.Post(std::move(request), kTemplateImagePriority);

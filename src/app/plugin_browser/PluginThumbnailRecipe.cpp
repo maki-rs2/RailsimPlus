@@ -17,7 +17,9 @@
 #include "../../render/mesh/MeshAssembler.h"
 #include "../gpu/CameraMath.h"
 #include "../plugin_session/PluginSession.h"
+#include "../../editor/tool/TrackLayingSettings.h"
 #include "../scene/StaticMeshVariantBake.h"
+#include "../scene/TrackPluginPlacement.h"
 #include "PluginThumbnailRailMesh.h"
 #include "ThumbnailViewCamera.h"
 
@@ -31,9 +33,7 @@ bool BuildModelMesh(PluginSession& session, rs::render::Mesh& meshOut) {
 
     // 本編の静的インスタンス・配置プレビューと同じ焼き込み(スイッチ既定値でのChangeModel・ChangeTexture・
     // ChangeMaterialの解決、パーツのオフセットと、Move/Rotateの可動部の姿勢)を共用する。
-    session.ApplySwitchOptionsAndBake({}, std::nullopt, std::nullopt);
-    if (!session.plugin.hasAssembly) return false;
-    meshOut = BakeSessionAssemblyMesh(session);
+    meshOut = BakeDefaultAssemblyMesh(session);
     return !meshOut.Empty();
 }
 
@@ -86,8 +86,7 @@ ThumbnailRecipeResult BuildThumbnailRecipe(const std::string& folderUtf8, Browse
                                            std::uint32_t width, std::uint32_t height) {
     ThumbnailRecipeResult result;
     PluginSession session;
-    std::vector<std::string> loadLog;
-    rs::app::GetParsedPluginCache().LoadInto(session, folderUtf8, loadLog);
+    rs::app::GetParsedPluginCache().LoadInto(session, folderUtf8);
     const rs::legacy_plugin::LoadedPlugin& plugin = session.plugin;
     const BrowserKindTraits& traits = GetBrowserKind(kind);
     bool built = false;
@@ -106,7 +105,7 @@ ThumbnailRecipeResult BuildThumbnailRecipe(const std::string& folderUtf8, Browse
 ThumbnailRecipeResult BuildLayingSetRecipe(const std::vector<std::string>& folders,
                                            const std::optional<rs::app::RailTieHeights>& heightsOrNone,
                                            ThumbnailView view, std::uint32_t width, std::uint32_t height,
-                                           std::stop_token stopToken) {
+                                           std::stop_token stopToken, int trackCount, float trackSpacing) {
     ThumbnailRecipeResult result;
     // 直線の長さが含まれる種別すべての最大で決まるので、先に全部読んでから作る。
     struct Target {
@@ -118,8 +117,7 @@ ThumbnailRecipeResult BuildLayingSetRecipe(const std::vector<std::string>& folde
     for (const std::string& folder : folders) {
         if (stopToken.stop_requested()) return result;
         std::unique_ptr<PluginSession> session = std::make_unique<PluginSession>();
-        std::vector<std::string> loadLog;
-        rs::app::GetParsedPluginCache().LoadInto(*session, folder, loadLog);
+        rs::app::GetParsedPluginCache().LoadInto(*session, folder);
         if (!session->plugin.ok) continue;
         const rs::legacy_pi::PluginType type = session->plugin.def.header.type;
         if (!rs::legacy_pi::GetPluginTypeTraits(type).trackPlugin) continue;
@@ -140,18 +138,29 @@ ThumbnailRecipeResult BuildLayingSetRecipe(const std::vector<std::string>& folde
         }
     }
 
+    // 直線は +Z 向きなので、線ごとの横のずれは X に足す。
+    const std::vector<float> trackOffsets = rs::editor::TrackLayingSettings::CenteredTrackOffsets(
+        rs::editor::TrackLayingSettings::ClampTrackCount(trackCount),
+        rs::editor::TrackLayingSettings::ClampTrackSpacing(trackSpacing));
+    const std::vector<float> centerOffset{0.0f};
     rs::render::MeshAssembler assembler;
     for (const Target& target : targets) {
         const rs::legacy_plugin::LoadedPlugin& plugin = target.session->plugin;
         const rs::legacy_pi::PluginType type = target.kind->pluginType;
         rs::render::Mesh mesh;
         if (!BuildTrackKindMesh(target.kind->thumbnailMethod, plugin, trackLengthM, mesh,
-                                rs::app::ExtrusionOffsetY(type, heights), heights.TopLift())) {
+                                rs::app::ComputeExtrusionTransform(type, heights), heights.TopLift())) {
             continue;
         }
         // Rail は実際の敷設と同じく薄い影の束にする。
-        assembler.Append(mesh, rs::legacy_pi::GetPluginTypeTraits(type).profileSupport ==
-                                   rs::legacy_pi::ProfileSupport::Rail);
+        const bool thinShadow =
+            rs::legacy_pi::GetPluginTypeTraits(type).profileSupport == rs::legacy_pi::ProfileSupport::Rail;
+        const bool spansAllTracks = rs::app::MultiTrackNum(plugin.def, type) > 1;
+        for (const float offset : spansAllTracks ? centerOffset : trackOffsets) {
+            rs::render::Mesh shifted = mesh;
+            for (rs::render::MeshVertex& vertex : shifted.vertices) vertex.pos[0] += offset;
+            assembler.Append(shifted, thinShadow);
+        }
     }
     result.mesh = assembler.Build();
     result.mesh.ComputeAabb();

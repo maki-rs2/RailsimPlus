@@ -8,7 +8,12 @@
 //
 #pragma once
 
+#include <RmlUi/Core/Types.h>
+
+#include <RmlUi/Core/Box.h>
+
 namespace Rml {
+class Element;
 class ElementDocument;
 } // namespace Rml
 
@@ -17,6 +22,11 @@ namespace rs::app::rmlui {
 // 文書内のすべての <handle> の親(ドラッグで動かすウィンドウ)について、画面からはみ出していれば
 // 画面の中へ戻す。はみ出していなければ何もしない。ウィンドウが画面より大きい向きは、左端・上端を
 // 画面の左端・上端にそろえる。要素の位置はレイアウト後に決まるため、Context::Update() の後に毎フレーム呼ぶ。
-void ClampMovableWindowsIntoView(Rml::ElementDocument& document);
+// handles: 文書の <handle> 全部(CollectFrameSyncTargets)。
+void ClampMovableWindowsIntoView(Rml::ElementDocument& document, const Rml::ElementList& handles);
+
+// left/topプロパティの今の値(px)。要素の位置から自分のmarginと親の枠線の幅を引いて求める
+// (マージンで中央寄せした要素でも、この値を書き戻せば今の位置のまま)。edgeはLeftかTop。
+float WindowPositionProperty(Rml::Element& window, Rml::BoxEdge edge);
 
 } // namespace rs::app::rmlui

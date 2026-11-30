@@ -13,8 +13,8 @@ namespace rs::app {
 
 // 撮影カメラの状態。値の元はカメラ画面の入力欄で、描画側はここから読む。
 inline constexpr double kDefaultFocalLengthMm = 35.0;
-inline constexpr double kDefaultAperture = 5.6;
-inline constexpr double kDefaultShutterSeconds = 1.0 / 125.0;
+inline constexpr double kDefaultAperture = 8.0;
+inline constexpr double kDefaultShutterSeconds = 1.0 / 500.0;
 inline constexpr double kDefaultIso = 100.0;
 inline constexpr double kDefaultFocusDistanceM = 10.0;
 
@@ -43,8 +43,10 @@ double PhotoEffectiveIso(const PhotoCamera& camera, std::optional<double> autoIs
 std::string NearestNumericPhotoStep(workspace::CameraScreenParameter parameter, const std::vector<std::string>& steps,
                                     double value);
 
-// ISO・絞り・シャッター秒から決まる明るさの倍率。基準(既定のISO・絞り・シャッター)で 1.0。
-// 倍率 = (iso/基準ISO) * (秒/基準秒) * (基準絞り/絞り)^2。結果は 1/4096〜4096 に収める。
+// 描画の値をカメラの露出へ換算する基準係数。太陽の放射照度 π×sunScale を100,000 lxとする。
+double PhotoBaseExposure(double sunScale);
+
+// ISO・絞り・シャッター秒から決まる t×ISO/N²。PhotoBaseExposure を掛けて露出倍率にする。
 // 引数が不正(非有限・0以下)なときは 1.0。ISOオートが同じ式を使えるよう、ISO を引数に取る。
 double PhotoExposureMultiplier(double iso, double aperture, double shutterSeconds);
 
@@ -91,6 +93,14 @@ bool SetFocalLengthMm(workspace::CameraScreenField& field, double focalMm);
 // 段の最小〜最大で止まる。値が変わったら true。
 bool StepFocalLengthByFov(workspace::CameraScreenField& field, double notches, double fovStepRadians,
                           double frameHeightMm);
+
+// フォーカス距離欄を distanceM[m]へ合わせる。欄の段の最小〜最大に収め(無限遠は最大)、欄の表示は欄の幅に収まる桁に丸める
+// (1m未満は小数2桁、10m未満は小数1桁、それ以上は整数)。丸める前の値は欄の exactValue_ が持つ。書けなかったときは false。
+bool SetFocusDistanceM(workspace::CameraScreenField& field, double distanceM);
+
+// フォーカス距離欄を ratioPerNotch^notches 倍に動かす(ホイール・矢印用)。notches が正で遠くなる。
+// 段の最小〜最大で止まる。値が変わったら true。
+bool StepFocusDistance(workspace::CameraScreenField& field, double notches, double ratioPerNotch);
 
 // ファインダーを出るときの通常画面の視野角[rad]。入るときに入力欄へ書いた焦点距離 writtenFocalMm のままなら
 // nullopt(視野角は元のまま)。ユーザーが変えていたら、その焦点距離を通常画面のフレームの高さで換算して

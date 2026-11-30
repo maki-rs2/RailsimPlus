@@ -16,10 +16,12 @@ namespace rs::app {
 bool FrameRenderer::InitPrepassTargets(const rs::rhi::Device& device, const rs::rhi::SrvHeap& srvHeap) {
     // 深度の SRV は、アンビエントオクルージョンの SRV 枠の先頭(AmbientOcclusionPass::kSrvCount 参照)。
     const bool depthOk = prepassDepth_.Init(device, srvHeap, kSrvLayout.ambientOcclusion);
-    if (!depthOk) spdlog::warn("[prepass] 深度プリパスの出力を初期化できなかったため、AO と TAA を使えません");
+    if (!depthOk) spdlog::warn("[prepass] 深度プリパスの出力の初期化に失敗したため、AO・TAA・ローカルライトの遮蔽を無効にします");
+    // AO が切れていて速度も使わなくても、ローカルライトの遮蔽が深度を使う。この設定は起動後に変わる契機が無いので、ここで作る。
+    if (depthOk && LocalLightOcclusionConfigured()) EnsureSize(prepassDepth_, TargetSize{targetWidth_, targetHeight_});
     const float zero[3] = {0.0f, 0.0f, 0.0f};
     const bool velocityOk = velocity_.Init(device, srvHeap, kSrvLayout.velocity, zero, rs::render::HdrTargetFormat::Rg16Float);
-    if (!velocityOk) spdlog::warn("[velocity] 速度バッファを初期化できなかったため、速度を使えません");
+    if (!velocityOk) spdlog::warn("[velocity] 速度バッファの初期化に失敗したため、速度を無効にします");
     return depthOk && velocityOk;
 }
 
@@ -35,8 +37,9 @@ void FrameRenderer::EnsureSizedResources() {
     const UINT height = targetHeight_;
     if (width == 0 || height == 0) return;
     const TargetSize size{width, height};
-    // 深度プリパスは、AO を掛ける・速度を使うとき(PrepareMeshFrame のプリパスの条件と同じ)に要る。
-    const bool needDepth = aoQuality_ != rs::render::AoQuality::None || VelocityWanted();
+    // 深度プリパスは、AO を掛ける・速度を使う・ローカルライトの遮蔽を掛けるとき(PrepareMeshFrame のプリパスの条件と同じ)に要る。
+    const bool needDepth =
+        aoQuality_ != rs::render::AoQuality::None || VelocityWanted() || LocalLightOcclusionConfigured();
     if (needDepth) EnsureSize(prepassDepth_, size);
     if (VelocityWanted()) EnsureSize(velocity_, size);
     EnsureSize(ambientOcclusion_, size, aoQuality_); // 品質が「なし」なら何もしない
@@ -45,6 +48,7 @@ void FrameRenderer::EnsureSizedResources() {
     UpdateDepthOfFieldResources();
     UpdateLuminanceMeterResources();
     UpdateVolumetricFogResources();
+    cloudPass_.EnsureSize(width, height);
 }
 
 void FrameRenderer::RecordVelocity(const rs::rhi::CommandList& commandList, GpuFrameTimer* timer) {

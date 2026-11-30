@@ -5,7 +5,7 @@
 #include <format>
 #include <unordered_map>
 
-#include "../entry/SlowSectionLog.h"
+#include "../diagnostics/SlowSectionLog.h"
 #include "../scene/SurfaceBoundsTracker.h"
 #include "../../platform/text/AsciiCase.h"
 #include "../../platform/text/Encoding.h"
@@ -73,8 +73,19 @@ std::vector<workspace::SceneEnvOption> BuildEnvOptions(const std::string& curren
 std::string BuildSceneDeleteMessage(const Localization& localization, const std::string& sceneName, int warps,
                                     int trains) {
     std::string message = std::vformat(localization.Text("scene.delete.confirm"), std::make_format_args(sceneName));
-    if (warps > 0 || trains > 0) {
-        message += std::vformat(localization.Text("scene.delete.contents"), std::make_format_args(warps, trains));
+    constexpr const char* kContentsKeys[][2] = {
+        {nullptr, "scene.delete.contents_trains"},
+        {"scene.delete.contents_warps", "scene.delete.contents"},
+    };
+    const bool hasWarps = warps > 0;
+    const bool hasTrains = trains > 0;
+    const char* contentsKey = kContentsKeys[hasWarps][hasTrains];
+    if (contentsKey == nullptr) return message;
+    if (hasWarps && hasTrains) {
+        message += std::vformat(localization.Text(contentsKey), std::make_format_args(warps, trains));
+    } else {
+        const int count = std::max(warps, trains);
+        message += std::vformat(localization.Text(contentsKey), std::make_format_args(count));
     }
     return message;
 }

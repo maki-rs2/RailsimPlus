@@ -135,34 +135,61 @@ Guid Editor::FindNearestNodeWorld(const Vec3& pos, float snapRadius) const {
     return best;
 }
 
-// 選択とホバーをすべて解除する(表示モード・編集サブモードの切替、レイアウト読込・新規)。
-void Editor::ClearSelectionAndHover() {
+void Editor::ResetInteractionState() {
+    ClearPrimarySelection();
+    ClearStructureHover();
+    ClearObjectSelection();
+    ClearObjectHover();
+    CancelSelectionDrags();
+    ClearTrackHover();
+    ClearWireSelection();
+}
+
+void Editor::ClearPrimarySelection() {
     selectedNode = rs::world::NilGuid();
     ClearSelectedStation();
     ClearSelectedPlatform();
     ClearSelectedBlock();
     signalBlockArmedAction = SignalBlockArmedAction::None;
     CancelSpeedSignalPending();
+}
+
+void Editor::ClearStructureHover() {
     // パネルが描かれないモードではホバーが更新されないため、ここで落とす。
     hoveredStation = rs::world::NilGuid();
     hoveredPlatform = rs::world::NilGuid();
     hoveredPointNode = rs::world::NilGuid();
+}
+
+void Editor::ClearObjectSelection() {
     ClearSelectedEdge();
     ClearSelectedPlacement();
     ClearSelectedSceneEntity();
+}
+
+void Editor::ClearObjectHover() {
     hoveredSceneEntityId = rs::world::NilGuid();
     hoveredPlacementEdge = rs::world::NilGuid();
     hoveredPlacementFolder.clear();
+}
+
+void Editor::CancelSelectionDrags() {
     // 配置物ドラッグ中にモード切替すると、選択がクリアされた後もドラッグだけ
     // 生きたまま残ってしまう。
     placementDragUi.active = false;
     // ノード・接線ハンドルのドラッグも同じ。掴んだまま別のモードへ移ると、プレビューだけが残る。
     CancelNodeDrag();
     CancelTangentDrag();
+}
+
+void Editor::ClearTrackHover() {
     // Railモード以外ではUpdateHoverが呼ばれずホバー状態が上書きされないため、
     // 切替直前のハイライトが残り続ける。
     hoveredNode = rs::world::NilGuid();
     hoveredEdge = rs::world::NilGuid();
+}
+
+void Editor::ClearWireSelection() {
     // 架線の1点目と径間の選択もモード切替で捨てる。
     wireFirstPoint.reset();
     ClearWireSpanSelection();

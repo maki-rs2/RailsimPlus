@@ -59,7 +59,7 @@ bool IsSlotOccupied(const rs::world::TrackGraph& graph, float x, float z) {
     const float kOccupiedM = rs::world::EditorGeometryTuning::Embedded().parallelOccupiedDistanceM;
     for (const std::pair<const rs::world::Guid, TrackEdge>& kv : graph.edges) {
         const TrackEdge& edge = kv.second;
-        if (edge.centerlineOnly) continue;
+        if (rs::world::IsCenterlineOnlyEdge(edge)) continue;
         for (std::size_t i = 1; i < edge.spline.size(); ++i) {
             const Vec3 a = edge.spline[i - 1].pos;
             const Vec3 b = edge.spline[i].pos;
@@ -86,7 +86,7 @@ bool FindParallelSnap(const rs::world::TrackGraph& graph, const Vec3& hit, float
     bool found = false;
     for (const std::pair<const rs::world::Guid, TrackEdge>& kv : graph.edges) {
         const TrackEdge& edge = kv.second;
-        if (edge.centerlineOnly || edge.spline.size() < 2) continue;
+        if (rs::world::IsCenterlineOnlyEdge(edge) || edge.spline.size() < 2) continue;
         for (std::size_t i = 1; i < edge.spline.size(); ++i) {
             const Vec3 a = edge.spline[i - 1].pos;
             const Vec3 b = edge.spline[i].pos;

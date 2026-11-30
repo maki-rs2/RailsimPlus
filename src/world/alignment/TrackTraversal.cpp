@@ -81,11 +81,19 @@ LinkSelection SelectNextLink(const TrackNode& node, const Guid& cameFromEdge,
 // 仮想edgeへ乗らないよう選択自体を無効化する(行き止まり扱い)。enteredIndex は
 // 選択の成否によらずそのまま引き継ぐ(トレイリング判定は選択結果と独立のため)。
 LinkSelection SelectNextRealLink(const TrackGraph& graph, const TrackNode& node,
-                                 const Guid& cameFromEdge, const NodeSlotOverride* slotOverride) {
+                                 const Guid& cameFromEdge, const NodeSlotOverride* slotOverride,
+                                 const TrackEdge** outNextEdge) {
+    if (outNextEdge != nullptr) *outNextEdge = nullptr;
     LinkSelection selection = SelectNextLink(node, cameFromEdge, slotOverride);
     if (!selection.next.has_value()) return selection;
-    auto edgeIt = graph.edges.find(selection.next->edge);
-    if (edgeIt != graph.edges.end() && IsCenterlineOnlyEdge(edgeIt->second)) selection.next.reset();
+    const std::unordered_map<Guid, TrackEdge, GuidHash>::const_iterator edgeIt =
+        graph.edges.find(selection.next->edge);
+    if (edgeIt == graph.edges.end()) return selection;
+    if (IsCenterlineOnlyEdge(edgeIt->second)) {
+        selection.next.reset();
+        return selection;
+    }
+    if (outNextEdge != nullptr) *outNextEdge = &edgeIt->second;
     return selection;
 }
 
@@ -122,9 +130,9 @@ TrackFrame EvaluateAtRest(const TrackEdge& edge, double s, int direction) {
     const TrackNodeSample& b = edge.spline[bracket.lowerIndex + 1];
     const float t = bracket.t;
 
-    frame.pos = a.pos + (b.pos - a.pos) * t;
-    frame.tangent = (a.tangent + (b.tangent - a.tangent) * t).Normalized();
-    frame.up = (a.up + (b.up - a.up) * t).Normalized();
+    frame.pos = rs::core::Vec3::Lerp(a.pos, b.pos, t);
+    frame.tangent = rs::core::Vec3::Lerp(a.tangent, b.tangent, t).Normalized();
+    frame.up = rs::core::Vec3::Lerp(a.up, b.up, t).Normalized();
     frame.cant = std::lerp(a.cant, b.cant, t);
 
     if (direction < 0) frame.tangent = frame.tangent * -1.0f;

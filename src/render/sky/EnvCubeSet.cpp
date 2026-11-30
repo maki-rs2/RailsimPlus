@@ -29,31 +29,29 @@ bool ToDxgiFormat(EnvTexelFormat format, DXGI_FORMAT& out) {
 
 // 読み済みデータが、GPUへ上げられる形か。失敗理由を返す(問題なければ空)。
 std::string ValidateImage(const EnvTextureData& data, bool expectCube, const char* label) {
-    if (!data.ok) return std::string(label) + ": " + (data.error.empty() ? "not loaded" : data.error);
+    if (!data.ok) return std::string(label) + ": " + (data.error.empty() ? "読み込めていません" : data.error);
     if (data.isCube != expectCube) {
-        return std::string(label) + (expectCube ? ": not a cube map" : ": cube map where a 2D texture is expected");
+        return std::string(label) + (expectCube ? ": キューブマップではありません" : ": 2Dテクスチャのはずが、キューブマップです");
     }
     const std::uint32_t expectedArray = expectCube ? kCubeFaceCount : 1u;
     if (data.width == 0 || data.height == 0 || data.mipLevels == 0 || data.arraySize != expectedArray) {
-        return std::string(label) + ": invalid size or array count";
+        return std::string(label) + ": サイズか配列数が不正です";
     }
     if (data.subresources.size() != static_cast<std::size_t>(data.arraySize) * data.mipLevels) {
-        return std::string(label) + ": subresource count mismatch";
+        return std::string(label) + ": サブリソース数が合いません";
     }
     for (const EnvTextureSubresource& sub : data.subresources) {
         if (sub.rowPitch == 0 || sub.slicePitch == 0 || sub.offset + sub.slicePitch > data.bytes.size()) {
-            return std::string(label) + ": subresource out of range";
+            return std::string(label) + ": サブリソースが範囲外です";
         }
     }
     DXGI_FORMAT unused = DXGI_FORMAT_UNKNOWN;
-    if (!ToDxgiFormat(data.format, unused)) return std::string(label) + ": unsupported format";
+    if (!ToDxgiFormat(data.format, unused)) return std::string(label) + ": 未対応のフォーマットです";
     return {};
 }
 
-// 1枚をGPUテクスチャにして、アップロードを upload へ積み、SRVを書く。
-bool CreateAndQueue(ID3D12Device* device, DirectX::ResourceUploadBatch& upload, const EnvTextureData& data,
-                    bool isCube, D3D12_CPU_DESCRIPTOR_HANDLE srvCpu, ComPtr<ID3D12Resource>& out) {
-    DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
+bool CreateTexture(ID3D12Device* device, const EnvTextureData& data,
+                   DXGI_FORMAT& format, ComPtr<ID3D12Resource>& out) {
     if (!ToDxgiFormat(data.format, format)) return false;
 
     D3D12_HEAP_PROPERTIES heap = {};
@@ -71,6 +69,11 @@ bool CreateAndQueue(ID3D12Device* device, DirectX::ResourceUploadBatch& upload, 
         return false;
     }
 
+    return true;
+}
+
+void QueueTextureUpload(DirectX::ResourceUploadBatch& upload, const EnvTextureData& data,
+                        ID3D12Resource* texture) {
     std::vector<D3D12_SUBRESOURCE_DATA> subresources(data.subresources.size());
     for (std::size_t i = 0; i < subresources.size(); ++i) {
         const EnvTextureSubresource& sub = data.subresources[i];
@@ -78,10 +81,13 @@ bool CreateAndQueue(ID3D12Device* device, DirectX::ResourceUploadBatch& upload, 
         subresources[i].RowPitch = static_cast<LONG_PTR>(sub.rowPitch);
         subresources[i].SlicePitch = static_cast<LONG_PTR>(sub.slicePitch);
     }
-    upload.Upload(out.Get(), 0, subresources.data(), static_cast<UINT>(subresources.size()));
-    upload.Transition(out.Get(), D3D12_RESOURCE_STATE_COPY_DEST,
+    upload.Upload(texture, 0, subresources.data(), static_cast<UINT>(subresources.size()));
+    upload.Transition(texture, D3D12_RESOURCE_STATE_COPY_DEST,
                       D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+}
 
+void CreateTextureSrv(ID3D12Device* device, const EnvTextureData& data, DXGI_FORMAT format,
+                       bool isCube, D3D12_CPU_DESCRIPTOR_HANDLE srvCpu, ID3D12Resource* texture) {
     D3D12_SHADER_RESOURCE_VIEW_DESC srv = {};
     srv.Format = format;
     srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
@@ -94,8 +100,7 @@ bool CreateAndQueue(ID3D12Device* device, DirectX::ResourceUploadBatch& upload, 
         srv.Texture2D.MostDetailedMip = 0;
         srv.Texture2D.MipLevels = data.mipLevels;
     }
-    device->CreateShaderResourceView(out.Get(), &srv, srvCpu);
-    return true;
+    device->CreateShaderResourceView(texture, &srv, srvCpu);
 }
 
 } // namespace
@@ -161,19 +166,24 @@ bool EnvCubeSet::Upload(const EnvCubeImages& images) {
         bool created = true;
         for (std::uint32_t i = 0; i < kSrvCount && created; ++i) {
             const bool isCube = i != kSrvCount - 1;
-            created = CreateAndQueue(impl_->device, upload, *sources[i], isCube, srvCpu, impl_->textures[i]);
+            DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
+            created = CreateTexture(impl_->device, *sources[i], format, impl_->textures[i]);
+            if (created) {
+                QueueTextureUpload(upload, *sources[i], impl_->textures[i].Get());
+                CreateTextureSrv(impl_->device, *sources[i], format, isCube, srvCpu, impl_->textures[i].Get());
+            }
             srvCpu.ptr += impl_->srvStride;
         }
         // 失敗しても積んだ分は流してから資源を捨てる(アップロード中の資源を解放しない)。
         std::future<void> finished = upload.End(impl_->queue);
         finished.get();
         if (!created) {
-            impl_->lastError = "failed to create a GPU texture";
+            impl_->lastError = "GPUテクスチャを作れませんでした";
             Clear();
             return false;
         }
     } catch (const std::exception& e) {
-        impl_->lastError = std::string("upload failed: ") + e.what();
+        impl_->lastError = std::string("アップロードに失敗しました: ") + e.what();
         Clear();
         return false;
     }

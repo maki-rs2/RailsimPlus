@@ -20,6 +20,7 @@
 #include "BlockSignalCleanupCommand.h"
 #include "PlacementEditCommand.h"
 #include "PlacementOverlayCommand.h"
+#include "../../world/alignment/TrackTraversal.h"
 
 namespace rs::editor {
 
@@ -111,20 +112,19 @@ bool Editor::DematerializeSelectedEdgeFolder(const std::string& folderUtf8) {
 }
 
 void Editor::AddManualPlacement(const Guid& edge, double s, const std::string& folderUtf8,
-                                bool keepUpright, float verticalOffsetM,
+                                float verticalOffsetM,
                                 std::vector<rs::world::MaterializeSnapshot> snapshots) {
     PlacementEditCommand::Request request;
     request.kind = PlacementEditCommand::Kind::Add;
     request.edge = edge;
     request.s = s;
     request.folderUtf8 = folderUtf8;
-    request.keepUpright = keepUpright;
     request.verticalOffsetM = verticalOffsetM;
     if (ExecutePlacementEdit(std::move(snapshots), std::move(request))) NotePlaced();
 }
 
 void Editor::MovePlacementTo(const Guid& edge, double oldS, const std::string& folderUtf8,
-                             double newS, bool keepUpright, float verticalOffsetM,
+                             double newS,
                              float oldLateralOffsetM, float newLateralOffsetM,
                              std::vector<rs::world::MaterializeSnapshot> snapshots) {
     PlacementEditCommand::Request request;
@@ -134,16 +134,14 @@ void Editor::MovePlacementTo(const Guid& edge, double oldS, const std::string& f
     request.folderUtf8 = folderUtf8;
     request.newEdge = edge;
     request.newS = newS;
-    request.keepUpright = keepUpright;
-    request.verticalOffsetM = verticalOffsetM;
     request.oldLateralOffsetM = oldLateralOffsetM;
     request.newLateralOffsetM = newLateralOffsetM;
     ExecutePlacementEdit(std::move(snapshots), std::move(request));
 }
 
 void Editor::MovePlacementTo(const Guid& oldEdge, double oldS, const std::string& folderUtf8,
-                             const Guid& newEdge, double newS, bool keepUpright,
-                             float verticalOffsetM, float oldLateralOffsetM,
+                             const Guid& newEdge, double newS,
+                             float oldLateralOffsetM,
                              float newLateralOffsetM, int newDir,
                              std::vector<rs::world::MaterializeSnapshot> snapshots) {
     PlacementEditCommand::Request request;
@@ -153,8 +151,6 @@ void Editor::MovePlacementTo(const Guid& oldEdge, double oldS, const std::string
     request.folderUtf8 = folderUtf8;
     request.newEdge = newEdge;
     request.newS = newS;
-    request.keepUpright = keepUpright;
-    request.verticalOffsetM = verticalOffsetM;
     request.oldLateralOffsetM = oldLateralOffsetM;
     request.newLateralOffsetM = newLateralOffsetM;
     request.newDir = newDir;
@@ -169,7 +165,9 @@ bool Editor::ConnectWireSpan(const WirePointRef& pointA, const WirePointRef& poi
     request.wirePointA = pointA;
     request.wirePointB = pointB;
     request.lineFolderUtf8 = lineFolderUtf8;
-    return ExecutePlacementEdit(std::move(snapshots), std::move(request));
+    if (!ExecutePlacementEdit(std::move(snapshots), std::move(request))) return false;
+    NotePlaced();
+    return true;
 }
 
 bool Editor::DisconnectWireSpan(const WirePointRef& pointA, const WirePointRef& pointB,
@@ -178,7 +176,9 @@ bool Editor::DisconnectWireSpan(const WirePointRef& pointA, const WirePointRef& 
     request.kind = PlacementEditCommand::Kind::DisconnectWire;
     request.wirePointA = pointA;
     request.wirePointB = pointB;
-    return ExecutePlacementEdit(std::move(snapshots), std::move(request));
+    if (!ExecutePlacementEdit(std::move(snapshots), std::move(request))) return false;
+    NoteRemoved();
+    return true;
 }
 
 void Editor::RemoveSelectedEdge(rs::world::WarpLinkTable* warpLinks, std::size_t sceneIndex) {
@@ -270,18 +270,21 @@ bool Editor::SplitEdgeAt(const Guid& edgeGuid, double s) {
             const auto centerIt = graph.edges.find(centerlineGuid);
             if (centerIt == graph.edges.end()) return false;
             if (it->second.spline.empty() || centerIt->second.spline.empty()) return false;
-            const double lenMember = static_cast<double>(it->second.spline.back().s);
-            const double lenCenter = static_cast<double>(centerIt->second.spline.back().s);
+            const double lenMember = rs::world::EdgeLength(it->second);
+            const double lenCenter = rs::world::EdgeLength(centerIt->second);
             if (lenMember <= rs::core::kDegenerateVectorEps) return false;
             sCenter = s * (lenCenter / lenMember);
         }
-        return SplitCenterlineGroupAt(*this, centerlineGuid, sCenter);
+        if (!SplitCenterlineGroupAt(*this, centerlineGuid, sCenter)) return false;
+        NotePlaced();
+        return true;
     }
 
     if (rs::world::CheckEdgeSplit(graph, it->second, s) != rs::world::EdgeSplitRefusal::None)
         return false;
 
     if (!ExecuteCommand(std::make_unique<SplitEdgeCommand>(edgeGuid, s, manualOverlay))) return false;
+    NotePlaced();
 
     // selectedEdgeが既にedgeGuidの場合SelectEdge()自体はガード(edge不変)で添字を
     // リセットしないため、分割後は明示的にリセットする(区間選択添字は

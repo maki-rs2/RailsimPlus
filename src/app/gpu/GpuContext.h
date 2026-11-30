@@ -12,7 +12,6 @@
 #include <dxgi1_6.h>
 #include <wrl/client.h>
 
-#include <ResourceUploadBatch.h>
 
 #include <algorithm>
 #include <cstddef>
@@ -25,6 +24,7 @@
 #include "GpuFrameTimer.h"
 #include "../../render/rhi/CommandList.h"
 #include "../../render/rhi/RetirementQueue.h"
+#include "../../render/rhi/NativeTypes.h"
 
 namespace rs::app {
 
@@ -33,8 +33,8 @@ using Microsoft::WRL::ComPtr;
 // スワップチェーンのバッファ数と背面バッファフォーマット。App.h/FrameRenderer
 // 双方から参照される基礎定数のため、GpuContext.h を正典とする。
 constexpr UINT kFrameCount = 2;
-constexpr DXGI_FORMAT kBackBufferFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
-constexpr DXGI_FORMAT kBackBufferRtvFormat = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+constexpr rs::rhi::GpuFormat kBackBufferFormat = rs::rhi::kGpuFormatRgba8Unorm;
+constexpr rs::rhi::GpuFormat kBackBufferRtvFormat = rs::rhi::kGpuFormatRgba8UnormSrgb;
 
 // 背景のクリア色(sRGBのエンコード値)。バックバッファへそのまま書く色で、HDRシーンターゲットの
 // クリア値はこれをリニアへ変換したもの(トーンマップをパススルーにすると同じバイト値が出る)。
@@ -83,9 +83,9 @@ public:
     void SetVSync(bool enabled) { vsync_ = enabled; }
     bool VSyncEnabled() const { return vsync_; }
 
-    ID3D12Device* Device() const { return device_.Get(); }
-    ID3D12CommandQueue* Queue() const { return queue_.Get(); }
-    ID3D12DescriptorHeap* SrvHeap() const { return srvHeap_.Get(); }
+    rs::rhi::GpuDevice* Device() const { return device_.Get(); }
+    rs::rhi::GpuCommandQueue* Queue() const { return queue_.Get(); }
+    rs::rhi::GpuDescriptorHeap* SrvHeap() const { return srvHeap_.Get(); }
     UINT SrvStride() const { return srvStride_; }
     UINT Width() const { return width_; }
     UINT Height() const { return height_; }
@@ -107,18 +107,19 @@ public:
     // 3パス描画の記録先。App::LoadModel/UploadMeshToGpu等の単発アップロードと
     // App::Render の両方が、このフレームの cmdAlloc をReset()してから使う
     // 共有コマンドリスト。
-    ID3D12GraphicsCommandList* ResetCmdList();
-    ID3D12GraphicsCommandList* CmdList() const { return cmdList_.Get(); }
+    rs::rhi::GpuCommandList* ResetCmdList();
+    rs::rhi::GpuCommandList* CmdList() const { return cmdList_.Get(); }
 
     // ResetCmdList()で開いたコマンドリストをClose()してキューへExecuteする
     // (待機はしない。呼び出し側が別途WaitForGpu()/フェンス待機を行う想定。
     // FrameRenderer::UploadMeshToGpu等、単発アップロード側が使う)。
-    void CloseAndExecuteCmdList();
+    void CloseCmdList();
+    void ExecuteCmdList();
 
     struct FrameTargets {
-        ID3D12GraphicsCommandList* cmdList;
-        D3D12_CPU_DESCRIPTOR_HANDLE sceneRtv;
-        D3D12_CPU_DESCRIPTOR_HANDLE uiRtv;
+        rs::rhi::GpuCommandList* cmdList;
+        rs::rhi::GpuCpuDescriptorHandle sceneRtv;
+        rs::rhi::GpuCpuDescriptorHandle uiRtv;
         UINT frameIndex;
         GpuFrameTimer* timer; // パス別GPU計測(性能調査用)。Init失敗時も非null(全メソッドが何もしない)
     };
@@ -126,9 +127,9 @@ public:
     // PRESENT->RENDER_TARGETへバリアし、RTV/DSVを設定してクリアし、
     // ビューポート/シザー/SRVヒープを設定する。dsv.ptr==0ならDSVクリアを
     // スキップする(深度バッファ未作成時)。
-    FrameTargets BeginFrame(D3D12_CPU_DESCRIPTOR_HANDLE dsv);
+    FrameTargets BeginFrame(rs::rhi::GpuCpuDescriptorHandle dsv);
 
-    // 3Dパス記録(+ImGui記録)が終わった後に呼ぶ: ヘッドレス読み戻し(要求時)→
+    // 3DとUIのパス記録が終わった後に呼ぶ: ヘッドレス読み戻し(要求時)→
     // RENDER_TARGET->PRESENTへバリア→Close/Execute→Present→(読み戻し要求時は
     // GPU完了待ち+Map)→デバッグレイヤーのメッセージをspdlogへ転送→次フレームへ。
     void EndFrame();
@@ -163,7 +164,7 @@ public:
     template <typename Fn>
     void RunUploadCommands(Fn&& fn, UploadCompletion completion = UploadCompletion::Wait) {
         try {
-            DirectX::ResourceUploadBatch upload(device_.Get());
+            rs::rhi::GpuUploadBatch upload(device_.Get());
             upload.Begin();
             fn(device_.Get(), upload);
             std::future<void> finished = upload.End(queue_.Get());
@@ -188,7 +189,7 @@ public:
         std::future<void> previous;
         for (size_t begin = 0; begin < itemCount; begin += safeItemsPerBatch) {
             const size_t end = std::min(begin + safeItemsPerBatch, itemCount);
-            RunUploadCommands([&](ID3D12Device* device, DirectX::ResourceUploadBatch& upload) {
+            RunUploadCommands([&](rs::rhi::GpuDevice* device, rs::rhi::GpuUploadBatch& upload) {
                 fn(device, upload, begin, end);
             }, UploadCompletion::NoWait);
             std::future<void> finished = std::move(pendingUploads_.back());
@@ -220,30 +221,34 @@ private:
     // ロストを記録する(初回だけ、hr と GetDeviceRemovedReason と DRED をログへ出す)。
     void MarkDeviceLost(const char* where, HRESULT hr);
     rs::rhi::RetirementQueue retirements_;
-    bool CreateDeviceAndSwapChain(HWND hwnd, UINT width, UINT height,
-                                  UINT srvHeapDescriptorCount);
+    bool CreateDeviceContext();
+    bool CreateCommandQueue();
+    bool CreateSwapChain(HWND hwnd, UINT width, UINT height);
+    bool CreateDescriptorHeaps(UINT srvHeapDescriptorCount);
+    bool CreateCommandResources();
+    bool CreateSyncResources();
     bool CreateRenderTargets();
     void MoveToNextFrame();
     void ReleaseFinishedUploads();
     void DrainInfoQueue();
     void LogUploadFailure(const char* what);
-    // DXGI device lost検出時にDRED(オートブレッドクラム+ページフォルト情報)を
+    // デバイス消失(device lost)の検出時にDRED(オートブレッドクラム+ページフォルト情報)を
     // spdlog::criticalへ出力する。
     void LogDredOutput();
 
     // std::asyncのfutureは破棄時に完了を待つので、終わるまでここで持つ。
     std::vector<std::future<void>>    pendingUploads_;
-    ComPtr<IDXGIFactory6>             factory_;
-    ComPtr<ID3D12Device>              device_;
-    ComPtr<ID3D12InfoQueue>           infoQueue_; // デバッグレイヤーのメッセージをspdlogへ転送する用(Debugビルドのみ)
-    ComPtr<ID3D12CommandQueue>        queue_;
-    ComPtr<IDXGISwapChain3>           swapChain_;
-    ComPtr<ID3D12DescriptorHeap>      rtvHeap_;
-    ComPtr<ID3D12DescriptorHeap>      srvHeap_;
-    ComPtr<ID3D12Resource>            backBuffers_[kFrameCount];
-    ComPtr<ID3D12CommandAllocator>    cmdAlloc_[kFrameCount];
-    ComPtr<ID3D12GraphicsCommandList> cmdList_;
-    ComPtr<ID3D12Fence>               fence_;
+    ComPtr<rs::rhi::GpuFactory>             factory_;
+    ComPtr<rs::rhi::GpuDevice>              device_;
+    ComPtr<rs::rhi::GpuInfoQueue>           infoQueue_; // デバッグレイヤーのメッセージをspdlogへ転送する用(Debugビルドのみ)
+    ComPtr<rs::rhi::GpuCommandQueue>        queue_;
+    ComPtr<rs::rhi::GpuSwapChain>           swapChain_;
+    ComPtr<rs::rhi::GpuDescriptorHeap>      rtvHeap_;
+    ComPtr<rs::rhi::GpuDescriptorHeap>      srvHeap_;
+    ComPtr<rs::rhi::GpuResource>            backBuffers_[kFrameCount];
+    ComPtr<rs::rhi::GpuCommandAllocator>    cmdAlloc_[kFrameCount];
+    ComPtr<rs::rhi::GpuCommandList> cmdList_;
+    ComPtr<rs::rhi::GpuFence>               fence_;
     HANDLE                            fenceEvent_ = nullptr;
     UINT64                            fenceValues_[kFrameCount] = {};
     UINT64                            nextFenceValue_ = 1; // キュー全体で単調増加する唯一のフェンス値カウンタ
@@ -261,7 +266,7 @@ private:
 
     // バックバッファのコピーをREADBACKバッファへ記録する(GpuContextCapture.cpp)。
     // バックバッファはRENDER_TARGET状態であること。
-    void RecordCaptureCopy(ID3D12GraphicsCommandList* cmdList);
+    void RecordCaptureCopy(rs::rhi::GpuCommandList* cmdList);
     // GPU完了待ち+Mapしてcaptured_へ格納し、要求を下ろす(Present後に呼ぶ)。
     void ReadBackCapture();
 
@@ -269,8 +274,8 @@ private:
     bool captureRequested_ = false;
     bool captureRecorded_ = false; // 今回の要求でコピーを記録済みか
     BackBufferCaptureStage captureStage_ = BackBufferCaptureStage::AfterUi;
-    ComPtr<ID3D12Resource> captureBuf_;
-    D3D12_PLACED_SUBRESOURCE_FOOTPRINT captureLayout_ = {};
+    ComPtr<rs::rhi::GpuResource> captureBuf_;
+    rs::rhi::GpuPlacedFootprint captureLayout_ = {};
     struct CapturedFrame {
         bool                 valid = false;
         std::vector<uint8_t> pixels; // RGBA8、rowPitch詰め(パディング込み)

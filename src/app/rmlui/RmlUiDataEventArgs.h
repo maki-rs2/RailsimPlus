@@ -5,6 +5,7 @@
 
 #include <cstddef>
 
+#include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/Types.h>
 
 namespace rs::app::rmlui {
@@ -21,6 +22,11 @@ T EventArgumentAt(const Rml::VariantList& arguments, std::size_t index, T fallba
 template <typename T>
 T FirstEventArgument(const Rml::VariantList& arguments, T fallback) {
     return EventArgumentAt<T>(arguments, 0, fallback);
+}
+
+// チェックボックスの要素が checked か。要素が無ければ false。
+inline bool IsChecked(const Rml::Element* element) {
+    return element != nullptr && element->HasAttribute("checked");
 }
 
 } // namespace rs::app::rmlui

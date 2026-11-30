@@ -23,7 +23,6 @@ namespace rs::app {
 
 class App;
 class CameraController;
-class MainWindow;
 struct LayoutDocumentState;
 class UpdateChecker;
 class UpdateDownloader;
@@ -37,8 +36,8 @@ struct GameSettingsRefs {
     rs::sim::AudioEngine& audioEngine;
     LayoutDocumentState& document;
     UpdateChecker* updateChecker = nullptr;
-    // 全画面表示の切り替え先。nullptrなら設定の保存だけ行う。
-    MainWindow* mainWindow = nullptr;
+    // 全画面表示の切り替え。空なら設定の保存だけ行う。
+    std::function<void(bool)> setFullscreen;
     // キー再割当の反映先。nullptrなら設定の保存だけ行う。
     input::InputSource* inputSource = nullptr;
     // アプリ内更新のダウンロード。nullptrなら「更新する」はダウンロードページを開く。
@@ -51,14 +50,6 @@ struct GameSettingsViewModel {
     Language language = Language::Japanese;
     // UIテーマ名(ユーザー設定の値そのまま。空や不明な名前の解決は画面側)。
     std::string uiTheme;
-    int year = 0;
-    int month = 0;
-    int day = 0;
-    int dayOfWeek = 0;
-    int hour = 0;
-    int minute = 0;
-    int second = 0;
-    float timeScale = 0.0f;
     int earthRotationMode = 0;
     int earthRevolutionMode = 0;
     std::string layoutSaveDirectory;
@@ -86,7 +77,6 @@ public:
     void CancelUpdateDownload();
     // 準備ができているときだけ、終了の流れを始める。
     void RestartForUpdate();
-    void ResetCamera();
     void SetTimeScale(float scale);
     // 日付と時刻(時・分。秒は0)を設定する。日付が存在するかは呼び出し側が確かめておくこと。
     void SetDateTime(const rs::world::DateParts& date, int hour, int minute);
@@ -94,6 +84,7 @@ public:
     void SetFullscreen(bool enabled);
     // 俯瞰カメラの視点操作を設定へ保存する。カメラへは毎フレーム設定の値から反映される。同じ値なら何もしない。
     void SetViewOperation(ViewOperationMode mode);
+    void SetCameraFollowRotation(CameraFollowRotationMode mode);
     void SetEarthRotationMode(int mode);
     void SetEarthRevolutionMode(int mode);
     void SetLayoutSaveDirectory(const std::string& directoryUtf8);

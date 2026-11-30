@@ -22,14 +22,14 @@ nlohmann::json WarpLinkTableToJson(const WarpLinkTable& table) {
 WarpLinkTable WarpLinkTableFromJson(const nlohmann::json& json, size_t sceneCount) {
     WarpLinkTable result;
     if (!json.is_array()) {
-        spdlog::warn("[warp_link_table_serialize] warps is not an array; skipping it.");
+        spdlog::warn("[warp_link_table_serialize] warpsが配列ではないため、飛ばします");
         return result;
     }
 
     for (const nlohmann::json& item : json) {
         try {
             if (!item.is_object()) {
-                spdlog::warn("[warp_link_table_serialize] warp entry is not an object; skipping it.");
+                spdlog::warn("[warp_link_table_serialize] ワープのエントリがオブジェクトではないため、飛ばします");
                 continue;
             }
 
@@ -42,13 +42,12 @@ WarpLinkTable WarpLinkTableFromJson(const nlohmann::json& json, size_t sceneCoun
                 GuidFromJson(item.at("nodeB")),
             };
             if (endpointA.sceneIndex >= sceneCount || endpointB.sceneIndex >= sceneCount) {
-                spdlog::warn("[warp_link_table_serialize] warp entry references a scene outside the layout; "
-                             "skipping it.");
+                spdlog::warn("[warp_link_table_serialize] ワープのエントリがレイアウト外のSceneを参照しているため、飛ばします");
                 continue;
             }
             result.AddLink(endpointA, endpointB);
         } catch (const nlohmann::json::exception&) {
-            spdlog::warn("[warp_link_table_serialize] warp entry is invalid; skipping it.");
+            spdlog::warn("[warp_link_table_serialize] ワープのエントリが不正なため、飛ばします");
         }
     }
     return result;

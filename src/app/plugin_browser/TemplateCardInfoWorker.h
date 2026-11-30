@@ -9,10 +9,13 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <string>
 #include <vector>
 
 #include "../../platform/thread/WorkerThread.h"
 #include "TemplateCardInfo.h"
+#include "BrowserProfileCatalog.h"
 
 namespace rs::app::plugin_browser {
 
@@ -34,6 +37,13 @@ class TemplateCardInfoWorker {
 public:
     // parse が空なら、本物の ParseTrainGroupTemplateFile を使う。
     explicit TemplateCardInfoWorker(TemplateParseFunc parse = {});
+    ~TemplateCardInfoWorker();
+
+    // 保存先の列挙とカード情報の取得を進める。ファイルの読み取りは各ワーカーへ渡す。
+    void Tick(BrowserProfile profile, const std::vector<std::string>& roots, std::uint64_t generation);
+    void Reload() { reload_ = true; }
+    const std::vector<BrowserTemplateCard>& Cards() const { return cards_; }
+    std::uint64_t Revision() const { return revision_; }
 
     // 新しい回を始める。処理を始めていない古い要求は捨て、返した番号の結果だけが Drain で届く。
     std::uint64_t Begin();
@@ -45,10 +55,25 @@ public:
 
 private:
     TemplateCardInfoResult Process(const TemplateCardInfoRequest& request) const;
+    struct ListRequest;
+    struct ListResult;
+    void StartList();
+    void PollList();
+    void PollInfo();
 
     TemplateParseFunc parse_;
     mutable TemplateCardInfoCache cache_;
     std::uint64_t round_ = 0; // 描画スレッドだけが触る
+    BrowserProfile profile_ = BrowserProfile::None;
+    std::string root_;
+    std::vector<std::string> roots_;
+    std::uint64_t generation_ = 0;
+    std::uint64_t listRound_ = 0;
+    std::uint64_t revision_ = 0;
+    bool pending_ = false;
+    bool reload_ = false;
+    std::vector<BrowserTemplateCard> cards_;
+    std::unique_ptr<rs::platform_thread::WorkerThread<ListRequest, ListResult>> listWorker_;
     // ワーカーは他のメンバが揃ってから起動するため、最後に置く。
     rs::platform_thread::WorkerThread<TemplateCardInfoRequest, TemplateCardInfoResult> worker_;
 };

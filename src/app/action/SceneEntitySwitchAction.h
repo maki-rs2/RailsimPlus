@@ -44,7 +44,7 @@ public:
     SceneEntitySwitchViewModel ViewModel() const;
 
     // idがスイッチ編集の対象として今も残っているか(SceneRegistryの個体、または信号モデル)。
-    // パネルを開いたままにするかの判定で、ImGui版とRmlUi版が共用する。
+    // パネルを開いたままにするかの判定に使う。
     static bool TargetExists(const rs::world::Guid& entityId, const rs::world::SceneRegistry& sceneRegistry,
                              const SceneRenderer& sceneRenderer);
 

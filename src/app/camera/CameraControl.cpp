@@ -11,9 +11,6 @@
 namespace rs::app {
 
 namespace {
-// 左・中ボタンを押してから、これだけ(px)動いたらクリックでなくドラッグとして基準点の移動を始める。
-constexpr int kMoveDragStartPx = 4;
-
 // 水平面内の画面の前方と右。移動はピッチに影響しない(マップエディタ流)。
 // eyePos は target + distance*(sinYaw,·,cosYaw) でカメラが+yaw側に立つため、
 // 画面の前方(視線方向)はその逆向き -(sin,cos) になる。
@@ -46,9 +43,11 @@ void CameraController::ResetActive() {
 
 void CameraController::FlyTo(const rs::core::Vec3& target) {
     const CameraTuning& tuning = CameraTuning::Embedded();
-    flyToFrom_[0] = fly.target[0];
-    flyToFrom_[1] = fly.target[1];
-    flyToFrom_[2] = fly.target[2];
+    // 描画用の基準点から始める。寄っている間は描画用の値を直接動かすので、fly.target から始めると、
+    // 指数の遅れが残っていた分だけ最初のフレームで飛ぶ。
+    flyToFrom_[0] = smoothed_.target[0];
+    flyToFrom_[1] = smoothed_.target[1];
+    flyToFrom_[2] = smoothed_.target[2];
     flyToGoal_[0] = target.x;
     flyToGoal_[1] = target.y;
     flyToGoal_[2] = target.z;
@@ -62,25 +61,6 @@ void CameraController::FlyTo(const rs::core::Vec3& target) {
         std::clamp(seconds, static_cast<double>(tuning.flyToMinSeconds), static_cast<double>(tuning.flyToMaxSeconds)));
     flyToElapsedSeconds_ = 0.0f;
     flyToActive_ = true;
-}
-
-void CameraController::BeginFollow(const rs::world::TrainId& trainId, const rs::core::Vec3& anchor) {
-    FlyTo(anchor);
-    followTrainId_ = trainId;
-}
-
-void CameraController::UpdateFollow(const rs::core::Vec3& anchor) {
-    if (!IsFollowing()) return;
-    if (flyToActive_) {
-        // 寄っている間は、動き続ける追跡先へ向けて目標を取り直す。
-        flyToGoal_[0] = anchor.x;
-        flyToGoal_[1] = anchor.y;
-        flyToGoal_[2] = anchor.z;
-        return;
-    }
-    fly.target[0] = anchor.x;
-    fly.target[1] = anchor.y;
-    fly.target[2] = anchor.z;
 }
 
 void CameraController::ClampTargetToSurface(const rs::world::SurfaceBounds& bounds) {
@@ -105,7 +85,10 @@ void CameraController::Ease(float dt) {
     const float moveF = easeFactor(tuning.moveRate, dt);
     const float fovF = easeFactor(tuning.fovRate, dt);
 
-    // FlyTo の移動は、fly.target を補間値へ進める(描画側の追従は下の指数のまま通す)。
+    // FlyTo の移動は、fly.target と描画用の基準点の両方を補間値へ進める。smoothstep だけで
+    // 動き出しと止まり際はなめらかなので、指数を重ねない(重ねると終わりに遅れが残り、追跡へ
+    // 切り替わって基準点を直接合わせたときに飛ぶ)。
+    const bool flyToMoved = flyToActive_;
     if (flyToActive_) {
         flyToElapsedSeconds_ += dt;
         const float progress = std::min(flyToElapsedSeconds_ / flyToDurationSeconds_, 1.0f);
@@ -120,8 +103,9 @@ void CameraController::Ease(float dt) {
     smoothed_.pitch += (fly.pitch - smoothed_.pitch) * rotF;
     smoothed_.roll = fly.roll;
     smoothed_.distance += (fly.distance - smoothed_.distance) * zoomF;
+    const float targetF = flyToMoved ? 1.0f : moveF;
     for (int i = 0; i < 3; ++i) {
-        smoothed_.target[i] += (fly.target[i] - smoothed_.target[i]) * moveF;
+        smoothed_.target[i] += (fly.target[i] - smoothed_.target[i]) * targetF;
     }
     smoothed_.fieldOfView += (fly.fieldOfView - smoothed_.fieldOfView) * fovF;
 }
@@ -160,7 +144,7 @@ bool CameraController::EndMoveDrag(rs::app::input::PointerButton button) {
 bool CameraController::OnLeftDown(int x, int y, bool shiftDown) {
     // Shift+左ドラッグ = 垂直(高さ調節)。Shift非押下は、水平の移動に使う設定のときだけ受け付ける。
     // どちらでもない左クリックはエディタ操作等に譲るため、ここでは何も始めない。
-    if (!shiftDown && !leftDragMovesTarget) return false;
+    if (shiftDown ? !shiftLeftDragMovesTarget : !leftDragMovesTarget) return false;
     BeginMoveDrag(rs::app::input::PointerButton::Left, x, y, shiftDown);
     return true;
 }
@@ -175,26 +159,54 @@ bool CameraController::OnMiddleDown(int x, int y, bool shiftDown) {
 
 bool CameraController::OnMiddleUp() { return EndMoveDrag(rs::app::input::PointerButton::Middle); }
 
-void CameraController::ApplyMoveDrag(float dx, float dy, bool fastDown) {
+void CameraController::ApplyMoveDrag(double dx, double dy, bool vertical, bool fastDown, double distanceMeters) {
     const CameraTuning& tuning = CameraTuning::Embedded();
-    const float scale = std::max(fly.distance, tuning.viewDistMoveMinMeters) * tuning.viewDragPerPixel *
-                        (fastDown ? tuning.viewDragFastMultiplier : 1.0f);
-    if (moveDragVertical_) {
+    const double scale = distanceMeters * static_cast<double>(tuning.viewDragPerPixel) *
+                        (fastDown ? static_cast<double>(tuning.viewDragFastMultiplier) : 1.0);
+    if (vertical) {
         // dxは無視し、上ドラッグで上昇する。
-        fly.target[1] -= dy * scale;
+        fly.target[1] = static_cast<float>(static_cast<double>(fly.target[1]) - dy * scale);
         return;
     }
     // 右へドラッグすると注目点が画面の右へ、上へドラッグすると前へ動く。
     const HorizontalAxes axes = HorizontalAxesFromYaw(fly.yaw);
-    fly.target[0] += (axes.right[0] * dx - axes.forward[0] * dy) * scale;
-    fly.target[2] += (axes.right[2] * dx - axes.forward[2] * dy) * scale;
+    fly.target[0] = static_cast<float>(static_cast<double>(fly.target[0]) + (axes.right[0] * dx - axes.forward[0] * dy) * scale);
+    fly.target[2] = static_cast<float>(static_cast<double>(fly.target[2]) + (axes.right[2] * dx - axes.forward[2] * dy) * scale);
+}
+
+void CameraController::ApplyRotateDrag(double dx, double dy) {
+    const CameraTuning& tuning = CameraTuning::Embedded();
+    fly.yaw = static_cast<float>(static_cast<double>(fly.yaw) + dx * tuning.flyMouseSensitivity);
+    const double pitch = static_cast<double>(fly.pitch) + dy * tuning.flyMouseSensitivity;
+    fly.pitch = static_cast<float>(std::clamp(pitch, -static_cast<double>(tuning.flyPitchLimitRadians),
+                                            static_cast<double>(tuning.flyPitchLimitRadians)));
+}
+
+void CameraController::CancelPointerDrags() {
+    rotating_ = false;
+    moveDrag_ = MoveDragPhase::None;
+}
+
+void CameraController::ApplyLayingPointerDelta(const input::InputSource& input) {
+    const input::PointerDelta delta = input.RelativePointerDelta();
+    if (delta.x == 0.0 && delta.y == 0.0) return;
+    const input::PointerButton rotateButton = input.ButtonFor(input::PointerAction::CameraRotate);
+    if (input.ButtonHeld(rotateButton) || input.ButtonReleased(rotateButton)) {
+        CancelFlyToUnlessFollowing();
+        ApplyRotateDrag(delta.x, delta.y);
+        return;
+    }
+    CancelFlyTo();
+    const bool vertical = input.MatchesPointer(input::PointerAction::CameraHeight);
+    const bool fast = !vertical && input.MatchesPointer(input::PointerAction::CameraDash);
+    ApplyMoveDrag(delta.x, delta.y, vertical, fast, static_cast<double>(fly.distance));
 }
 
 void CameraController::OnMouseMove(int x, int y, bool fastDown) {
     if (moveDrag_ == MoveDragPhase::Pending) {
         const int moveX = x - lastDragPos_.x;
         const int moveY = y - lastDragPos_.y;
-        if (moveX * moveX + moveY * moveY < kMoveDragStartPx * kMoveDragStartPx) return;
+        if (moveX * moveX + moveY * moveY < kCameraDragStartPx * kCameraDragStartPx) return;
         // 開始時に飛ばないよう、基準位置を今の位置へ取り直す。
         moveDrag_ = MoveDragPhase::Moving;
         lastDragPos_.x = x;
@@ -208,19 +220,17 @@ void CameraController::OnMouseMove(int x, int y, bool fastDown) {
     } else {
         CancelFlyToUnlessFollowing();
     }
-    float dx = float(x - lastDragPos_.x);
-    float dy = float(y - lastDragPos_.y);
-    const CameraTuning& tuning = CameraTuning::Embedded();
+    const double dx = static_cast<double>(x - lastDragPos_.x);
+    const double dy = static_cast<double>(y - lastDragPos_.y);
     if (moving) {
         // ドラッグ開始後にShiftを離しても、ボタンを離すまでは押した時点の向き(水平/垂直)で続ける。
-        ApplyMoveDrag(dx, dy, fastDown);
+        const CameraTuning& tuning = CameraTuning::Embedded();
+        ApplyMoveDrag(dx, dy, moveDragVertical_, fastDown,
+                      static_cast<double>(std::max(fly.distance, tuning.viewDistMoveMinMeters)));
     } else {
         // 右ドラッグ = 基準点(target)を中心とした回転。ピボットは常にtargetなので
         // 特別な捕捉処理は不要で、yaw/pitchを更新するだけでよい。
-        fly.yaw += dx * tuning.flyMouseSensitivity;
-        fly.pitch += dy * tuning.flyMouseSensitivity;
-        if (fly.pitch > tuning.flyPitchLimitRadians) fly.pitch = tuning.flyPitchLimitRadians;
-        if (fly.pitch < -tuning.flyPitchLimitRadians) fly.pitch = -tuning.flyPitchLimitRadians;
+        ApplyRotateDrag(dx, dy);
     }
     lastDragPos_.x = x;
     lastDragPos_.y = y;
@@ -247,7 +257,7 @@ void CameraController::OnWheel(float delta, bool shiftDown) {
 }
 
 void CameraController::UpdateWasd(float dt, bool foreground, const rs::app::input::InputSource& input) {
-    // キー状態は入力Action層から取得する(デバイス境界はImGuiInputBridgeのみ)。
+    // キー状態は入力Action層から取得する(デバイス境界はWin32InputRecorderのみ)。
     // バックエンドはフォーカス時のみキーを受け取るためバックグラウンドでは反応しないが、
     // 念のため foreground ガードも残す。UIのキーボード捕捉はテキスト入力中の衝突回避。
     if (!input.AllowsKeyboard(rs::app::input::InputContext::View) || !foreground) return;
@@ -309,20 +319,7 @@ CameraView CameraController::BuildView() const {
     view.target[2] = smoothed_.target[2];
     view.renderDistance = renderDistance;
     view.fovYRadians = smoothed_.fieldOfView;
-    // world-upを視線まわりに回す。視線に平行な成分はLookAtで除かれる。
-    const double pitch = smoothed_.pitch;
-    const double yaw = smoothed_.yaw;
-    const rs::core::DVec3 forward{-std::cos(pitch) * std::sin(yaw), -std::sin(pitch),
-                                -std::cos(pitch) * std::cos(yaw)};
-    const rs::core::DVec3 worldUp{0.0, 1.0, 0.0};
-    const double sine = std::sin(static_cast<double>(smoothed_.roll));
-    const double cosine = std::cos(static_cast<double>(smoothed_.roll));
-    const rs::core::DVec3 rolledUp = rs::core::Add(
-        rs::core::Add(rs::core::Scale(worldUp, cosine), rs::core::Scale(rs::core::Cross(forward, worldUp), sine)),
-        rs::core::Scale(forward, rs::core::Dot(forward, worldUp) * (1.0 - cosine)));
-    view.up[0] = static_cast<float>(rolledUp.x);
-    view.up[1] = static_cast<float>(rolledUp.y);
-    view.up[2] = static_cast<float>(rolledUp.z);
+    smoothed_.Up(view.up);
     return view;
 }
 

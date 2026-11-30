@@ -8,7 +8,10 @@
 
 #include "../../editor/tool/Editor.h"
 #include "FormationBuilder.h"
+#include "MissingPluginCatalog.h"
 #include "PluginSelector.h"
+#include "PluginReferenceWalk.h"
+#include "../../plugins/load/PluginDefinitionLookup.h"
 #include "RailTieHeights.h"
 #include "../camera/CameraControl.h"
 #include "../ui/FormationPanel.h"
@@ -29,6 +32,27 @@ bool HasFormation(const PluginSelector& selector, const rs::world::Guid& formati
                        [&formationId](const Formation& formation) { return formation.guid == formationId; });
 }
 
+void CollectLayoutPluginWarnings(const LayoutApplyRefs& refs, std::vector<rs::core::LayoutWarning>& warnings) {
+    const ConstPluginReferenceContext context{refs.editor, refs.sceneRegistry, refs.session, refs.selector,
+                                               refs.importedWireSpans};
+    std::unordered_set<std::string> seen;
+    VisitPluginReferences(context, [&warnings, &seen](PluginReferenceSlot& slot) {
+        if (slot.folder.empty() || !seen.insert(PluginFolderKey(slot.folder)).second) return false;
+        const rs::legacy_pi::ParsedDefinitionResult parsed = rs::legacy_plugin::LoadPluginDefinition(slot.folder);
+        if (!parsed.ok) {
+            if (slot.site == PluginReferenceSite::SceneryEntity || slot.site == PluginReferenceSite::Environment) {
+                warnings.push_back(PluginLoadFailedWarning("読み込めないプラグインがあります", slot.folder, slot.folder));
+            }
+            return false;
+        }
+        for (rs::core::LayoutWarning warning : parsed.def.joint3dWarnings) {
+            warning.detail = slot.folder + ": " + warning.detail;
+            warnings.push_back(std::move(warning));
+        }
+        return false;
+    });
+}
+
 void RestoreTrainTags(const rs::world::TrainTagRegistrySnapshot& snapshot, const PluginSelector& selector,
                       rs::world::TrainTagRegistry& tagRegistry) {
     tagRegistry.ClearTags();
@@ -41,13 +65,13 @@ void RestoreTrainTags(const rs::world::TrainTagRegistrySnapshot& snapshot, const
     }
 }
 
-// reportedWarnings は読み込みの段階ですでにログへ出した警告。同じ車両を読み込みと適用で2回組み立てるので、
-// 同じ文言は出し直さない。
+// デコードと適用で同じ編成を組み立てるため、同じ対象の警告は一度だけ保持する。
 void ApplyFormationsFromJson(const nlohmann::json& defs, const nlohmann::json& selectedFormation,
-                             const std::vector<std::string>& reportedWarnings, PluginSelector& selector,
+                             std::vector<rs::core::LayoutWarning>& reportedWarnings, PluginSelector& selector,
                              rs::world::TrainTagRegistry& tagRegistry) {
     if (!defs.is_array()) {
-        spdlog::warn("[rsl_layout_serialize] formations is not an array; skipping it.");
+        reportedWarnings.push_back({"編成一覧の書式が正しくありません",
+                                    "formations", true});
         return;
     }
 
@@ -62,7 +86,8 @@ void ApplyFormationsFromJson(const nlohmann::json& defs, const nlohmann::json& s
         const size_t defIndex = selector.AddFormation(name, guid);
         const nlohmann::json cars = defJson.value("cars", nlohmann::json::array());
         if (!cars.is_array()) {
-            spdlog::warn("[rsl_layout_serialize] train definition '{}' has non-array cars; skipping them.", name);
+            reportedWarnings.push_back({"編成の車両一覧の書式が正しくありません",
+                                        name, true});
             continue;
         }
         for (const nlohmann::json& carJson : cars) {
@@ -71,12 +96,12 @@ void ApplyFormationsFromJson(const nlohmann::json& defs, const nlohmann::json& s
             if (carJson.contains("switchOptions")) {
                 switchOptions = carJson.at("switchOptions").get<std::vector<int32_t>>();
             }
-            std::vector<std::string> carWarnings;
+            std::vector<rs::core::LayoutWarning> carWarnings;
             AddFormationCar(selector, defIndex, plugin, carJson.value("reversed", false), switchOptions,
                             carWarnings);
-            for (const std::string& warning : carWarnings) {
+            for (const rs::core::LayoutWarning& warning : carWarnings) {
                 if (std::ranges::find(reportedWarnings, warning) != reportedWarnings.end()) continue;
-                spdlog::warn("[rsl_layout_serialize] {}", warning);
+                reportedWarnings.push_back(warning);
             }
         }
     }
@@ -147,23 +172,43 @@ void ResetLiveLayoutState(rs::world::SceneRegistry& sceneRegistry, SceneRenderer
     sceneRenderer.ResetForNewLayout();
 }
 
+// そのSceneが参照するレール系プラグインのフォルダ。橋脚・架線柱は取り込み時に区間から外れて
+// 手動配置(overlay)や情景へ移っているので、区間だけでは足りない。
+// 登録されていない橋脚は橋脚として扱われず、線路の高さに置かれてしまう。
+std::vector<std::string> CollectSceneTrackPluginFolders(const LayoutSceneCache& cache) {
+    std::vector<std::string> folders;
+    for (const std::pair<const rs::world::Guid, rs::world::TrackEdge>& entry : cache.graph.edges) {
+        for (std::string& folder : rs::world::ActiveFolders(entry.second)) folders.push_back(std::move(folder));
+    }
+    for (const rs::world::PlacedIndividual& pier : cache.overlay.piers) folders.push_back(pier.folderUtf8);
+    for (const rs::world::PlacedIndividual& pole : cache.overlay.poles) folders.push_back(pole.folderUtf8);
+    for (const rs::world::WireSpan& line : cache.overlay.lines) folders.push_back(line.lineFolderUtf8);
+    for (const rs::world::RunAnchor& anchor : cache.overlay.runAnchors) folders.push_back(anchor.folderUtf8);
+    // 軌道に紐付かない橋脚・架線柱は情景の配置として持つ(フォルダ名の先頭が種別)。
+    for (const rs::world::SceneEntity& entity : cache.manualScenery) {
+        if (entity.folderUtf8.starts_with("Pier/") || entity.folderUtf8.starts_with("Pole/"))
+            folders.push_back(entity.folderUtf8);
+    }
+    folders.erase(std::remove(folders.begin(), folders.end(), std::string()), folders.end());
+    return folders;
+}
+
 LayoutActionResult ApplyNormalizedLayout(NormalizedLayout&& layout, const LayoutApplyRefs& refs) {
     LayoutActionResult result;
     result.warnings = std::move(layout.warnings);
     ResetLiveLayoutState(refs.sceneRegistry, refs.sceneRenderer);
     std::unordered_set<std::string> loadedFamilies;
     for (const LayoutSceneCache& cache : layout.scenes) {
-        for (const std::pair<const rs::world::Guid, rs::world::TrackEdge>& entry : cache.graph.edges) {
-            for (const std::string& folder : rs::world::ActiveFolders(entry.second)) {
-                if (!loadedFamilies.insert(folder).second) continue;
-                if (layout.reportedTrackPluginFailures.count(folder) != 0) continue;
-                std::string error;
-                const std::optional<std::string> registered = refs.selector.EnsureTrackPluginLoaded(folder, error);
-                if (registered) {
-                    loadedFamilies.insert(*registered);
-                } else {
-                    spdlog::warn("[layout] could not restore rail plugin '{}': {}", folder, error);
-                }
+        for (const std::string& folder : CollectSceneTrackPluginFolders(cache)) {
+            if (!loadedFamilies.insert(folder).second) continue;
+            if (layout.reportedTrackPluginFailures.count(folder) != 0) continue;
+            std::string error;
+            const std::optional<std::string> registered = refs.selector.EnsureTrackPluginLoaded(folder, error);
+            if (registered) {
+                loadedFamilies.insert(*registered);
+            } else {
+                result.warnings.push_back({"線路のプラグインを読み込めません",
+                                           folder + "(" + error + ")", true});
             }
         }
     }
@@ -172,8 +217,18 @@ LayoutActionResult ApplyNormalizedLayout(NormalizedLayout&& layout, const Layout
             (void)guid;
             refs.selector.CanonicalizeTrackPluginFolders(edge);
         }
+        for (rs::world::PlacedIndividual& pier : cache.overlay.piers)
+            pier.folderUtf8 = refs.selector.RegisteredTrackPluginFolder(pier.folderUtf8);
+        for (rs::world::PlacedIndividual& pole : cache.overlay.poles)
+            pole.folderUtf8 = refs.selector.RegisteredTrackPluginFolder(pole.folderUtf8);
+        for (rs::world::WireSpan& line : cache.overlay.lines)
+            line.lineFolderUtf8 = refs.selector.RegisteredTrackPluginFolder(line.lineFolderUtf8);
+        for (rs::world::RunAnchor& anchor : cache.overlay.runAnchors)
+            anchor.folderUtf8 = refs.selector.RegisteredTrackPluginFolder(anchor.folderUtf8);
     }
     for (std::string& folder : layout.layingSettings.defaultTrackPlugins)
+        folder = refs.selector.RegisteredTrackPluginFolder(folder);
+    for (std::string& folder : layout.layingSettings.disabledTrackPlugins)
         folder = refs.selector.RegisteredTrackPluginFolder(folder);
     //列車の最初の姿勢計算より前に、全Sceneのedgeへレール頭頂面の持ち上げ量を入れる
     for (LayoutSceneCache& cache : layout.scenes) UpdateEdgeRailTopLifts(cache.graph, refs.selector.TrackPluginEntries());
@@ -216,6 +271,7 @@ LayoutActionResult ApplyNormalizedLayout(NormalizedLayout&& layout, const Layout
     result.nodeCount = refs.editor.graph.nodes.size();
     result.edgeCount = refs.editor.graph.edges.size();
     result.sceneCount = refs.session.scenes.size();
+    CollectLayoutPluginWarnings(refs, result.warnings);
     return result;
 }
 

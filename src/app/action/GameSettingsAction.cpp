@@ -3,35 +3,30 @@
 #include "PluginRootAction.h"
 #include "UpdateAction.h"
 #include "../plugin_session/LayoutDocumentState.h"
-#include "../camera/CameraControl.h"
-#include "../entry/MainWindow.h"
 #include "../gpu/App.h"
 #include "../update/UpdateChecker.h"
 #include "../../sim/audio/AudioEngine.h"
 #include "../../world/time/SolarModeNames.h"
 
 namespace rs::app {
-namespace {
-
-} // namespace
 
 GameSettingsAction::GameSettingsAction(const GameSettingsRefs& refs) : refs_(refs) {}
 
 void GameSettingsAction::SetLanguage(Language language) {
     refs_.localization.SetLanguage(language);
     refs_.userSettings.language = language;
-    SaveUserSettingsOrWarn(refs_.userSettings, "Failed to save user settings after language selection.");
+    SaveUserSettingsOrWarn(refs_.userSettings, "ユーザー設定の保存に失敗しました(言語の選択後)");
 }
 
 void GameSettingsAction::SetUiTheme(const std::string& themeName) {
     refs_.userSettings.uiTheme = themeName;
-    SaveUserSettingsOrWarn(refs_.userSettings, "Failed to save user settings after UI theme selection.");
+    SaveUserSettingsOrWarn(refs_.userSettings, "ユーザー設定の保存に失敗しました(UIテーマの選択後)");
 }
 
 void GameSettingsAction::SetUpdateCheckEnabled(bool enabled) {
     if (refs_.userSettings.updateCheckEnabled == enabled) return;
     refs_.userSettings.updateCheckEnabled = enabled;
-    SaveUserSettingsOrWarn(refs_.userSettings, "Failed to save update check preference.");
+    SaveUserSettingsOrWarn(refs_.userSettings, "ユーザー設定の保存に失敗しました(更新確認の設定)");
 }
 
 void GameSettingsAction::CheckForUpdates() {
@@ -54,11 +49,6 @@ void GameSettingsAction::RestartForUpdate() {
     UpdateAction(refs_.updateChecker, refs_.updateDownloader, refs_.requestRestartForUpdate).Restart();
 }
 
-void GameSettingsAction::ResetCamera() {
-    // カメラを初期状態(原点注視)へ戻す。
-    refs_.camera.ResetActive();
-}
-
 void GameSettingsAction::SetTimeScale(float scale) {
     refs_.world.gameClock.SetTimeScale(rs::world::GameClock::ClampTimeScale(scale > 0.0f ? scale : 0.0f));
 }
@@ -72,14 +62,20 @@ void GameSettingsAction::SetDateTime(const rs::world::DateParts& date, int hour,
 void GameSettingsAction::SetFullscreen(bool enabled) {
     if (refs_.userSettings.fullscreen == enabled) return;
     refs_.userSettings.fullscreen = enabled;
-    if (refs_.mainWindow != nullptr) refs_.mainWindow->SetFullscreen(enabled);
-    SaveUserSettingsOrWarn(refs_.userSettings, "Failed to save user settings after fullscreen selection.");
+    if (refs_.setFullscreen) refs_.setFullscreen(enabled);
+    SaveUserSettingsOrWarn(refs_.userSettings, "ユーザー設定の保存に失敗しました(全画面の選択後)");
 }
 
 void GameSettingsAction::SetViewOperation(ViewOperationMode mode) {
     if (refs_.userSettings.viewOperation == mode) return;
     refs_.userSettings.viewOperation = mode;
-    SaveUserSettingsOrWarn(refs_.userSettings, "Failed to save user settings after view operation selection.");
+    SaveUserSettingsOrWarn(refs_.userSettings, "ユーザー設定の保存に失敗しました(視点操作の選択後)");
+}
+
+void GameSettingsAction::SetCameraFollowRotation(CameraFollowRotationMode mode) {
+    if (refs_.userSettings.cameraFollowRotation == mode) return;
+    refs_.userSettings.cameraFollowRotation = mode;
+    SaveUserSettingsOrWarn(refs_.userSettings, "ユーザー設定の保存に失敗しました(カメラの連動の選択後)");
 }
 
 void GameSettingsAction::SetEarthRotationMode(int mode) {
@@ -96,7 +92,7 @@ void GameSettingsAction::SetEarthRevolutionMode(int mode) {
 
 void GameSettingsAction::SetLayoutSaveDirectory(const std::string& directoryUtf8) {
     refs_.userSettings.layoutSaveDirectory = directoryUtf8;
-    SaveUserSettingsOrWarn(refs_.userSettings, "Failed to save user settings after layout save directory selection.");
+    SaveUserSettingsOrWarn(refs_.userSettings, "ユーザー設定の保存に失敗しました(レイアウトの保存先の選択後)");
 }
 
 bool GameSettingsAction::AddPluginRoot(const std::string& rootUtf8) {
@@ -106,7 +102,7 @@ bool GameSettingsAction::AddPluginRoot(const std::string& rootUtf8) {
 void GameSettingsAction::SetAudioOutputDevice(const std::string& deviceNameUtf8) {
     refs_.userSettings.audioOutputDeviceName = deviceNameUtf8;
     refs_.audioEngine.SetOutputDeviceName(deviceNameUtf8);
-    SaveUserSettingsOrWarn(refs_.userSettings, "Failed to save user settings after audio output device selection.");
+    SaveUserSettingsOrWarn(refs_.userSettings, "ユーザー設定の保存に失敗しました(音声出力デバイスの選択後)");
 }
 
 std::vector<std::string> GameSettingsAction::EnumerateAudioOutputDevices() const {
@@ -138,23 +134,13 @@ void GameSettingsAction::SetAudioEffectsVolume(float volume) {
 }
 
 void GameSettingsAction::CommitAudioCategoryVolumes() {
-    SaveUserSettingsOrWarn(refs_.userSettings, "Failed to save user settings after audio volume change.");
+    SaveUserSettingsOrWarn(refs_.userSettings, "ユーザー設定の保存に失敗しました(音量の変更後)");
 }
 
 GameSettingsViewModel GameSettingsAction::ViewModel() const {
     GameSettingsViewModel viewModel;
-    const rs::world::GameClock& clock = refs_.world.gameClock;
     viewModel.language = refs_.localization.CurrentLanguage();
     viewModel.uiTheme = refs_.userSettings.uiTheme;
-    viewModel.year = clock.Year();
-    viewModel.month = clock.Month();
-    viewModel.day = clock.Day();
-    const int dayOfWeek = clock.DayOfWeek();
-    viewModel.dayOfWeek = dayOfWeek >= 0 && dayOfWeek < 7 ? dayOfWeek : 0;
-    viewModel.hour = clock.Hour();
-    viewModel.minute = clock.Minute();
-    viewModel.second = clock.Second();
-    viewModel.timeScale = static_cast<float>(clock.TimeScale());
     viewModel.earthRotationMode = static_cast<int>(refs_.world.solarOverrides.earthRotationMode);
     viewModel.earthRevolutionMode = static_cast<int>(refs_.world.solarOverrides.earthRevolutionMode);
     viewModel.layoutSaveDirectory = refs_.userSettings.layoutSaveDirectory;

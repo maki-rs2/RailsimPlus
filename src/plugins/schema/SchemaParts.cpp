@@ -102,7 +102,7 @@ LinePointDef ParseLinePoint(const PiBlock& node) {
 
 // PrimaryAssembly やトップレベルからパーツを収集
 void CollectParts(const PiBlock& container, const std::vector<std::string>& effectorLabels,
-                   std::vector<std::string>& warnings,
+                   std::vector<rs::core::LayoutWarning>& warnings,
                    std::vector<ModelPart>& out) {
     std::vector<ModelPart> collected;
     for (const auto& c : container.blocks) {
@@ -128,8 +128,7 @@ void CollectParts(const PiBlock& container, const std::vector<std::string>& effe
         for (const ModelPart& p : collected) {
             if (p.label.empty()) continue;
             if (!seenLabels.insert(p.label).second) {
-                warnings.push_back("duplicate part label (rejected by RailSim II at definition time): \"" +
-                                   p.label + "\"");
+                warnings.push_back({"部品の名前が重複しています", p.label, false});
             }
         }
     }

@@ -146,8 +146,9 @@ bool ThumbnailRenderer::Init(const rs::rhi::Device& device, const MeshPipelineSh
     impl->config = config;
     impl->device = native;
     impl->tonemap = &tonemap;
-    if (!impl->CreateQueueAndSync() || !impl->CreateTargets() || !impl->CreateSrvHeapAndPipeline(shared)) {
-        spdlog::error("[thumbnail] GPU資源の作成に失敗しました");
+    if (!impl->CreateQueue() || !impl->CreateCommandResources() || !impl->CreateSyncResources() ||
+        !impl->CreateTargets() || !impl->CreateSrvHeap() || !impl->CreatePipeline(shared)) {
+        spdlog::error("[thumbnail] GPUリソースの作成に失敗しました");
         return false;
     }
     impl->GenerateEnvironment();
@@ -222,7 +223,7 @@ bool ThumbnailRenderer::Capture(const ThumbnailScene* scene, ImageData& out) {
         gpuSubmitted = true;
         if (!impl.WaitIdle()) {
             // 完了を確認できないGPU資源は触らず、以後の撮影をやめる(キューが止まっている可能性がある)。
-            spdlog::error("[thumbnail] GPUの完了待ちに失敗しました。以後のサムネイルは撮りません");
+            spdlog::error("[thumbnail] GPUの完了待ちに失敗したため、以後のサムネイルを中止します");
             impl.usable = false;
             return false;
         }
@@ -232,7 +233,7 @@ bool ThumbnailRenderer::Capture(const ThumbnailScene* scene, ImageData& out) {
         if (!ok) out = ImageData{};
         return ok;
     } catch (const std::exception& e) {
-        spdlog::error("[thumbnail] 撮影中に例外: {}", e.what());
+        spdlog::error("[thumbnail] 撮影中に例外が発生しました: {}", e.what());
         out = ImageData{};
         impl.CheckDeviceLost();
         if (gpuSubmitted) impl.usable = false; // 提出済みで完了を確認できていない

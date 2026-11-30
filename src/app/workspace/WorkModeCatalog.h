@@ -84,7 +84,7 @@ inline bool ClickOpensPluginSettings(const WorkspaceSnapshot& snapshot) {
     return GetScreenLayout(snapshot.screen).clickOpensPluginSettings;
 }
 
-// ImGui画面は作業モードの画面状態を持たないため、ViewMode表の操作可否を使う。
+// ビューポート側はViewMode表の操作可否を使う。
 // 固定ワークスペースの画面との対応をViewModeだけから推測しない。
 inline bool ClickOpensPluginSettings(rs::app::ViewMode viewMode) {
     return GetViewModeTraits(viewMode).clickOpensPluginSettings;

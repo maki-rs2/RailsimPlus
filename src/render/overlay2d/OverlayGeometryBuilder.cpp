@@ -1,4 +1,5 @@
 #include "OverlayGeometryBuilder.h"
+#include "OverlayGeometryPrimitives.h"
 
 #include <algorithm>
 #include <cmath>
@@ -8,15 +9,13 @@
 namespace rs::render {
 namespace {
 
+using namespace overlay_geometry;
+
 constexpr float kMinClipW = 1.0e-5f;
-constexpr float kMinSegmentLengthPx = 1.0e-4f;
-constexpr float kMiterLimit = 4.0f;
 constexpr uint32_t kMinCircleSegments = 12;
 constexpr uint32_t kMaxCircleSegments = 96;
 
 struct ClipPoint { float x; float y; float z; float w; };
-struct ScreenPoint { float x; float y; float ndcZ; float viewDistance; };
-struct Vec2 { float x; float y; };
 
 ClipPoint TransformToClip(const rs::core::Vec3& point, const rs::core::Mat4& viewProj) {
     const float input[4] = {point.x, point.y, point.z, 1.0f};
@@ -58,146 +57,6 @@ bool ProjectVisible(const rs::core::Vec3& point, const rs::core::Mat4& viewProj,
     return true;
 }
 
-Vec2 Subtract(const ScreenPoint& a, const ScreenPoint& b) { return {a.x - b.x, a.y - b.y}; }
-float Length(const Vec2& value) { return std::hypot(value.x, value.y); }
-Vec2 Normalize(const Vec2& value) {
-    const float length = Length(value);
-    if (length <= kMinSegmentLengthPx) return {};
-    return {value.x / length, value.y / length};
-}
-Vec2 Perpendicular(const Vec2& value) { return {-value.y, value.x}; }
-float Dot(const Vec2& a, const Vec2& b) { return a.x * b.x + a.y * b.y; }
-
-uint32_t ApplyAlpha(uint32_t color, float scale) {
-    const uint32_t alpha = (color >> 24u) & 0xFFu;
-    const uint32_t adjusted = static_cast<uint32_t>(std::lround(
-        static_cast<float>(alpha) * std::clamp(scale, 0.0f, 1.0f)));
-    return (color & 0x00FFFFFFu) | (std::min(adjusted, 255u) << 24u);
-}
-
-float DashPeriodPx(const rs::core::DebugStyle& style) {
-    if (style.dash == rs::core::DebugDashStyle::Solid) return 0.0f;
-    return std::max(style.dashPeriodPx, 0.0f);
-}
-
-float DashDuty(const rs::core::DebugStyle& style, const OverlayGeometryConfig& config) {
-    if (style.dash == rs::core::DebugDashStyle::Solid) return 1.0f;
-    const float duty = std::clamp(config.dashDutyCycle, 0.0f, 1.0f);
-    return style.dash == rs::core::DebugDashStyle::Dotted ? duty * 0.5f : duty;
-}
-
-float Attenuation(const ScreenPoint& point, const rs::core::DebugStyle& style,
-                  const OverlayGeometryConfig& config) {
-    if (!style.distanceAttenuation) return 1.0f;
-    return OverlayGeometryBuilder::DistanceAttenuation(point.viewDistance, config);
-}
-
-OverlayVertex MakeVertex(float x, float y, const ScreenPoint& point, float acrossWidth,
-                         float alongPx, uint32_t color, const rs::core::DebugStyle& style,
-                         const OverlayGeometryConfig& config) {
-    return {x, y, point.ndcZ, acrossWidth, alongPx, DashPeriodPx(style), DashDuty(style, config), color};
-}
-
-void AddQuad(std::vector<OverlayVertex>& output, const ScreenPoint& a, const ScreenPoint& b,
-             const Vec2& offsetA, const Vec2& offsetB, float alongA, float alongB,
-             const rs::core::DebugStyle& style, const OverlayGeometryConfig& config) {
-    const float scaleA = Attenuation(a, style, config);
-    const float scaleB = Attenuation(b, style, config);
-    const uint32_t colorA = ApplyAlpha(style.color, scaleA);
-    const uint32_t colorB = ApplyAlpha(style.color, scaleB);
-    const Vec2 scaledOffsetA = {offsetA.x * scaleA, offsetA.y * scaleA};
-    const Vec2 scaledOffsetB = {offsetB.x * scaleB, offsetB.y * scaleB};
-    const OverlayVertex vertices[6] = {
-        MakeVertex(a.x + scaledOffsetA.x, a.y + scaledOffsetA.y, a, 1.0f, alongA, colorA, style, config),
-        MakeVertex(a.x - scaledOffsetA.x, a.y - scaledOffsetA.y, a, -1.0f, alongA, colorA, style, config),
-        MakeVertex(b.x - scaledOffsetB.x, b.y - scaledOffsetB.y, b, -1.0f, alongB, colorB, style, config),
-        MakeVertex(a.x + scaledOffsetA.x, a.y + scaledOffsetA.y, a, 1.0f, alongA, colorA, style, config),
-        MakeVertex(b.x - scaledOffsetB.x, b.y - scaledOffsetB.y, b, -1.0f, alongB, colorB, style, config),
-        MakeVertex(b.x + scaledOffsetB.x, b.y + scaledOffsetB.y, b, 1.0f, alongB, colorB, style, config),
-    };
-    output.insert(output.end(), std::begin(vertices), std::end(vertices));
-}
-
-void AddBevel(std::vector<OverlayVertex>& output, const ScreenPoint& point, const Vec2& previous,
-              const Vec2& next, float alongPx, const rs::core::DebugStyle& style,
-              const OverlayGeometryConfig& config) {
-    const uint32_t color = ApplyAlpha(style.color, Attenuation(point, style, config));
-    const OverlayVertex center = MakeVertex(point.x, point.y, point, 0.0f, alongPx, color, style, config);
-    const OverlayVertex vertices[6] = {
-        center, MakeVertex(point.x + previous.x, point.y + previous.y, point, 1.0f, alongPx, color, style, config),
-        MakeVertex(point.x + next.x, point.y + next.y, point, 1.0f, alongPx, color, style, config),
-        center, MakeVertex(point.x - next.x, point.y - next.y, point, -1.0f, alongPx, color, style, config),
-        MakeVertex(point.x - previous.x, point.y - previous.y, point, -1.0f, alongPx, color, style, config),
-    };
-    output.insert(output.end(), std::begin(vertices), std::end(vertices));
-}
-
-void ExpandPolyline(std::vector<OverlayVertex>& output, const std::vector<ScreenPoint>& points,
-                    bool closed, const rs::core::DebugStyle& style,
-                    const OverlayGeometryConfig& config) {
-    if (points.size() < 2 || style.widthPx <= 0.0f) return;
-    const size_t pointCount = points.size();
-    const size_t segmentCount = closed ? pointCount : pointCount - 1;
-    std::vector<Vec2> directions(segmentCount);
-    std::vector<Vec2> starts(segmentCount);
-    std::vector<Vec2> ends(segmentCount);
-    std::vector<float> lengths(segmentCount);
-    std::vector<float> along(pointCount, 0.0f);
-    std::vector<bool> bevel(pointCount, false);
-    const float halfWidth = style.widthPx * 0.5f;
-
-    for (size_t segment = 0; segment < segmentCount; ++segment) {
-        const size_t next = (segment + 1) % pointCount;
-        directions[segment] = Normalize(Subtract(points[next], points[segment]));
-        lengths[segment] = Length(Subtract(points[next], points[segment]));
-        const Vec2 normal = Perpendicular(directions[segment]);
-        starts[segment] = {normal.x * halfWidth, normal.y * halfWidth};
-        ends[segment] = starts[segment];
-        if (segment + 1 < pointCount) along[segment + 1] = along[segment] + lengths[segment];
-    }
-
-    const size_t firstJoin = closed ? 0 : 1;
-    const size_t endJoin = closed ? pointCount : pointCount - 1;
-    for (size_t point = firstJoin; point < endJoin; ++point) {
-        const size_t previous = (point + segmentCount - 1) % segmentCount;
-        const size_t next = point % segmentCount;
-        if (lengths[previous] <= kMinSegmentLengthPx ||
-            lengths[next] <= kMinSegmentLengthPx) {
-            continue;
-        }
-        const Vec2 previousNormal = Perpendicular(directions[previous]);
-        const Vec2 nextNormal = Perpendicular(directions[next]);
-        const Vec2 miterDirection = Normalize({previousNormal.x + nextNormal.x,
-                                                previousNormal.y + nextNormal.y});
-        const float denominator = Dot(miterDirection, nextNormal);
-        const float miterLength = std::fabs(denominator) > kMinSegmentLengthPx
-                                      ? halfWidth / denominator : kMiterLimit * halfWidth + 1.0f;
-        if (std::fabs(miterLength) <= kMiterLimit * halfWidth) {
-            const Vec2 miter = {miterDirection.x * miterLength, miterDirection.y * miterLength};
-            ends[previous] = miter;
-            starts[next] = miter;
-        } else {
-            bevel[point] = true;
-        }
-    }
-
-    for (size_t segment = 0; segment < segmentCount; ++segment) {
-        if (lengths[segment] <= kMinSegmentLengthPx) continue;
-        const size_t next = (segment + 1) % pointCount;
-        const float alongEnd = closed && next == 0
-                                   ? along[segment] + lengths[segment]
-                                   : along[next];
-        AddQuad(output, points[segment], points[next], starts[segment], ends[segment], along[segment],
-                alongEnd, style, config);
-    }
-    for (size_t point = firstJoin; point < endJoin; ++point) {
-        if (!bevel[point]) continue;
-        const size_t previous = (point + segmentCount - 1) % segmentCount;
-        const size_t next = point % segmentCount;
-        AddBevel(output, points[point], ends[previous], starts[next], along[point], style, config);
-    }
-}
-
 // 線分の両端が画面の同じ側の外にあれば、線分は丸ごと画面の外にある。太さ・ミター・縁のぼかしではみ出す分を
 // 余白(ピクセル)として見込む。
 bool IsSegmentOffScreen(const ClipPoint& a, const ClipPoint& b, float marginPx,
@@ -212,14 +71,21 @@ bool IsSegmentOffScreen(const ClipPoint& a, const ClipPoint& b, float marginPx,
 
 void ExpandWorldPolyline(std::vector<OverlayVertex>& output, const rs::core::DebugPolyline& line,
                          const rs::core::Mat4& viewProj, const OverlayGeometryConfig& config) {
-    std::vector<ScreenPoint> run;
+    // 作業用の配列は線ごとに確保し直さず使い回す(描画はメインスレッドだけ)。
+    static std::vector<ScreenPoint> run;
+    run.clear();
     // 破線は線の始点からの距離で位相が決まる。途中を捨てると位相がずれて点滅するので、実線だけ捨てる。
     const bool cullOffScreen = line.style.dash == rs::core::DebugDashStyle::Solid;
     const float marginPx = line.style.widthPx * kMiterLimit * 0.5f + config.aaSmoothingWidthPx + 2.0f;
     const size_t segmentCount = line.closed ? line.points.size() : line.points.size() - 1;
+    // 各点の変換は1回だけにする。線分の終点の変換を、次の線分の始点に使い回す。
+    const ClipPoint first = TransformToClip(line.points[0], viewProj);
+    ClipPoint nextStart = first;
     for (size_t segment = 0; segment < segmentCount; ++segment) {
-        ClipPoint a = TransformToClip(line.points[segment], viewProj);
-        ClipPoint b = TransformToClip(line.points[(segment + 1) % line.points.size()], viewProj);
+        const size_t endIndex = (segment + 1) % line.points.size();
+        ClipPoint a = nextStart;
+        ClipPoint b = endIndex == 0 ? first : TransformToClip(line.points[endIndex], viewProj);
+        nextStart = b;
         if (!ClipToNear(a, b) || (cullOffScreen && IsSegmentOffScreen(a, b, marginPx, config))) {
             if (run.size() >= 2) ExpandPolyline(output, run, false, line.style, config);
             run.clear();
@@ -240,34 +106,84 @@ void ExpandWorldPolyline(std::vector<OverlayVertex>& output, const rs::core::Deb
                                          line.style, config);
 }
 
-void AddFilledPolygon(std::vector<OverlayVertex>& output, const std::vector<ScreenPoint>& points,
-                      const ScreenPoint& center, const rs::core::DebugStyle& style,
-                      const OverlayGeometryConfig& config) {
-    const uint32_t color = ApplyAlpha(style.color, Attenuation(center, style, config));
-    float alongPx = 0.0f;
-    for (size_t point = 0; point < points.size(); ++point) {
-        const size_t next = (point + 1) % points.size();
-        const float edgeLength = Length(Subtract(points[next], points[point]));
-        const OverlayVertex vertices[3] = {
-            MakeVertex(center.x, center.y, center, 0.0f, 0.0f, color, style, config),
-            MakeVertex(points[point].x, points[point].y, points[point], 0.0f, alongPx, color, style, config),
-            MakeVertex(points[next].x, points[next].y, points[next], 0.0f, alongPx + edgeLength, color, style, config),
-        };
-        output.insert(output.end(), std::begin(vertices), std::end(vertices));
-        alongPx += edgeLength;
+// 画面座標の図形は奥行きを持たず、常に手前の出力へ入れる。距離による減衰もしない。
+constexpr float kScreenNdcZ = 0.0f;
+constexpr float kScreenViewDistance = 1.0f;
+
+ScreenPoint ScreenSpacePoint(const rs::core::Vec2& point) {
+    return {point.x, point.y, kScreenNdcZ, kScreenViewDistance};
+}
+
+rs::core::DebugStyle ScreenSpaceStyle(rs::core::DebugStyle style) {
+    style.distanceAttenuation = false;
+    style.depthMode = rs::core::DebugDepthMode::AlwaysOnTop;
+    return style;
+}
+
+void AddScreenPolyline(OverlayGeometry& geometry, const rs::core::DebugScreenPolyline& line,
+                       const OverlayGeometryConfig& config) {
+    const rs::core::DebugStyle style = ScreenSpaceStyle(line.style);
+    std::vector<ScreenPoint> points;
+    points.reserve(line.points.size());
+    float centerX = 0.0f, centerY = 0.0f;
+    for (const rs::core::Vec2& point : line.points) {
+        points.push_back(ScreenSpacePoint(point));
+        centerX += point.x;
+        centerY += point.y;
+    }
+    if (line.closed && style.widthPx <= 0.0f) {
+        const float count = static_cast<float>(points.size());
+        AddFilledPolygon(geometry.alwaysOnTop, points, ScreenSpacePoint({centerX / count, centerY / count}), style,
+                         config);
+    } else {
+        ExpandPolyline(geometry.alwaysOnTop, points, line.closed, style, config);
     }
 }
 
-std::vector<ScreenPoint> MakeCircle(const ScreenPoint& center, float radiusPx, uint32_t segments) {
-    std::vector<ScreenPoint> points;
-    points.reserve(segments);
-    for (uint32_t segment = 0; segment < segments; ++segment) {
-        const float angle = (2.0f * std::numbers::pi_v<float>) * static_cast<float>(segment) /
-                            static_cast<float>(segments);
-        points.push_back({center.x + std::cos(angle) * radiusPx,
-                          center.y + std::sin(angle) * radiusPx, center.ndcZ, center.viewDistance});
+void AddScreenCircle(OverlayGeometry& geometry, const rs::core::DebugScreenCircle& circle,
+                     const OverlayGeometryConfig& config) {
+    const rs::core::DebugStyle style = ScreenSpaceStyle(circle.style);
+    const ScreenPoint center = ScreenSpacePoint(circle.center);
+    const std::vector<ScreenPoint> points =
+        MakeCircle(center, circle.radiusPx, OverlayGeometryBuilder::CircleSegmentCount(circle.radiusPx));
+    if (style.widthPx <= 0.0f) AddFilledPolygon(geometry.alwaysOnTop, points, center, style, config);
+    else ExpandPolyline(geometry.alwaysOnTop, points, true, style, config);
+}
+
+// 行の高さは、並ぶグリフのベースラインより上(bearingY)と下(height - bearingY)の最大で決める。
+void AddScreenText(OverlayGeometry& geometry, const rs::core::DebugScreenText& text,
+                   const OverlayGeometryConfig& config, OverlayGeometryBuilder::GlyphProvider& glyphProvider) {
+    std::vector<GlyphInfo> glyphs;
+    float widthPx = 0.0f, ascentPx = 0.0f, descentPx = 0.0f;
+    for (uint32_t codePoint : OverlayGeometryBuilder::DecodeUtf8(text.utf8)) {
+        GlyphInfo glyph;
+        if (!glyphProvider.GetGlyph(codePoint, glyph)) continue;
+        widthPx += glyph.advancePx;
+        ascentPx = std::max(ascentPx, glyph.bearingYPx);
+        descentPx = std::max(descentPx, glyph.heightPx - glyph.bearingYPx);
+        glyphs.push_back(glyph);
     }
-    return points;
+    if (glyphs.empty()) return;
+    const ScreenPoint anchor = ScreenSpacePoint(text.topLeft);
+    if (((text.backgroundColor >> 24u) & 0xFFu) != 0) {
+        const float left = text.topLeft.x - text.paddingPx, top = text.topLeft.y - text.paddingPx;
+        const float right = text.topLeft.x + widthPx + text.paddingPx;
+        const float bottom = text.topLeft.y + ascentPx + descentPx + text.paddingPx;
+        rs::core::DebugStyle background = ScreenSpaceStyle(text.style);
+        background.color = text.backgroundColor;
+        background.widthPx = 0.0f;
+        AddFilledPolygon(geometry.alwaysOnTop,
+                         {ScreenSpacePoint({left, top}), ScreenSpacePoint({right, top}),
+                          ScreenSpacePoint({right, bottom}), ScreenSpacePoint({left, bottom})},
+                         ScreenSpacePoint({(left + right) * 0.5f, (top + bottom) * 0.5f}), background, config);
+    }
+    float penX = text.topLeft.x;
+    const float baselineY = text.topLeft.y + ascentPx;
+    for (const GlyphInfo& glyph : glyphs) {
+        AddTextQuad(geometry.textAlwaysOnTop, penX + glyph.bearingXPx, baselineY - glyph.bearingYPx, anchor, glyph,
+                    text.style.color);
+        penX += glyph.advancePx;
+    }
 }
 
 std::vector<OverlayVertex>& OutputFor(OverlayGeometry& geometry, const rs::core::DebugStyle& style) {
@@ -279,21 +195,6 @@ std::vector<OverlayTextVertex>& TextOutputFor(OverlayGeometry& geometry, const r
     return style.depthMode == rs::core::DebugDepthMode::AlwaysOnTop ? geometry.textAlwaysOnTop : geometry.textDepthTested;
 }
 
-void AddTextQuad(std::vector<OverlayTextVertex>& output, float x, float y, const ScreenPoint& anchor,
-                 const GlyphInfo& glyph, uint32_t color) {
-    const float right = x + glyph.widthPx;
-    const float bottom = y + glyph.heightPx;
-    const OverlayTextVertex topLeft = {x, y, anchor.ndcZ, glyph.u0, glyph.v0, color};
-    const OverlayTextVertex topRight = {right, y, anchor.ndcZ, glyph.u1, glyph.v0, color};
-    const OverlayTextVertex bottomRight = {right, bottom, anchor.ndcZ, glyph.u1, glyph.v1, color};
-    const OverlayTextVertex bottomLeft = {x, bottom, anchor.ndcZ, glyph.u0, glyph.v1, color};
-    const OverlayTextVertex vertices[6] = {
-        topLeft, topRight, bottomRight,
-        topLeft, bottomRight, bottomLeft,
-    };
-    output.insert(output.end(), std::begin(vertices), std::end(vertices));
-}
-
 } // namespace
 
 uint32_t OverlayGeometryBuilder::CircleSegmentCount(float radiusPx) {
@@ -302,9 +203,7 @@ uint32_t OverlayGeometryBuilder::CircleSegmentCount(float radiusPx) {
 }
 
 float OverlayGeometryBuilder::DistanceAttenuation(float distance, const OverlayGeometryConfig& config) {
-    if (config.attenuationReferenceDistance <= 0.0f) return 1.0f;
-    const float scale = config.attenuationReferenceDistance / std::max(distance, 1.0f);
-    return std::clamp(scale, config.attenuationMinScale, 1.0f);
+    return overlay_geometry::DistanceAttenuation(distance, config);
 }
 
 OverlayGeometry OverlayGeometryBuilder::Build(const rs::core::DebugDrawList& list,
@@ -359,7 +258,10 @@ void OverlayGeometryBuilder::Build(const rs::core::DebugDrawList& list, const rs
             ExpandPolyline(output, points, true, rect.style, config);
         }
     }
+    for (const rs::core::DebugScreenPolyline& line : list.ScreenPolylines()) AddScreenPolyline(geometry, line, config);
+    for (const rs::core::DebugScreenCircle& circle : list.ScreenCircles()) AddScreenCircle(geometry, circle, config);
     if (glyphProvider != nullptr) {
+        for (const rs::core::DebugScreenText& text : list.ScreenTexts()) AddScreenText(geometry, text, config, *glyphProvider);
         for (const rs::core::DebugText& text : list.Texts()) {
             ScreenPoint anchor;
             if (!ProjectVisible(text.anchor, viewProj, config, anchor)) continue;

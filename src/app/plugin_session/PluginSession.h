@@ -23,6 +23,7 @@
 #include "../../plugins/load/runtime/SoundEffectAttachment.h"
 #include "../../plugins/load/runtime/SoundEffectWorldTracker.h"
 #include "../../plugins/load/PluginLoader.h"
+#include "../../plugins/schema/SwitchDependencyGate.h"
 #include "../../plugins/schema/SystemSwitchAxes.h"
 #include "../../world/time/GameClock.h"
 #include "../../world/time/SceneSharedSwitches.h"
@@ -35,21 +36,28 @@ namespace rs::app {
 // PluginSession::IsFullyStatic()の判定要素を種別ごとに名前付きで持つ結果構造体。
 // 全カスタマイザ種別(ChangeModel/ChangeTexture/ChangeMaterial/SetAnimation/
 // TextureTransform)を横断する高頻度スイッチ参照判定(referencesHighFrequencySwitch)
-// を含め、判定根拠を1箇所へ集約する(判定基準自体はIsFullyStatic()と同一)。
+// を含め、定義から決まる判定根拠を1箇所へ集約する。
 struct StaticEligibility {
     // 時間で動く可動部(DynamicRotate/AnalogClock)を持つ。Move/Rotateだけなら静止するので
     // 焼き込める(PluginSession::hasTimeDrivenMovers、StaticMeshVariantBake.cpp)。
     bool hasTimeDrivenMovers = false;
     bool hasAnimations = false;
     bool hasSoundEffects = false;
+    // 駅舎のレール操作(ConnectRail等)と粒子は、スロットを回す処理だけが実行する。
+    // 静的インスタンスにはスロットが無いので、焼き込むと効果が出ない。音源と同じ扱いにする。
+    bool hasRailEffectors = false;
+    bool hasParticles = false;
+    bool referencesViewFrame = false;
     bool referencesHighFrequencySwitch = false; // Dynamicな軸(_HOUR等)の参照
     bool referencesCamDistBand = false;         // StaticByBandな軸(_CAMDIST)の参照
     bool referencesSharedStateAxis = false;     // StaticBySharedStateな軸(_NIGHT/_SEASON/_SHADOW/_ENVMAP)の参照
 
-    // 可動部・サウンド・Dynamicな軸の参照がいずれも無い。アニメは定義にあっても、スイッチ値に
-    // よっては動かないので、ここでは問わない(動くかどうかは BakeStaticMeshVariants が値ごとに見る)。
+    // 可動部・サウンド・Dynamicな軸の参照がいずれも無い。アニメとカメラ・光の基準姿勢は定義にあっても、
+    // スイッチ値によっては動かない・描くパーツが使わないので、ここでは問わない
+    // (BakeStaticMeshVariants が値ごとに見る)。
     bool IsBakeableExceptAnimation() const {
-        return !hasTimeDrivenMovers && !hasSoundEffects && !referencesHighFrequencySwitch;
+        return !hasTimeDrivenMovers && !hasSoundEffects && !hasRailEffectors && !hasParticles &&
+               !referencesHighFrequencySwitch;
     }
 
     // 上に加えてアニメの定義も無い(_CAMDISTと共有状態の軸_NIGHT/_SEASON/_SHADOW/_ENVMAPの参照の
@@ -58,9 +66,11 @@ struct StaticEligibility {
         return IsBakeableExceptAnimation() && !hasAnimations;
     }
 
-    // _CAMDISTも共有状態の軸も参照しない = メッシュが1つに決まる静的プラグイン。
+    // _CAMDISTも共有状態の軸もカメラ・光の基準姿勢も参照しない = 定義だけでメッシュが1つに決まる
+    // 静的プラグイン。
     bool IsFullyStatic() const {
-        return IsStaticExceptCamDistBand() && !referencesCamDistBand && !referencesSharedStateAxis;
+        return IsStaticExceptCamDistBand() && !referencesCamDistBand && !referencesSharedStateAxis &&
+               !referencesViewFrame;
     }
 };
 
@@ -79,8 +89,11 @@ inline StaticEligibility ComputeStaticEligibility(const rs::legacy_pi::PluginDef
     result.hasTimeDrivenMovers = hasTimeDrivenMovers;
     result.hasAnimations = !def.animations.empty();
     result.hasSoundEffects = !def.soundEffects.empty();
+    result.hasRailEffectors = !def.railEffectors.empty();
+    result.hasParticles = !def.particles.empty();
+    result.referencesViewFrame = rs::legacy_pi::DefinitionReferencesViewFrame(def);
     result.referencesHighFrequencySwitch = rs::legacy_pi::DefinitionReferencesAnySwitch(
-        def, stationRuntimeConstant ? rs::legacy_pi::SystemSwitchNamesDynamicExceptStationRuntime()
+        def, stationRuntimeConstant ? rs::legacy_pi::NonStationDynamicSwitchNames()
                                     : rs::legacy_pi::SystemSwitchNamesWithVerdict(
                                           rs::legacy_pi::SystemSwitchStaticVerdict::Dynamic));
     result.referencesCamDistBand =
@@ -127,6 +140,11 @@ public:
     std::vector<rs::legacy_plugin::PartAnimationRuntime> animationRuntimes;
     size_t movablePartCount = 0;
     size_t movableGroupCount = 0;
+    bool referencesViewFrame = false;
+    // referencesViewFrame の内訳。姿勢の再計算を省けるかは、参照している基準姿勢だけを比べて決める。
+    bool referencesCameraFrame = false;
+    bool referencesLightFrame = false;
+    bool requiresDynamicPartWorlds = false;
     // DynamicRotate/AnalogClockの可動部が1件でもあるか(BuildRuntimes時に算出)。静的
     // インスタンス化の可否判定の唯一の入力(Move/Rotateのみなら焼き込める)。
     bool hasTimeDrivenMovers = false;
@@ -187,6 +205,10 @@ public:
     // ユーザースイッチ→システムスイッチの順に現在値を解決する(未登録は0)。
     // PIの If/ApplySwitch 式評価に渡す SwitchResolver として使う。
     int32_t ResolveSwitch(const std::string& name) const;
+    // ResolveSwitch を呼ぶ関数。このセッションより長く持たないこと(セッションへの参照を持つ)。
+    rs::legacy_pi::SwitchResolver Resolver() const {
+        return [this](const std::string& name) -> int32_t { return ResolveSwitch(name); };
+    }
 
     SwitchEvaluationInput BuildSwitchEvaluationInput(
         const std::vector<int32_t>* switchOptions = nullptr,
@@ -202,8 +224,8 @@ public:
         Full,             // 今のスイッチ値で有効なテクスチャ・色・フラグをすべて焼き込む
         RuntimeEvaluated, // 上に加えて、システムスイッチ依存のテクスチャ差し替えは焼き込まない
     };
-    void ApplySwitchEvaluationAndBake(const SwitchEvaluationInput& input,
-                                      BakeMode mode = BakeMode::Full);
+    void ApplySwitchEvaluation(const SwitchEvaluationInput& input);
+    void BakeSwitchMaterials(const SwitchEvaluationInput& input, BakeMode mode = BakeMode::Full);
 
     void ApplyRoutineSwitchOverrides(const std::map<std::string, int32_t>& overrides);
 
@@ -245,6 +267,8 @@ public:
     void UpdateTimeSwitches(const rs::world::GameClock& clock, const rs::world::SolarState& sun,
                             double latitudeDeg, double nightThresholdSin, bool shadowEnabled,
                             bool envMapEnabled, bool writeCalendar = true);
+    // UpdateTimeSwitches の書き込みだけ。値は ComputeTimeSwitchFrame で1フレームに1回求めておく。
+    void ApplyTimeSwitches(const TimeSwitchFrame& frame, bool writeCalendar = true);
     // writeCalendar が偽なら、日付・時刻・_SEASON を書かない(プラグインビューアーが設定の値のまま保つため)。
     // 昼夜係数・_NIGHT・_SHADOW・_ENVMAP は書く。
 
@@ -292,10 +316,7 @@ public:
     }
 
     // .rs2レイアウトのSwitchOption(配置保存時点のスイッチ確定値、DefineSwitch宣言順に
-    // 位置対応)を userSwitches へ書き込み、ChangeModel(UpdateDynamicModels)と
-    // ChangeTexture/ChangeMaterial/ChangeAlpha(PartMaterialRuntime::Apply)を1回だけ
-    // 解決してassemblyMesh.materialsへ焼き込む。GPU非依存で、静的なUV変換も含む。
-    // 時間駆動のアニメは、描画時に共通の適用関数で重ねる。
+    // 位置対応)を適用し、同じ入力を BakeSwitchMaterials へ渡せるように返す。
     // switchOptionsがplugin.def.switchesより短い/長い場合は前方のみ対応させ、
     // 余りは無視する(SwitchNum不一致時の防御)。
     // camDistBandに値があり、プラグインが_CAMDISTを参照するときは、スイッチの解決より前に
@@ -303,7 +324,7 @@ public:
     // nulloptならセッションの現在値から入力を組み立てる。
     // sharedStateに値があるときは、プラグインが参照している共有状態の軸(_NIGHT/_SEASON/_SHADOW/_ENVMAP)だけへ
     // その値を書く(参照していない軸には書かない)。nulloptなら触れない。
-    void ApplySwitchOptionsAndBake(
+    SwitchEvaluationInput ApplySwitchOptions(
         const std::vector<int32_t>& switchOptions,
         std::optional<int32_t> camDistBand = std::nullopt,
         std::optional<rs::world::SceneSharedSwitchValues> sharedState = std::nullopt);
@@ -316,7 +337,7 @@ public:
     // 固定されてしまい壊れる。
     //
     // switches(DefineSwitch)の有無は判定に含めない: 常駐エンティティのスイッチは
-    // ApplySwitchOptionsAndBake()でロード直後に1回だけ.rs2のSwitchOptionへ確定させ、
+    // ApplySwitchOptions()でロード直後に1回だけ.rs2のSwitchOptionへ確定させ、
     // 以後はUIからも自動更新スイッチ("_CAMDIST"等、main.cppのグローバルsessionのみ
     // 対象)からも変化しない。つまりswitchesを持つプラグインでもTryGetStaticInstanceMesh()
     // がキャプチャするassemblyMesh(ApplySwitchOptionsAndBake後の状態)は以後ずっと
@@ -346,7 +367,7 @@ private:
     std::optional<rs::render::Mesh> sceneUploadMesh_;
     // moverRuntimes/materialRuntimes/animationRuntimes を plugin から構築し、可動部の数を数える。
     void BuildRuntimes();
-    // ApplySwitchOptionsAndBake()が上書き前に戻す「素の状態」のassemblyMesh.materials
+    // BakeSwitchMaterials()が上書き前に戻す「素の状態」のassemblyMesh.materials
     // スナップショット。上書き(ChangeTexture/ChangeMaterial/ChangeAlpha)はr.hasTextureOverride
     // 等の条件が立った要素にしか書かないため、セッションを使い回して2回目以降
     // ApplySwitchOptionsAndBakeを呼ぶと前回のスイッチ組み合わせの上書きが残留しうる。
@@ -355,6 +376,34 @@ private:
     bool hasPristineAssemblyMaterials_ = false;
     std::vector<uint32_t> dynamicMaterialIndices_;
     uint64_t lastDynamicModelSwitchGeneration_ = UINT64_MAX;
+    // def.parts と1:1。ChangeModel の候補全部が参照するスイッチ(先勝ちなので、どの候補の参照が
+    // 変わっても選ばれる候補が変わりうる)。値が変わっていないパーツは判定し直さない。
+    std::vector<rs::legacy_pi::SwitchDependencyGate> changeModelGates_;
+};
+
+// 評価の入力(BuildSwitchEvaluationInput)を、リゾルバが最初に引かれたときにだけ作る。
+// 入力はスイッチの表を写すので重い。使う側(可動部の発動判定・模型の差し替え)は、スイッチの世代が
+// 前回と同じなら引かずに戻るので、そのときは作らずに済む。作られる入力は、先に作った場合と同じ。
+// sessionとこのオブジェクトは、Resolverが返す関数より長く生きること。作ってからリゾルバを使い終えるまで
+// sessionのスイッチを変えないこと。
+class LazySwitchEvaluation {
+public:
+    explicit LazySwitchEvaluation(const PluginSession& session) : session_(session) {}
+    LazySwitchEvaluation(const LazySwitchEvaluation&) = delete;
+    LazySwitchEvaluation& operator=(const LazySwitchEvaluation&) = delete;
+
+    rs::legacy_pi::SwitchResolver Resolver() {
+        return [this](const std::string& name) -> int32_t { return Input().ResolveSwitch(name); };
+    }
+
+private:
+    const SwitchEvaluationInput& Input() {
+        if (!input_.has_value()) input_ = session_.BuildSwitchEvaluationInput();
+        return *input_;
+    }
+
+    const PluginSession& session_;
+    std::optional<SwitchEvaluationInput> input_;
 };
 
 } // namespace rs::app

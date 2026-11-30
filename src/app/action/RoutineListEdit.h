@@ -9,6 +9,13 @@
 
 namespace rs::app::routine_list_edit {
 
+// 添字(UI から来る int)が範囲内なら要素へのポインタ、範囲外なら nullptr。
+template <typename T>
+const T* At(const std::vector<T>& values, int index) {
+    return index >= 0 && static_cast<std::size_t>(index) < values.size() ? &values[static_cast<std::size_t>(index)]
+                                                                         : nullptr;
+}
+
 // 要素を取り出し、挿入後に toIndex の位置へ来るようにする。範囲外・同じ位置なら false。
 template <typename T>
 bool MoveWithin(std::vector<T>& values, std::size_t fromIndex, std::size_t toIndex) {

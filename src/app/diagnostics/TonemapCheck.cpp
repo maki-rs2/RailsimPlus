@@ -164,7 +164,7 @@ public:
 
         const std::uint8_t* mapped = nullptr;
         if (FAILED(readback_->Map(0, nullptr, reinterpret_cast<void**>(const_cast<std::uint8_t**>(&mapped))))) {
-            spdlog::error("[tonemap_check] 読み戻しバッファのMapに失敗しました");
+            spdlog::error("[tonemap-check] 読み戻しバッファのMapに失敗しました");
             return false;
         }
         for (int c = 0; c < 3; ++c) out[c] = mapped[footprint_.Offset + c];
@@ -218,7 +218,7 @@ int RunTonemapCheck() {
     }
     rs::render::TonemapPass tonemap;
     if (!tonemap.Init(rs::rhi::Device(device.Get()), rs::render::TonemapParams{})) {
-        spdlog::error("[tonemap-check] トーンマップのPSOを作れませんでした");
+        spdlog::error("[tonemap-check] トーンマップのPSOの作成に失敗しました");
         return 1;
     }
     int checked = 0;
@@ -227,7 +227,7 @@ int RunTonemapCheck() {
     {
         Harness harness;
         if (!harness.Init(device.Get())) {
-            spdlog::error("[tonemap-check] 検証用のGPU資源を作れませんでした");
+            spdlog::error("[tonemap-check] 検証用のGPUリソースの作成に失敗しました");
             return 1;
         }
         for (std::size_t modeIndex = 0; modeIndex < rs::render::kTonemapModeCount; ++modeIndex) {
@@ -238,7 +238,7 @@ int RunTonemapCheck() {
                 for (const std::array<float, 3>& input : kInputs) {
                     std::array<int, 3> gpu = {};
                     if (!harness.Run(tonemap, params, input, gpu)) {
-                        spdlog::error("[tonemap-check] 実行に失敗しました mode={} exposure={}", modeIndex, exposure);
+                        spdlog::error("[tonemap-check] 実行に失敗しました: mode={} exposure={}", modeIndex, exposure);
                         ++failedRuns;
                         continue;
                     }
@@ -248,7 +248,8 @@ int RunTonemapCheck() {
                     for (int c = 0; c < 3; ++c) {
                         const int expected = static_cast<int>(std::lround(LinearToSrgb(cpuLinear[c]) * 255.0f));
                         if (std::abs(gpu[c] - expected) <= kToleranceBytes) continue;
-                        spdlog::error("[tonemap-check] ずれ mode={} exposure={} 入力=({}, {}, {}) ch={} GPU={} CPU={}",
+                        spdlog::error("[tonemap-check] ずれを検出しました: mode={} exposure={} 入力=({}, {}, {}) "
+                                      "ch={} GPU={} CPU={}",
                                       modeIndex, exposure, input[0], input[1], input[2], c, gpu[c], expected);
                         ++mismatched;
                         break;

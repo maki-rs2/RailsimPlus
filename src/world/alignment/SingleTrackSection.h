@@ -1,8 +1,11 @@
 #pragma once
 
 #include <cstddef>
+#include <memory>
 #include <optional>
+#include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 #include "TravelDirectionFollow.h"
 #include "WarpLinkTable.h"
@@ -31,6 +34,28 @@ struct SingleTrackSection {
 std::optional<SingleTrackSection> FindSingleTrackSection(
     const TrackGraph& graph, const WarpLinkTable* warpTable, size_t sceneIndex, const Guid& edge,
     std::unordered_set<Guid, GuidHash>* chainEdges = nullptr);
+
+// FindSingleTrackSectionの結果を、1回のtickの中だけ使い回す。区間は軌道の形と閉塞・信号の配置だけで
+// 決まり、tickの途中で変わるポイントの開通先は見ないので、tickの中では何度求めても同じになる。
+// 区間はどのedgeから求めても同じなので、区間のつながりのedgeすべてに同じ結果を結ぶ。
+// tickごとにClearする(tickの外で軌道を編集すると、結果が古くなる)。
+class SingleTrackSectionCache {
+public:
+    // FindSingleTrackSectionと同じ結果を返し、chainEdgesにも同じedgeを足す。
+    // 返す参照は、次のClearまで有効。
+    const std::optional<SingleTrackSection>& Find(const TrackGraph& graph, const WarpLinkTable* warpTable,
+                                                  size_t sceneIndex, const Guid& edge,
+                                                  std::unordered_set<Guid, GuidHash>* chainEdges = nullptr);
+    void Clear();
+
+private:
+    struct Entry {
+        std::optional<SingleTrackSection> section;
+        std::unordered_set<Guid, GuidHash> chainEdges;
+    };
+    std::vector<std::unique_ptr<Entry>> entries_;
+    std::unordered_map<const TrackGraph*, std::unordered_map<Guid, const Entry*, GuidHash>> entryByEdge_;
+};
 
 // 単線区間の向きの予約に使う面の番号(ポイントの面は0と1)。予約の対象はnode=区間のid、face=この値、
 // slot=向きの番号(SectionTravelSlot)。

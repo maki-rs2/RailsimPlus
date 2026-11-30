@@ -3,6 +3,7 @@
 #include "SwitchExprAst.h"
 #include "SwitchExprParser.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -135,6 +136,17 @@ bool ContainsSwitchRef(const ExprNode* n, const std::string& switchName) {
     return false;
 }
 
+void CollectSwitchRefNames(const ExprNode* n, std::vector<std::string>& out) {
+    if (!n) return;
+    if (n->kind == ExprNode::Kind::SwitchRef) {
+        if (std::find(out.begin(), out.end(), n->switchName) == out.end()) out.push_back(n->switchName);
+        return;
+    }
+    CollectSwitchRefNames(n->a.get(), out);
+    CollectSwitchRefNames(n->b.get(), out);
+    CollectSwitchRefNames(n->c.get(), out);
+}
+
 bool IsComparisonOp(const std::string& op) {
     return op == "<" || op == ">" || op == "<=" || op == ">=" || op == "==" || op == "!=";
 }
@@ -214,6 +226,13 @@ bool ExprReferencesSwitch(const std::string& expr, const std::string& switchName
         return expr.find(switchName) != std::string::npos;
     }
     return ContainsSwitchRef(prog.root.get(), switchName);
+}
+
+bool CollectSwitchRefs(const std::string& expr, std::vector<std::string>& out) {
+    const CompiledProgram& prog = CompileExprCached(expr);
+    if (!prog.ok) return false;
+    CollectSwitchRefNames(prog.root.get(), out);
+    return true;
 }
 
 SwitchComparisonBands AnalyzeSwitchComparisons(const std::string& expr, const std::string& switchName) {

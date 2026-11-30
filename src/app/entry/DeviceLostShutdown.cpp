@@ -14,7 +14,7 @@ DeviceLostOutcome RunDeviceLostShutdown(const DeviceLostActions& actions) {
         try {
             outcome.backupSaved = actions.saveBackup();
         } catch (const std::exception& exception) {
-            spdlog::error("[device_lost] バックアップの保存で例外: {}", exception.what());
+            spdlog::error("[device_lost] バックアップの保存中に例外が発生しました: {}", exception.what());
         }
     }
     if (actions.showError) actions.showError(outcome.backupAttempted, outcome.backupSaved);

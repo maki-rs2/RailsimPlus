@@ -23,14 +23,13 @@
 
 #include <windows.h>
 
-#include "imgui.h"
-
 #include "AppCommandLine.h"
 #include "MainWindow.h"
 #include "OpenedPlugin.h"
 #include "../camera/CameraControl.h"
 #include "../camera/CabinViewCamera.h"
 #include "../action/LayoutPersistenceAction.h"
+#include "../action/RenderSettingsAction.h"
 #include "../audio/UiSoundPlayer.h"
 #include "../input/InputSource.h"
 #include "../locale/Localization.h"
@@ -90,7 +89,6 @@ struct AppRuntimeGlobals {
     WireEditCache&                            wireEditCache;
     std::vector<ImportedWireSpan>&             importedWireSpans;
     rs::editor::PlacePreview&                   lastArcPreview;
-    ImVector<ImWchar>&                         fontRanges;
 };
 
 // アプリ全体のオブジェクト群の所有者。
@@ -112,16 +110,19 @@ struct AppRuntimeState {
     UiSoundPlayer           uiSound;
     // 操作の効果音を、数の増減から決めるための前フレームの値。
     struct UiSoundWatch {
+        bool loadingShown = false;
         std::size_t placedTrains = 0;
         std::size_t editorPlaced = 0;
         std::size_t editorRemoved = 0;
+        std::size_t layingPoints = 0;
+        std::size_t rejectedOperations = 0;
         std::size_t warnings = 0;
         std::size_t errors = 0;
     };
     UiSoundWatch            lastUiSound;
-    std::vector<std::string> loadLog;
     Localization localization;
     UserSettingsData userSettings;
+    RenderSettingsViewModel startupRenderSettings;
     UpdateChecker updateChecker;
     UpdateDownloader updateDownloader;
     // 更新のための終了(未保存の確認つき)を頼む。フレームループの間だけ入っている。
@@ -156,14 +157,13 @@ struct AppRuntimeState {
     rs::world::SceneRegistry sceneRegistry;
     SceneRenderer            sceneRenderer;
     // .rs2の複数Scene。Ctrl+上下キー切替(RunFrameLoop)と
-    // セーブデータパネルのPrev/Nextボタンが共有する。
+    // ワークスペースとScene切替操作が共有する。
     LayoutSession            layoutSession;
     std::optional<LayoutPersistenceAction> layoutAction;
 
     StartupSmokeReady smokeReady;
 
-    // --rmlui-proto/--rmlui-workspace専用。UsesRmlUi(cli)がfalseの間は
-    // Init()を呼ばない(通常起動・既存のヘッドレススモークに影響を与えない)。
+    // 全画面共通のRmlUi統合。文書の種類は起動オプションが決める。
     rs::app::rmlui::RmlUiIntegration rmlUiIntegration;
 
     // 起動時アセット読込をフレームループへ遅延するための保留情報。
@@ -201,7 +201,7 @@ struct AppRuntimeState {
     LayoutPersistenceAction& LayoutAction() { return *layoutAction; }
 };
 
-// ウィンドウ生成〜D3D12/ImGui初期化〜起動時アセット読込〜.rs2読込までを行う
+// ウィンドウ生成〜D3D12初期化〜起動時アセット読込〜.rs2読込までを行う
 // 失敗時はfalseを返し、呼び出し側は終了コード1で
 // 抜けること(ShutdownAppRuntimeは呼ばなくてよい、失敗経路はいずれも該当リソースを
 // 未生成のまま返すため)。

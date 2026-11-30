@@ -103,8 +103,7 @@ void MeshPipeline::UploadMaterialTextures(ID3D12Device* device,
         // SceneRenderer::Sync等でエンティティ数分呼ばれることがあるため、
         // 常時出力すると件数が多いレイアウトでログ自体が負荷になる。infoではなく
         // debugにする(診断に役立つので、削除はしない)。
-        spdlog::debug("[mesh] texture pool: {} refs -> {} newly uploaded "
-                     "({} served from resident pool)",
+        spdlog::debug("[mesh] テクスチャプール: 参照{}件、新規アップロード{}件、常駐プールから{}件",
                      texRefCount, texRefCount - texReuseCount, texReuseCount);
     }
     const ProfClock::time_point profEnd = ProfClock::now();
@@ -121,47 +120,46 @@ void MeshPipeline::UploadMaterialTextures(ID3D12Device* device,
     }
 }
 
-void MeshPipeline::ComputeSubmeshCentersAndTransparentTris(const Mesh& mesh) {
-    // 近似中心（頂点平均）と半透明三角形リストを計算してキャッシュ
-    for (SubMesh& sm : geometry_.Submeshes()) {
-        double cx = 0, cy = 0, cz = 0;
-        uint32_t n = 0;
-        for (uint32_t k = 0; k < sm.indexCount; ++k) {
-            uint32_t idx = mesh.indices[sm.indexOffset + k];
-            if (idx >= mesh.vertices.size()) continue;
-            const float (&p)[3] = mesh.vertices[idx].pos;
-            cx += p[0]; cy += p[1]; cz += p[2];
-            ++n;
-        }
-        if (n > 0) {
-            sm.center[0] = float(cx / n);
-            sm.center[1] = float(cy / n);
-            sm.center[2] = float(cz / n);
-        }
+void MeshPipeline::ComputeSubmeshCenter(const Mesh& mesh, SubMesh& sm) {
+    double cx = 0, cy = 0, cz = 0;
+    uint32_t n = 0;
+    for (uint32_t k = 0; k < sm.indexCount; ++k) {
+        uint32_t idx = mesh.indices[sm.indexOffset + k];
+        if (idx >= mesh.vertices.size()) continue;
+        const float (&p)[3] = mesh.vertices[idx].pos;
+        cx += p[0]; cy += p[1]; cz += p[2];
+        ++n;
+    }
+    if (n > 0) {
+        sm.center[0] = float(cx / n);
+        sm.center[1] = float(cy / n);
+        sm.center[2] = float(cz / n);
+    }
+}
 
-        // 半透明サブメッシュは三角形単位でも重心を記録し、描画時に細かくソートする
-        if (sm.IsTransparent()) {
-            for (uint32_t k = 0; k + 2 < sm.indexCount; k += 3) {
-                uint32_t i0 = mesh.indices[sm.indexOffset + k];
-                uint32_t i1 = mesh.indices[sm.indexOffset + k + 1];
-                uint32_t i2 = mesh.indices[sm.indexOffset + k + 2];
-                if (i0 >= mesh.vertices.size() || i1 >= mesh.vertices.size() ||
-                    i2 >= mesh.vertices.size())
-                    continue;
-                const float (&p0)[3] = mesh.vertices[i0].pos;
-                const float (&p1)[3] = mesh.vertices[i1].pos;
-                const float (&p2)[3] = mesh.vertices[i2].pos;
-                TransparentTri tri;
-                tri.materialIndex = sm.materialIndex;
-                tri.idx[0] = i0;
-                tri.idx[1] = i1;
-                tri.idx[2] = i2;
-                tri.partIndex = mesh.vertices[i0].partIndex;
-                tri.center[0] = (p0[0] + p1[0] + p2[0]) / 3.0f;
-                tri.center[1] = (p0[1] + p1[1] + p2[1]) / 3.0f;
-                tri.center[2] = (p0[2] + p1[2] + p2[2]) / 3.0f;
-                transparency_.MutableTris().push_back(tri);
-            }
+void MeshPipeline::CollectTransparentTris(const Mesh& mesh, const SubMesh& sm) {
+    // 半透明サブメッシュは三角形単位でも重心を記録し、描画時に細かくソートする
+    if (sm.IsTransparent()) {
+        for (uint32_t k = 0; k + 2 < sm.indexCount; k += 3) {
+            uint32_t i0 = mesh.indices[sm.indexOffset + k];
+            uint32_t i1 = mesh.indices[sm.indexOffset + k + 1];
+            uint32_t i2 = mesh.indices[sm.indexOffset + k + 2];
+            if (i0 >= mesh.vertices.size() || i1 >= mesh.vertices.size() ||
+                i2 >= mesh.vertices.size())
+                continue;
+            const float (&p0)[3] = mesh.vertices[i0].pos;
+            const float (&p1)[3] = mesh.vertices[i1].pos;
+            const float (&p2)[3] = mesh.vertices[i2].pos;
+            TransparentTri tri;
+            tri.materialIndex = sm.materialIndex;
+            tri.idx[0] = i0;
+            tri.idx[1] = i1;
+            tri.idx[2] = i2;
+            tri.partIndex = mesh.vertices[i0].partIndex;
+            tri.center[0] = (p0[0] + p1[0] + p2[0]) / 3.0f;
+            tri.center[1] = (p0[1] + p1[1] + p2[1]) / 3.0f;
+            tri.center[2] = (p0[2] + p1[2] + p2[2]) / 3.0f;
+            transparency_.MutableTris().push_back(tri);
         }
     }
 }
@@ -191,7 +189,7 @@ void MeshPipeline::BuildMatDataCpu() {
     for (size_t m = 0; m < materialSet_.Count(); ++m) {
         const Material& src = materialSet_.Materials()[m];
         MatData& d = matDataCpu[m];
-        ApplyMaterialColorAndUvTransformToMatData(src, d);
+        InitMatDataFromMaterial(src, d);
         const GpuTexture& gt = materialSet_.Textures()[m];
         const bool hasTex = gt.valid;
         d.flags[0] = (hasTex && gt.hasNormal) ? 1.0f : 0.0f;
@@ -205,7 +203,7 @@ bool MeshPipeline::UploadTransparentBuffers() {
     // 半透明三角形があれば、フレームごとに書き換える動的インデックスバッファと
     // per-triangle マテリアル番号バッファを用意する。全マテリアルのMatData自体は
     // BuildMatDataCpu()が(半透明の有無に関わらず)既に構築済みの前提。
-    spdlog::debug("[mesh] transparent tris: {}", transparency_.Tris().size());
+    spdlog::debug("[mesh] 半透明の三角形数: {}", transparency_.Tris().size());
     // transparentTris_ が入れ替わったので両フレームの動的IBを要再構築にする
     // (RecordTransparent/RecordTransparentInstanced が次回描画時に埋め直す)。
     transparency_.MarkAllContentDirty();
@@ -227,8 +225,7 @@ bool MeshPipeline::UploadMesh(
     ResetGeometry();
     geometryKey_ = geometryKey;
     if (mesh.vertices.empty() || mesh.indices.empty()) {
-        spdlog::warn("[mesh_pipeline] UploadMesh: 空メッシュのためアップロード中止 key={} "
-                    "verts={} indices={}",
+        spdlog::warn("[mesh_pipeline] 空メッシュのため、UploadMeshを中止しました: key={} verts={} indices={}",
                     geometryKey, mesh.vertices.size(), mesh.indices.size());
         return false;
     }
@@ -268,7 +265,7 @@ bool MeshPipeline::UploadMesh(
         static_cast<UINT>(geometry_.Submeshes().size()) + twoPassSubmeshCount + 2;
     for (UINT f = 0; f < kFrames; ++f) {
         if (!constantBuffer_.EnsureCapacity(device, requiredCbSlots, f)) {
-            spdlog::warn("[mesh_pipeline] UploadMesh: 定数バッファ拡張に失敗 key={} required={}",
+            spdlog::warn("[mesh_pipeline] UploadMeshの定数バッファの拡張に失敗しました: key={} required={}",
                          geometryKey, requiredCbSlots);
             return false;
         }
@@ -280,7 +277,10 @@ bool MeshPipeline::UploadMesh(
 
     if (!geometry_.Upload(device, upload, mesh, keepAlive, geometryKey)) return false;
 
-    ComputeSubmeshCentersAndTransparentTris(mesh);
+    for (SubMesh& sm : geometry_.Submeshes()) {
+        ComputeSubmeshCenter(mesh, sm);
+        CollectTransparentTris(mesh, sm);
+    }
 
     BuildMatDataCpu();
     if (!transparency_.Empty()) {
@@ -295,7 +295,7 @@ bool MeshPipeline::UploadMesh(
     if (rs::platform::ReadEnvironmentVariable("RS_PROFILE_LOAD") != nullptr) {
         double totalMs = std::chrono::duration<double, std::milli>(
                              ProfClock::now() - profT0).count();
-        spdlog::info("[profile] uploadMesh record total={:.2f}ms tex={:.2f}ms "
+        spdlog::info("[profile] uploadMeshの記録: total={:.2f}ms tex={:.2f}ms "
                      "geom+other={:.2f}ms (verts={} mats={})",
                      totalMs, profTexMs, totalMs - profTexMs, mesh.vertices.size(),
                      materialSet_.Count());

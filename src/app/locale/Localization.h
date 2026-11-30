@@ -3,12 +3,18 @@
 //
 #pragma once
 
+#include <initializer_list>
 #include <map>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace rs::app {
+
+// 翻訳文の名前付き引数を置き換える。引数名は波括弧を含む形で渡す。
+std::string ExpandLocalizedText(std::string text,
+                              std::initializer_list<std::pair<std::string_view, std::string_view>> arguments);
 
 enum class Language { Japanese, English };
 

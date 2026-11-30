@@ -80,6 +80,11 @@ void RmlUiWorkspaceView::BindShellActions(Rml::DataModelConstructor& constructor
         const std::optional<OverlayKind> kind = ResolveUserToggleableOverlay(name);
         if (kind.has_value()) shell.CloseOverlay(*kind);
     });
+    // 読み込みの問題ウィンドウの確認ボタン。閉じて、次のレイアウトを読み込むまでバッジも隠す。
+    BindShellAction(constructor, "load_problems_confirm", [this, &shell](const Rml::String&) {
+        shell.CloseOverlay(OverlayKind::LoadProblems);
+        loadProblems_.Acknowledge();
+    });
     // 開いていれば閉じ、閉じていれば開く(警告バッジのボタン)。
     BindShellAction(constructor, "toggle_overlay", [&shell](const Rml::String& name) {
         const std::optional<OverlayKind> kind = ResolveUserToggleableOverlay(name);

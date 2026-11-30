@@ -18,6 +18,11 @@ bool PluginFolderExists(const std::string& folderUtf8) {
     return std::filesystem::is_directory(std::filesystem::path(rs::platform_text::Utf8ToWide(folderUtf8)), error);
 }
 
+rs::core::LayoutWarning PluginLoadFailedWarning(std::string summary, std::string detail,
+                                                const std::string& folderUtf8) {
+    return {std::move(summary), std::move(detail), true, !PluginFolderExists(folderUtf8)};
+}
+
 std::vector<PluginReference> CollectPluginReferences(
     const rs::editor::Editor& editor, const rs::world::SceneRegistry& sceneRegistry,
     const LayoutSession& session, const PluginSelector& selector,

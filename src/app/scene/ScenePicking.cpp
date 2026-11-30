@@ -79,17 +79,10 @@ bool ProjectAabbScreenRect(const rs::core::Mat4& worldMatrix, const float aabbMi
     outMinX = outMinY = FLT_MAX;
     outMaxX = outMaxY = -FLT_MAX;
     bool anyVisible = false;
-    for (int c = 0; c < 8; ++c) {
-        const float corner[4] = {
-            (c & 1) ? aabbMax[0] : aabbMin[0],
-            (c & 2) ? aabbMax[1] : aabbMin[1],
-            (c & 4) ? aabbMax[2] : aabbMin[2],
-            1.0f,
-        };
-        float worldPt[4];
-        rs::core::TransformPoint4(worldMatrix, corner, worldPt);
-        rs::core::ProjectedPoint pp = rs::core::ProjectToScreen(
-            rs::core::Vec3(worldPt[0], worldPt[1], worldPt[2]), viewProj, width, height);
+    rs::core::Vec3 corners[8];
+    if (!TransformAabbCorners(worldMatrix, aabbMin, aabbMax, corners)) return false;
+    for (const rs::core::Vec3& corner : corners) {
+        const rs::core::ProjectedPoint pp = rs::core::ProjectToScreen(corner, viewProj, width, height);
         if (!pp.Visible()) continue;
         anyVisible = true;
         outMinX = std::min(outMinX, pp.x);
@@ -224,13 +217,13 @@ bool PickByRay(const std::vector<ScreenPickCandidate>& candidates, const rs::cor
     // 分離している)。
     bool found = false;
     float bestRayT = FLT_MAX;
+    const rs::core::PixelRadiusScale radiusScale(viewProj, width, height, screenX, screenY, pxRadius);
     for (size_t index = 0; index < candidates.size(); ++index) {
         const ScreenPickCandidate& candidate = candidates[index];
         if (candidate.hasAabb) continue;
         const rs::core::Vec3 point(candidate.worldMatrix.m[12], candidate.worldMatrix.m[13],
                                    candidate.worldMatrix.m[14]);
-        const float radius = rs::core::WorldRadiusForPixels(viewProj, width, height, screenX,
-                                                            screenY, point, pxRadius);
+        const float radius = radiusScale.RadiusAt(point);
         const float rayT = std::max(0.0f, rs::core::Vec3::Dot(point - ray.origin, ray.dir));
         const float distance = (point - (ray.origin + ray.dir * rayT)).Length();
         if (distance <= radius && rayT < bestRayT) {

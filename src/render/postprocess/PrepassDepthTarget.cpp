@@ -38,7 +38,7 @@ bool PrepassDepthTarget::Init(const rs::rhi::Device& device, const rs::rhi::SrvH
     heapDesc.NumDescriptors = 1;
     heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
     if (FAILED(impl->device->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&impl->dsvHeap)))) {
-        spdlog::error("[prepass_depth] dsv heap");
+        spdlog::error("[prepass_depth] DSVヒープの作成に失敗しました");
         return false;
     }
     impl_ = std::move(impl);
@@ -69,7 +69,7 @@ bool PrepassDepthTarget::Resize(std::uint32_t width, std::uint32_t height) {
     if (FAILED(impl.device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
                                                     D3D12_RESOURCE_STATE_DEPTH_WRITE, &clear,
                                                     IID_PPV_ARGS(&impl.resource)))) {
-        spdlog::error("[prepass_depth] resource {}x{}", width, height);
+        spdlog::error("[prepass_depth] リソースの作成に失敗しました({}x{})", width, height);
         return false;
     }
     D3D12_DEPTH_STENCIL_VIEW_DESC view = {};

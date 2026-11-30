@@ -1,5 +1,5 @@
 //
-// TrackPluginSetText.h - 敷設プラグインセット操作の失敗を、画面に出す文へ直す(ImGui版・RmlUi版で共用)
+// TrackPluginSetText.h - 敷設プラグインセット操作の失敗を、画面に出す文へ直す
 //
 // TrackPluginSetActionの結果(TrackPluginSetResult)だけから文を作り、UIには依存しない。
 //

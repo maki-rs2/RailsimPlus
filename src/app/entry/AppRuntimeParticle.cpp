@@ -15,7 +15,7 @@ void UpdateFrameParticles(FrameLoopState& loopState, bool loading) {
         loading || !state.userSettings.miscParticle ? std::vector<rs::sim::ParticleEmitRequest>()
                                                     : CollectParticleRequests(state.sceneRenderer.Slots(),
                                                                                 state.particleTextureSlots);
-    state.particleSystem.Update(requests, static_cast<double>(loopState.io.DeltaTime),
+    state.particleSystem.Update(requests, static_cast<double>(loopState.deltaSeconds),
                                  loopState.globals.gameClock.TimeScale(), {});
     static const bool kDumpParticles = rs::platform::ReadEnvironmentVariable("RS_DUMP_PARTICLES") != nullptr;
     constexpr int kDumpIntervalFrames = 120;

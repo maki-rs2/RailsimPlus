@@ -21,12 +21,14 @@ struct InputSettingsFixedBinding {
     std::string binding_;
 };
 
-// Conflictは変えられる別の行との重なり(確認すれば相手を未割当にして割り当てられる)、Reservedは固定の割り当てとの重なり(割り当てられない)。
+// Conflictは変えられる別の行との重なり(確認すれば入れ替えられる)、Reservedは固定の割り当てとの重なり(割り当てられない)。
 enum class InputSettingsCapture { Ignored, Cancelled, Ready, Conflict, Reserved };
 
 struct InputSettingsPresentation {
     std::string mouseMode_;
     std::string mouseLabel_;
+    std::string followRotationMode_;
+    std::string followRotationLabel_;
     std::string keysLabel_;
     std::string waitingLabel_;
     std::string resetLabel_;
@@ -43,6 +45,7 @@ struct InputSettingsPresentation {
     // 「すべて既定に戻す」の確認の文言(画面の確認ダイアログに出す)。
     std::string resetAllConfirmMessage_;
     std::vector<GameSettingsChoice> mouseChoices_;
+    std::vector<GameSettingsChoice> followRotationChoices_;
     std::vector<InputSettingsRow> rows_;
     std::vector<InputSettingsFixedBinding> fixed_;
     int waitingRow_ = -1;
@@ -51,6 +54,7 @@ struct InputSettingsPresentation {
     bool BeginCapture(int row);
     void CancelCapture();
     InputSettingsCapture Capture(const std::string& binding);
+    std::string ConflictMessage() const;
     // 同じコンテキスト(commonはすべてと同時に使う)で、同じ入力が他の行か固定の割り当てにあるか。
     bool Conflicts(int row, const std::string& binding) const;
     // Conflictsのうち、変えられる別の行と重なるもの(行の番号)。相手が未割当の行は含まない。

@@ -7,6 +7,12 @@
 
 #include <cstdint>
 
+#include "../../core/Math.h"
+
+namespace rs::render {
+struct RenderTuning;
+}
+
 namespace rs::render::ibl_bake {
 
 // ルート定数(HLSLの EnvBakeConstants / FilterConstants と同じ並び)。
@@ -39,8 +45,9 @@ struct EnvBakeConstants {
     float adaptBoost = 1.0f; // 深夜の上乗せ(NightAdaptationBoost を太陽高度から求めた値)
     float adaptDayStart = 0.0f; // 昼の曲線(AdaptationPS)。RenderTuning の dayAdaptationStart / Exponent
     float adaptDayExponent = 0.0f;
-    float adaptPad0 = 0.0f; // 末尾のレジスタを4 DWORDにそろえる
-    float adaptPad1 = 0.0f;
+    // 曇って空が暗くなったぶんを露出で取り戻す割合(0..1。AdaptationPS)。RenderTuning の cloudExposureCompensation
+    float cloudExposureCompensation = 0.0f;
+    std::uint32_t photoExposure = 0; // 撮影中は暗順応の倍率を1にする
 };
 struct FilterConstants {
     std::uint32_t face = 0;
@@ -51,5 +58,10 @@ constexpr unsigned int kBakeConstantDwords = sizeof(EnvBakeConstants) / sizeof(s
 constexpr unsigned int kFilterConstantDwords = sizeof(FilterConstants) / sizeof(std::uint32_t);
 static_assert(kBakeConstantDwords == 40 && kFilterConstantDwords == 3, "HLSLのcbufferと同じDWORD数");
 
+
+// 大気の空の側の焼き込み定数(太陽・月・暗順応)。暗順応の毎フレームの更新と、キューブの作り直しで共通。
+// moonRatio は太陽の放射照度に対する月の比(0なら月なし)。
+EnvBakeConstants MakeSkyBakeConstants(const rs::core::Vec3& sun, const RenderTuning& tuning,
+                                      const rs::core::Vec3& directionToMoon, float moonRatio, bool photoExposure);
 
 } // namespace rs::render::ibl_bake

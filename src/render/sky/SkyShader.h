@@ -52,7 +52,7 @@ static const float kMoonDiskInnerRadiusRatio = 0.9;
 // 月の円盤の放射輝度(大気の透過の前。円盤の外は0)。月を球とみなし、視線が当たる点の法線から
 // Lommel-Seeliger の反射(L ∝ μ0/(μ0+μ)。μ0=太陽の入射角のcos、μ=観測者への出射角のcos)で陰影を付ける。
 // 満月(μ0=μ)では円盤が一様になり、円盤全体の放射照度が kFullMoonToSunIrradianceRatio × 太陽の放射照度になるよう明るさを決める
-// (円盤の立体角は π sin²(角半径))。太陽は月から見ても地球から見ても同じ方向とみなす。
+// (円盤の立体角は π sin²(角半径))。描く明るさには kMoonDiskBrightnessScale を掛ける。太陽は月から見ても地球から見ても同じ方向とみなす。
 float3 MoonDiskRadiance(float3 dir, float3 moonDir, float3 sunDir) {
     float sinRadius = sin(kMoonAngularRadius);
     float3 offset = (dir - moonDir * dot(dir, moonDir)) / sinRadius;  // 円盤の上の位置(月の半径を1とする)
@@ -62,7 +62,8 @@ float3 MoonDiskRadiance(float3 dir, float3 moonDir, float3 sunDir) {
     float3 normal = offset - moonDir * mu;  // 観測者を向いた半球の点の法線(単位ベクトル)
     float mu0 = dot(normal, sunDir);
     if (mu0 <= 0.0) return 0.0;
-    float fullRadiance = kFullMoonToSunIrradianceRatio * kSunIrradiance / (kPi * sinRadius * sinRadius);
+    float fullRadiance =
+        kMoonDiskBrightnessScale * kFullMoonToSunIrradianceRatio * kSunIrradiance / (kPi * sinRadius * sinRadius);
     float edge = 1.0 - smoothstep(kMoonDiskInnerRadiusRatio, 1.0, r);
     return fullRadiance * (2.0 * mu0 / (mu0 + mu)) * edge;
 }

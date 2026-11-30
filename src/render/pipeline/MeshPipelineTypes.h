@@ -24,14 +24,15 @@
 #include "SubmeshAlphaClassify.h"
 #include "../sky/AtmosphereMath.h"
 #include "../rhi/RetirementQueue.h"
+#include "../rhi/NativeTypes.h"
 
 namespace rs::render {
 
 // 汎用のUPLOADバッファ(UPLOAD・GENERIC_READ・ROW_MAJOR、中身は0初期化)を作る。
 // 64KB以下は共有ヒープからの配置リソース、それより大きいものはcommittedで作る
 // (実体は src/render/resource/UploadBufferPool.cpp)。失敗時はoutに触れずfalse。
-bool CreatePooledUploadBuffer(ID3D12Device* device, UINT64 byteSize,
-                              Microsoft::WRL::ComPtr<ID3D12Resource>& out);
+bool CreatePooledUploadBuffer(rs::rhi::GpuDevice* device, UINT64 byteSize,
+                              Microsoft::WRL::ComPtr<rs::rhi::GpuResource>& out);
 
 // 非同期の描画では共通フェンスまで保持する。キューを持たない撮影経路は差し替え前にGPUを待つ。
 template <typename Buffer>
@@ -45,8 +46,8 @@ void RetireBuffer(rs::rhi::RetirementQueue* queue, Buffer& oldBuf) {
 // Weighted Blended OIT の蓄積バッファ形式（WboitPass と半透明 PSO で共有）。
 //   accum  = Σ(color*a, a)*w を保持（HDR 加算のため 16bit float）
 //   reveal = Π(1-a) を保持（0..1 のスカラー）
-constexpr DXGI_FORMAT kWboitAccumFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
-constexpr DXGI_FORMAT kWboitRevealFormat = DXGI_FORMAT_R16_FLOAT;
+constexpr rs::rhi::GpuFormat kWboitAccumFormat = rs::rhi::kGpuFormatRgba16Float;
+constexpr rs::rhi::GpuFormat kWboitRevealFormat = rs::rhi::kGpuFormatR16Float;
 
 // Reversed-Z の深度バッファのクリア値(遠方=0)。深度バッファの生成とクリアで共有する。
 constexpr float kReversedZClearDepth = 0.0f;
@@ -55,9 +56,9 @@ constexpr float kReversedZClearDepth = 0.0f;
 // GPUへの絶対添字は texSlotOffset から AbsoluteTexIndex() で都度計算する
 // (Bindless化によりCPU側でGPUハンドルを事前計算・保持する必要がなくなった)。
 struct GpuTexture {
-    Microsoft::WRL::ComPtr<ID3D12Resource> resource;   // base
-    Microsoft::WRL::ComPtr<ID3D12Resource> normalRes;
-    Microsoft::WRL::ComPtr<ID3D12Resource> ormRes;
+    Microsoft::WRL::ComPtr<rs::rhi::GpuResource> resource;   // base
+    Microsoft::WRL::ComPtr<rs::rhi::GpuResource> normalRes;
+    Microsoft::WRL::ComPtr<rs::rhi::GpuResource> ormRes;
     bool                                   valid = false;   // base あり
     bool                                   hasNormal = false;
     bool                                   hasOrm = false;
@@ -124,7 +125,7 @@ inline void ApplyMaterialColorToMatData(const Material& src, MatData& dst) {
 
 // 初期アップロード時に Material のUV変換を含む描画パラメータを MatData へ転記する。
 // 色だけを更新する経路では ApplyMaterialColorToMatData を使い、進行中のUVアニメーションを維持する。
-inline void ApplyMaterialColorAndUvTransformToMatData(const Material& src, MatData& dst) {
+inline void InitMatDataFromMaterial(const Material& src, MatData& dst) {
     ApplyMaterialColorToMatData(src, dst);
     dst.uvTransform0[0] = src.uvTransform[0];
     dst.uvTransform0[1] = src.uvTransform[1];

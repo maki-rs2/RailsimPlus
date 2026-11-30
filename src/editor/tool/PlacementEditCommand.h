@@ -22,7 +22,6 @@ public:
         std::string folderUtf8;
         rs::world::Guid newEdge = rs::world::NilGuid();
         double newS = 0.0;
-        bool keepUpright = false;
         float verticalOffsetM = 0.0f;
         float oldLateralOffsetM = 0.0f;
         float newLateralOffsetM = 0.0f;

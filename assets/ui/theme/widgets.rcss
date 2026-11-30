@@ -1179,9 +1179,9 @@ scrollbarvertical sliderbar:hover, .state-hover scrollbarvertical sliderbar {
     box-shadow: 0dp 0dp 0dp var(--focus-width) var(--accent) inset;
 }
 
-/* 窓の本文に直接置いた帯は、区画を帯の幅いっぱいに広げる(内容幅のままだと左に寄る)。基準の幅は内容の
-   幅にする(0にすると、幅が内容で決まる窓で帯が潰れる)。 */
-.float-window-body > .segmented .segment {
+/* 帯を横に広げて置くときは .fill を付け、区画を帯の幅いっぱいに広げる(内容幅のままだと左に寄る)。基準の幅は
+   内容の幅にする(0にすると、幅が内容で決まる窓で帯が潰れる)。 */
+.segmented.fill .segment {
     flex: 1 1 auto;
 }
 
@@ -1295,6 +1295,17 @@ body {
     margin-left: var(--gap-x);
 }
 
+/* 見出しを上、部品を下の行に置く段。部品を行の幅いっぱいに使う。 */
+.form-row.stacked {
+    flex-direction: column;
+    align-items: stretch;
+}
+
+.form-row.stacked > * + * {
+    margin-left: 0dp;
+    margin-top: var(--gap-y);
+}
+
 .form-label {
     flex: none;
     width: var(--form-label-width);
@@ -1366,7 +1377,16 @@ body {
     visibility: visible;
 }
 
-.context-menu-item {
+/* 非表示でも寸法を保ち、確認と読込中の表示だけを残す。 */
+body.is-ui-hidden > *, body.is-ui-hidden > .context-menu.open.placed {
+    visibility: hidden;
+}
+
+body.is-ui-hidden > .loading-layer, body.is-ui-hidden > #confirm-dialog {
+    visibility: visible;
+}
+
+.context-menu-item, button.context-menu-item {
     display: block;
     box-sizing: border-box;
     min-height: var(--field-height);
@@ -1385,7 +1405,7 @@ body {
     color: var(--danger);
 }
 
-.context-menu-item.highlighted {
+.context-menu-item.highlighted, button.context-menu-item.highlighted {
     background-color: var(--accent-subtle);
 }
 

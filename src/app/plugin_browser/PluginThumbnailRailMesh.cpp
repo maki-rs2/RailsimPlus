@@ -48,7 +48,8 @@ bool FinishMesh(rs::render::MeshAssembler& assembler, rs::render::Mesh& meshOut)
 } // namespace
 
 bool BuildExtrudedThumbnailMesh(const rs::legacy_plugin::LoadedPlugin& plugin, float trackLengthM,
-                                  rs::render::Mesh& meshOut, float extraOffsetY) {
+                                  rs::render::Mesh& meshOut,
+                                  const rs::legacy_plugin::ExtrusionTransform& transform) {
     // 敷設時(ViewportRailMeshBuild)と同じく、押し出し情報を持つものだけを押し出す。
     if (!plugin.ok || !plugin.def.hasRailInfo) return false;
     const std::vector<rs::world::TrackNodeSample> samples = MakeStraightSamples(trackLengthM);
@@ -57,7 +58,7 @@ bool BuildExtrudedThumbnailMesh(const rs::legacy_plugin::LoadedPlugin& plugin, f
     rs::render::MeshAssembler assembler;
 
     const rs::render::Mesh extruded =
-        rs::legacy_plugin::BuildRailMeshAlongSpline(plugin.def, plugin.folder, samples, log, missing, extraOffsetY);
+        rs::legacy_plugin::BuildRailMeshAlongSpline(plugin.def, plugin.folder, samples, log, missing, transform);
     if (!extruded.Empty()) assembler.Append(extruded);
 
     // まくらぎ等のInterval反復モデル。押し出しと合わせて表示する(敷設時と同じ)。
@@ -66,7 +67,7 @@ bool BuildExtrudedThumbnailMesh(const rs::legacy_plugin::LoadedPlugin& plugin, f
         const rs::legacy_pi::RailInterval& interval = *model.interval;
         const rs::render::Mesh repeated = rs::legacy_plugin::BuildIntervalMeshAlongSpline(
             model.mesh, interval.modelScale, interval.interval, interval.offset, samples, plugin.def.gauge,
-            interval.ignoreCant, extraOffsetY);
+            interval.ignoreCant, transform);
         if (!repeated.Empty()) assembler.Append(repeated);
     }
     return FinishMesh(assembler, meshOut);
@@ -90,10 +91,11 @@ bool BuildLineThumbnailMesh(const rs::legacy_plugin::LoadedPlugin& plugin, float
 }
 
 bool BuildTrackKindMesh(ThumbnailMethod method, const rs::legacy_plugin::LoadedPlugin& plugin,
-                        float trackLengthM, rs::render::Mesh& meshOut, float extrusionOffsetY, float lineLiftY) {
+                        float trackLengthM, rs::render::Mesh& meshOut,
+                        const rs::legacy_plugin::ExtrusionTransform& transform, float lineLiftY) {
     switch (method) {
         case ThumbnailMethod::Extrude:
-            return BuildExtrudedThumbnailMesh(plugin, trackLengthM, meshOut, extrusionOffsetY);
+            return BuildExtrudedThumbnailMesh(plugin, trackLengthM, meshOut, transform);
         case ThumbnailMethod::Line:
             return BuildLineThumbnailMesh(plugin, trackLengthM, meshOut, lineLiftY);
         case ThumbnailMethod::Model:

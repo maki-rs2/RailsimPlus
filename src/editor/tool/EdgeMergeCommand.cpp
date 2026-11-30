@@ -15,6 +15,7 @@
 #include "../../world/alignment/PlatformRegistry.h"
 #include "../../world/alignment/SpeedSignalRegistry.h"
 #include "../../world/alignment/TrackGraph.h"
+#include "../../world/alignment/TrackTraversal.h"
 
 namespace rs::editor {
 
@@ -102,7 +103,7 @@ void MergeEdgeCommand::Apply(TrackGraph& graph) {
 
     RewireMergedGraph(graph, *result, edgeFirstGuid, edgeSecondGuid);
     if (!RebuildMergedGeometry(graph, edgeFirstGuid, result->lenFirst + result->lenSecond)) {
-        spdlog::warn("[edge] 結合後の形を作れないため結合を取り消し");
+        spdlog::warn("[edge] 結合後の形を作れないため、結合を取り消しました");
         RestoreMergedGraph(graph);
         return;
     }
@@ -138,7 +139,7 @@ bool MergeEdgeCommand::RebuildMergedGeometry(TrackGraph& graph, Guid edgeFirstGu
     // 遠端2ノードの姿勢から形を作り直し、実長でRescaleEdgeSections(順序が重要)。
     if (!rs::world::RebuildEdgeSpline(graph, mergedRef)) return false;
     rs::world::RescaleEdgeSections(mergedRef, assumedLen,
-                                   static_cast<double>(mergedRef.spline.back().s));
+                                   rs::world::EdgeLength(mergedRef));
     //自動カントの結合後edgeと遠端の隣は、つなぎ目の値を決め直す。
     rs::world::RebuildAutoCantAround(graph, {edgeFirstGuid});
     return true;

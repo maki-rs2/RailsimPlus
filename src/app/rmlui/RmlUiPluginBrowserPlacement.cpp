@@ -32,10 +32,13 @@
 #include "../action/SceneryPlacementAction.h"
 #include "../action/SignalBlockAction.h"
 #include "../action/ToastQueue.h"
+#include "../action/TemplateAction.h"
 #include "../action/TrackPluginSetAction.h"
 #include "../action/TrackPluginSetText.h"
 #include "../action/TrackLayingAction.h"
 #include "../plugin_browser/PluginBrowserService.h"
+#include "../plugin_browser/TemplateProfileCatalog.h"
+#include "../../plugins/layout/SceneryTemplateParse.h"
 #include "../plugin_session/PluginSelector.h"
 #include "../settings/UserSettings.h"
 #include "../../world/alignment/SpeedSignalRegistry.h"
@@ -46,6 +49,38 @@ namespace rs::app::rmlui {
 
 using rs::app::plugin_browser::BrowserCardAction;
 using rs::app::plugin_browser::EntryId;
+
+namespace {
+
+void ApplyTemplateCardAction(ToastQueue& queue, const template_action::TemplateSaveRefs& refs,
+                             const plugin_browser::BrowserTemplateCard& card, bool continuous) {
+    const plugin_browser::TemplateProfileTraits* traits = plugin_browser::GetTemplateProfile(card.entry.kind);
+    if (traits == nullptr) return;
+    switch (traits->cardAction) {
+    case plugin_browser::TemplateCardAction::DragToFormation:
+        return;
+    case plugin_browser::TemplateCardAction::LoadLayingSet:
+        template_action::LoadLayingTemplateFile(queue, refs.editor, refs.selector, card.source.pathUtf8, card.entry.name);
+        return;
+    case plugin_browser::TemplateCardAction::PlaceTemplate: {
+        SceneryPlacementAction action(refs.editor);
+        if (refs.editor.IsPlacingSceneryTemplate() && refs.editor.sceneryTemplateKey == card.source.pathUtf8) {
+            action.End();
+            return;
+        }
+        const rs::legacy_layout::SceneryTemplateParseResult parsed =
+            rs::legacy_layout::ParseSceneryTemplateFile(card.source.pathUtf8, refs.pluginRoots);
+        if (!parsed.ok) {
+            queue.Post(ToastSeverity::Warning, traits->failureToast);
+            return;
+        }
+        action.BeginTemplate(card.source.pathUtf8, parsed.def, parsed.roots, {continuous, false});
+        return;
+    }
+    }
+}
+
+} // namespace
 
 // 敷設プラグインのブラウザで開いている種別に合わせて、配置物(橋脚・架線柱)の追加/移動モードと
 // 架線の接続/切断モードを切り替える。橋脚・架線柱の種別なら前者、架線なら後者、それ以外は両方オフ。
@@ -83,6 +118,14 @@ void RmlUiPluginBrowserView::ApplyTabPlacementMode(const plugin_browser::Browser
 
 void RmlUiPluginBrowserView::OnPlace(const Rml::VariantList& arguments) {
     if (service_ == nullptr) return;
+    const int item = FirstEventArgument<int>(arguments, -1);
+    if (item >= 0 && plugin_browser::IsTemplateItem(static_cast<EntryId>(item))) {
+        const plugin_browser::BrowserTemplateCard* card = service_->State().TemplateCard(static_cast<EntryId>(item));
+        if (card != nullptr && editor_ != nullptr && selector_ != nullptr && toastQueue_ != nullptr)
+            ApplyTemplateCardAction(*toastQueue_, {*editor_, *selector_, service_->Roots()}, *card,
+                                    continuousPlacement_ != nullptr && *continuousPlacement_);
+        return;
+    }
     // 列車ではカードのドラッグで編成へ落とすので、クリックでは何もしない。
     const BrowserCardAction cardAction = plugin_browser::GetBrowserProfile(service_->State().Profile()).cardAction;
     if (cardAction == BrowserCardAction::DragToFormation) return;
@@ -142,6 +185,11 @@ void RmlUiPluginBrowserView::OnPlace(const Rml::VariantList& arguments) {
 
 void RmlUiPluginBrowserView::RefreshSceneryTransform() {
     if (sceneryTransformInputFocused_ || editor_ == nullptr || sceneRegistry_ == nullptr) return;
+    if (editor_->IsPlacingSceneryTemplate()) {
+        UpdateVariable(modelHandle_, kSceneryYawKey, model_->sceneryYaw,
+                       std::format("{:.3f}", editor_->sceneryTemplateYawDeg));
+        return;
+    }
     std::vector<rs::world::SceneEntity> selected;
     for (const rs::world::Guid& id : editor_->SelectedSceneEntities()) {
         const rs::world::SceneEntity* entity = sceneRegistry_->FindEntity(id);
@@ -169,12 +217,17 @@ void RmlUiPluginBrowserView::OnCommitSceneryTransform(Rml::Event& event, const R
         RefreshSceneryTransform();
         return;
     }
-    float value = 0.0f;
-    if (!ParseFloatText(control->GetValue(), value)) {
+    double value = 0.0;
+    if (!ParseDoubleText(control->GetValue(), value)) {
         RefreshSceneryTransform();
         return;
     }
     const Rml::String field = FirstEventArgument<Rml::String>(arguments, Rml::String());
+    if (editor_->IsPlacingSceneryTemplate()) {
+        if (field == "yaw") editor_->sceneryTemplateYawDeg = value;
+        RefreshSceneryTransform();
+        return;
+    }
     std::vector<rs::world::SceneEntity> before;
     for (const rs::world::Guid& id : editor_->SelectedSceneEntities()) {
         const rs::world::SceneEntity* entity = sceneRegistry_->FindEntity(id);
@@ -182,12 +235,12 @@ void RmlUiPluginBrowserView::OnCommitSceneryTransform(Rml::Event& event, const R
             std::get_if<rs::world::FreePlacement>(&entity->placement) == nullptr) continue;
         before.push_back(*entity);
         rs::world::FreePlacement placement = std::get<rs::world::FreePlacement>(entity->placement);
-        if (field == "x") placement.position.x = value;
-        else if (field == "y") placement.position.y = value;
-        else if (field == "z") placement.position.z = value;
-        else if (field == "yaw") placement.yawDeg = value;
-        else if (field == "pitch") placement.pitchDeg = value;
-        else if (field == "roll") placement.rollDeg = value;
+        if (field == "x") placement.position.x = static_cast<float>(value);
+        else if (field == "y") placement.position.y = static_cast<float>(value);
+        else if (field == "z") placement.position.z = static_cast<float>(value);
+        else if (field == "yaw") placement.yawDeg = static_cast<float>(value);
+        else if (field == "pitch") placement.pitchDeg = static_cast<float>(value);
+        else if (field == "roll") placement.rollDeg = static_cast<float>(value);
         else continue;
         sceneRegistry_->CommitPlacement(id, placement);
     }

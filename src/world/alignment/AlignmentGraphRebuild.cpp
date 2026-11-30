@@ -16,6 +16,7 @@
 #include "../geometry/EditorGeometryTuning.h"
 #include "SpeedSignal.h"
 #include "TrackGraph.h"
+#include "TrackTraversal.h"
 
 namespace rs::world {
 
@@ -23,10 +24,10 @@ namespace {
 
 // 作った形をedgeへ書き、区間分割を長さ比で再スケールする。
 void ApplyBuiltShape(TrackGraph& graph, TrackEdge& edge, EdgeShapeBuild&& built) {
-    const double oldLen = edge.spline.empty() ? 0.0 : static_cast<double>(edge.spline.back().s);
+    const double oldLen = EdgeLength(edge);
     edge.curve = std::move(built.curve);
     edge.spline = std::move(built.spline);
-    const double newLen = static_cast<double>(edge.spline.back().s);
+    const double newLen = EdgeLength(edge);
     RescaleEdgeSections(edge, oldLen, newLen);
     if (newLen < oldLen) {
         for (SpeedSignal& signal : graph.speedSignals) {
@@ -257,7 +258,7 @@ EdgeShapesUnderNodePoses BuildEdgeShapesUnderNodePoses(
             }
         }
         if (ends[0] == nullptr || ends[1] == nullptr) {
-            result.error = "edgeの端のノードが無い";
+            result.error = "edgeの端のノードがありません";
             return result;
         }
         EdgeShapeBuild shape = BuildEdgeShape(MakeEdgeShapeInput(edge, *ends[0], *ends[1], {}, &graph));

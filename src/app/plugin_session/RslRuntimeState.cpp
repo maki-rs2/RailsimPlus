@@ -37,7 +37,7 @@ bool DiaActionFromJson(const nlohmann::json& json, rs::world::DiaAction& outActi
     if (!json.is_string()) return false;
     const std::string value = json.get<std::string>();
     const std::optional<rs::world::DiaAction> action = rs::world::DiaActionFromKey(value);
-    if (!action) spdlog::warn("[rsl_runtime] 未知のdiaアクション '{}' のためStopとして扱います。", value);
+    if (!action) spdlog::warn("[rsl_runtime] 未知のdiaアクション '{}' のためStopとして扱います", value);
     outAction = action.value_or(rs::world::DiaAction::Stop);
     return true;
 }
@@ -70,7 +70,7 @@ nlohmann::json CursorsToJson(const rs::sim::DiaRuntimeSnapshot& snapshot) {
                                           { "layer", RoutineLayerToString(layerKey) },
                                           { "cursor", cursor } };
             if (layerKey != rs::world::kCommonRoutineLayerKey) {
-                cursorJson["tag"] = -layerKey - 2;
+                cursorJson["tag"] = rs::world::TagIdOfLayerKey(layerKey);
             }
             cursors.push_back(std::move(cursorJson));
         }

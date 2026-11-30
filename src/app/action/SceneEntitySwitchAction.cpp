@@ -49,9 +49,8 @@ void SceneEntitySwitchAction::SetSwitch(std::size_t index, std::int32_t value) {
     if (entity == nullptr) {
         return;
     }
-    std::vector<std::string> log;
     const std::vector<rs::legacy_pi::SwitchDef>* switches =
-        sceneRenderer_.TryGetSwitchDefs(entity->folderUtf8, log);
+        sceneRenderer_.TryGetSwitchDefs(entity->folderUtf8);
     if (switches != nullptr && index < switches->size()) {
         value = ClampSwitchValue((*switches)[index], value);
     }
@@ -63,8 +62,7 @@ void SceneEntitySwitchAction::SetSwitch(std::size_t index, std::int32_t value) {
     PropagateGroupCommonSwitch(
         sceneRegistry_,
         [&sceneRenderer](const std::string& folderUtf8) {
-            std::vector<std::string> lookupLog;
-            return sceneRenderer.TryGetSwitchDefs(folderUtf8, lookupLog);
+            return sceneRenderer.TryGetSwitchDefs(folderUtf8);
         },
         targetEntityId_, index, value);
 }
@@ -92,9 +90,8 @@ SceneEntitySwitchViewModel SceneEntitySwitchAction::ViewModel() const {
     viewModel.visible = true;
     viewModel.entityId = entity->guid;
     viewModel.folderUtf8 = entity->folderUtf8;
-    std::vector<std::string> log;
     const std::vector<rs::legacy_pi::SwitchDef>* switches =
-        sceneRenderer_.TryGetSwitchDefs(viewModel.folderUtf8, log);
+        sceneRenderer_.TryGetSwitchDefs(viewModel.folderUtf8);
     if (switches == nullptr) {
         return viewModel;
     }

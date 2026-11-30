@@ -19,12 +19,11 @@ inline bool IsTrackEditingEnabled(ViewMode viewMode, const rs::editor::Editor& e
 // 信号・閉塞の編集が有効か。
 inline bool IsSignalBlockEditingEnabled(ViewMode viewMode) { return GetViewModeTraits(viewMode).signalBlock; }
 
-// Ctrl+Z / Ctrl+Y(Undo/Redo)を受け付けるか。敷設・配置系か信号・閉塞の編集が有効なとき。
-// Undoの対象はEditorのコマンド履歴で、どちらのモードも同じ履歴に積む。
+// Ctrl+Z / Ctrl+Y(Undo/Redo)を受け付けるか。敷設・配置系、ダイヤ、信号・閉塞で共通の履歴を使う。
 inline bool IsUndoRedoEnabled(ViewMode viewMode, const rs::editor::Editor& editor) {
     return IsTrackEditingEnabled(viewMode, editor) ||
            (GetViewModeTraits(viewMode).scenery && (editor.HasSelectedSceneEntity() || editor.sceneryPlacementMode)) ||
-           IsSignalBlockEditingEnabled(viewMode);
+           GetViewModeTraits(viewMode).stationDia || IsSignalBlockEditingEnabled(viewMode);
 }
 
 } // namespace rs::app

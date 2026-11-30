@@ -45,6 +45,13 @@ bool RmlUiIntegration::AnyButtonRoutedTo(ButtonRouting routing) const {
                        [routing](ButtonRouting held) { return held == routing; });
 }
 
+void RmlUiIntegration::SuspendPointerInput() {
+    if (context_ == nullptr) return;
+    ReleaseHeldUiButtons();
+    buttonRouting_.fill(ButtonRouting::None);
+    context_->ProcessMouseLeave();
+}
+
 void RmlUiIntegration::ReleaseHeldUiButtons() {
     // 離す前にカーソルを画面の外へ動かす(ドロップ先の上で離すと落としたことになる。ProcessMouseLeaveは
     // ドロップ先を消さない)。
@@ -88,13 +95,13 @@ bool RmlUiIntegration::HandleWin32Message(HWND hwnd, UINT message, WPARAM wParam
             return false;
         case WM_MBUTTONDOWN:
             return !IsConfirmDialogOpen() && workspaceView_ != nullptr &&
-                   workspaceView_->GameSettings().InputSettings().HandleMouseDown(2);
+                   workspaceView_->GameSettings().InputSettings().HandleMouseDown();
         case WM_LBUTTONDOWN:
         case WM_RBUTTONDOWN: {
             const std::optional<int> buttonIndex = MouseButtonIndexOf(message);
             if (!buttonIndex.has_value()) return false;
             if (!IsConfirmDialogOpen() && workspaceView_ != nullptr &&
-                workspaceView_->GameSettings().InputSettings().HandleMouseDown(*buttonIndex)) {
+                workspaceView_->GameSettings().InputSettings().HandleMouseDown()) {
                 buttonRouting_[static_cast<size_t>(*buttonIndex)] = ButtonRouting::Consumed;
                 return true;
             }

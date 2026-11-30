@@ -6,6 +6,7 @@
 // 法線の向きで重みを付けた余弦積分で「見える割合」を求める(Jimenez ら 2016)。
 // 向きと刻みのずらしは 4x4 の Bayer 並びで、ぼかしがその 4x4 をちょうど平均して並びを消す。
 // 出力は見える割合(0〜1、1=遮蔽なし)の R8。
+// 深度から視空間の位置を戻す関数は DepthReconstructShader.h(これの前に連結する)。
 //
 #pragma once
 
@@ -45,14 +46,11 @@ VSOut VSMain(uint vid : SV_VertexID) {
     return o;
 }
 
-float ViewZ(float d) { return gDepthLin.y / (d - gDepthLin.x); }
+float ViewZ(float d) { return DepthToViewZ(d, gDepthLin); }
 
 // 深度の画素 px の視空間の位置(左手系、z が奥)。画面の外は深度0(遠方)として読まれ、遮蔽にならない。
 float3 ViewPosAt(int2 px) {
-    float z = ViewZ(gDepth.Load(int3(px, 0)));
-    float2 uv = (float2(px) + 0.5) / gDepthSize;
-    float2 ndc = float2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
-    return float3(ndc * gTanHalf * z, z);
+    return ViewPosFromDepth(gDepth.Load(int3(px, 0)), (float2(px) + 0.5) / gDepthSize, gTanHalf, gDepthLin);
 }
 
 // 周囲4画素のうち、奥行きの差が小さいほうの向きで面の法線を求める(輪郭をまたがないため)。カメラ側が正。

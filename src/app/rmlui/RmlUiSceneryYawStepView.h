@@ -1,8 +1,8 @@
 //
 // RmlUiSceneryYawStepView.h - 情景配置の「矢印キーの回転刻み(度)」の入力欄をデータモデル"workspace"へ結ぶ
 //
-// 値の持ち主はImGui版と同じSceneryPlacementUiState::yawStepDegで、ここは参照だけを持つ(二重に持たない)。
-// 範囲の丸めはSceneryYawAction::ClampStepDegで、ImGui版と共用する。入力欄はEnter・フォーカスが離れた
+// 値の持ち主はSceneryPlacementUiState::yawStepDegで、ここは参照だけを持つ(二重に持たない)。
+// 範囲の丸めはSceneryYawAction::ClampStepDegで行う。入力欄はEnter・フォーカスが離れた
 // ときだけ反映し(commit_scenery_yaw_step)、Escは入力を取り消す(key_scenery_yaw_step)。
 // 入力欄はプラグインブラウザの情景配置の設定(browser-placement-options)にある。
 //

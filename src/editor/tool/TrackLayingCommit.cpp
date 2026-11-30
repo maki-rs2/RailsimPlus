@@ -91,6 +91,8 @@ LaidEdgePlan PlanLaidEdgePoses(const rs::world::TrackGraph& graph, const LaidEdg
     plan.nodeB = input.b.isNew ? MakeNewNode(input.b, guidB, pitchB) : existingB;
 
     TrackEdge& edge = plan.edge;
+    edge.cantAuto = input.cantAutoMax.has_value();
+    edge.cantAutoMax = static_cast<float>(input.cantAutoMax.value_or(0.0));
     edge.nodeA = guidA;
     edge.nodeB = guidB;
     edge.nodeATangentSign = rs::world::EdgeTangentSignAgainst(plan.nodeA.tangent, input.a.tangent);
@@ -132,6 +134,7 @@ LaidTracksPlan PlanLaidTracks(const rs::world::TrackGraph& graph, const LaidTrac
         edgeInput.b.tangent = input.endTangent;
         edgeInput.horizontalLength = horizontalLength;
         edgeInput.refit = input.refit;
+        edgeInput.cantAutoMax = input.cantAutoMax;
         return PlanLaidEdgePoses(graph, edgeInput);
     };
 
@@ -177,6 +180,7 @@ void ApplyCenterlineAttributes(TrackEdge& edge, int trackNum, float trackSpacing
                                const std::vector<Guid>& trackEdges) {
     edge.guid = rs::world::GenerateGuid();
     edge.centerlineOnly = true;
+    edge.cantAuto = false;
     edge.trackCount = trackNum;
     edge.trackSpacing = trackSpacing;
     rs::world::SetEdgeFolders(edge, trackPlugins);

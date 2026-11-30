@@ -44,7 +44,7 @@ void TransformOneReference(nlohmann::json& slot, const std::vector<std::string>&
         return;
     }
     if (!resolving && warnedUtf8.insert(original).second) {
-        spdlog::warn("Plugin '{}' is outside registered plugin roots; saving absolute path.", original);
+        spdlog::warn("[plugin_root] プラグイン'{}'は登録済みのルートの外にあるため、絶対パスで保存します", original);
     }
 }
 
@@ -97,7 +97,7 @@ std::string ResolveAgainstPluginRoots(const std::vector<std::string>& rootsUtf8,
             for (size_t laterIndex = index + 1; laterIndex < rootsUtf8.size(); ++laterIndex) {
                 if (std::filesystem::exists(Utf8Path(rootsUtf8[laterIndex]) / stored)) {
                     spdlog::warn(
-                        "Plugin '{}' exists under multiple plugin roots; using '{}' (registration order).",
+                        "[plugin_root] プラグイン'{}'が複数のルートにあるため、登録順で'{}'を使います",
                         storedUtf8, rootsUtf8[index]);
                     break;
                 }
@@ -110,7 +110,7 @@ std::string ResolveAgainstPluginRoots(const std::vector<std::string>& rootsUtf8,
         if (index != 0) joined += ", ";
         joined += rootsUtf8[index];
     }
-    spdlog::warn("Plugin '{}' was not found under any plugin root candidate: [{}]", storedUtf8, joined);
+    spdlog::warn("[plugin_root] プラグイン'{}'がどのルート候補にも見つかりません: [{}]", storedUtf8, joined);
     return Utf8String(Utf8Path(rootsUtf8.front()) / stored);
 }
 

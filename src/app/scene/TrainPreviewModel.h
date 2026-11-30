@@ -11,6 +11,7 @@
 //
 #pragma once
 
+#include "TrainPlacement.h"
 #include <cstddef>
 #include <string>
 #include <unordered_map>
@@ -38,7 +39,7 @@ class TrainPreviewModel {
 public:
     // carsの先頭から最大maxCars両を対象に、中身が前回と変わっていれば読み込み直して結合する。
     // 戻り値は「結合メッシュが変わったので再アップロードが要る」こと。
-    bool Update(const std::vector<FormationCar>& cars, size_t maxCars, std::vector<std::string>& log);
+    bool Update(const std::vector<FormationCar>& cars, size_t maxCars);
 
     // carsの先頭から最大maxCars両のプラグインが解析済みか。未解析の車があれば先読みのスレッドへ出して
     // falseを返す(同じ並びでは1回だけ出す)。Updateは未解析の車をその場で解析して数秒止まるので、
@@ -52,9 +53,11 @@ public:
     size_t DrawnCarCount() const { return drawn_.size(); }
 
     // 描く車ごとのワールド行列(DrawnCarCountと同じ並び)。carsはUpdateに渡したものと同じ並び。
+    // scenesを渡すと、先頭のSceneの外(warpの先)へ渡った車は描かない(実際の走行でも、warpを跨ぐ車は描かない)。
     std::vector<rs::core::Mat4> SolveWorlds(const std::vector<FormationCar>& cars,
                                             const rs::world::TrackPosition& head,
-                                            const rs::world::TrackGraph& graph) const;
+                                            const rs::world::TrackGraph& graph,
+                                            const TrainPlacementScenes* scenes = nullptr) const;
 
 private:
     struct CarModel {
@@ -71,8 +74,7 @@ private:
         std::string modelKey;    // models_ のキー
     };
 
-    const CarModel& LoadModel(const std::string& modelKey, const FormationCar& car,
-                              std::vector<std::string>& log);
+    const CarModel& LoadModel(const std::string& modelKey, const FormationCar& car);
 
     PluginSession session_;
     uint64_t pluginGeneration_ = 0;

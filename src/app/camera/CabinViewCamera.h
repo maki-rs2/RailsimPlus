@@ -37,7 +37,7 @@ struct CabinOffset {
 
 class CabinViewCamera {
 public:
-    // カブ視点ON/OFF(FormationPanelのトグルが書き換える)。
+    // カブ視点ON/OFF(編成情報カードの運転台視点ボタンが書き換える)。
     bool active = false;
     // 追従中の編成。NilGuidなら追従対象なし。
     rs::world::TrainId followedTrainId = rs::world::NilGuid();

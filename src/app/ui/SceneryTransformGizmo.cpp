@@ -8,9 +8,9 @@
 #include <cstdio>
 #include <numbers>
 
-#include "imgui.h"
-
+#include "../../core/DebugDraw.h"
 #include "../../core/Math.h"
+#include "../gpu/App.h"
 #include "../../editor/tool/Editor.h"
 #include "../action/SceneryTransformMath.h"
 #include "../../world/scene/ScenePlacement.h"
@@ -33,8 +33,8 @@ constexpr float kHoverLighten = 0.55f;
 constexpr float kArrowLengthPx = 74.0f;
 constexpr float kRingRadiusScale = 1.28f;
 constexpr size_t kRingSegments = 48;
-constexpr uint32_t kAxisColors[3] = {IM_COL32(245, 75, 75, 255), IM_COL32(80, 220, 120, 255),
-                                      IM_COL32(85, 155, 255, 255)};
+constexpr uint32_t kAxisColors[3] = {rs::core::PackRgba(245, 75, 75, 255), rs::core::PackRgba(80, 220, 120, 255),
+                                      rs::core::PackRgba(85, 155, 255, 255)};
 
 struct GizmoGeometry {
     Vec3 pivot;
@@ -315,39 +315,40 @@ bool HandleSceneryTransformGizmo(const EditorViewportContext& ctx, const ViewPro
 void DrawSceneryTransformGizmo(const EditorViewportContext& ctx, const ViewProjResult& viewProj) {
     GizmoGeometry geometry;
     if (!BuildGeometry(ctx, viewProj, geometry)) return;
-    ImDrawList* draw = ImGui::GetForegroundDrawList();
-    const ImVec2 center(geometry.center.x, geometry.center.y);
+    rs::core::DebugDrawList& list = ctx.app.DebugDrawList();
+    const Vec2 center = geometry.center;
     const Hover hover = ctx.editor.sceneEntityGizmoHover;
     const auto lighten = [](uint32_t color) {
-        const auto mix = [](uint32_t channel) {
-            return static_cast<uint32_t>(static_cast<float>(channel) + (255.0f - static_cast<float>(channel)) * kHoverLighten);
+        const auto mix = [color](uint32_t shift) {
+            const float channel = static_cast<float>((color >> shift) & 0xFFu);
+            return static_cast<uint8_t>(std::lerp(channel, 255.0f, kHoverLighten));
         };
-        return IM_COL32(mix((color >> IM_COL32_R_SHIFT) & 0xFF), mix((color >> IM_COL32_G_SHIFT) & 0xFF),
-                        mix((color >> IM_COL32_B_SHIFT) & 0xFF), 255);
+        return rs::core::PackRgba(mix(0), mix(8), mix(16), 255);
+    };
+    const auto style = [](uint32_t color, float widthPx) {
+        rs::core::DebugStyle value;
+        value.color = color;
+        value.widthPx = widthPx;
+        return value;
     };
     for (int axis = 0; axis < 3; ++axis) {
         const bool arrowHot = hover.valid && !hover.center && !hover.rotation && hover.axisIndex == axis;
         const bool ringHot = hover.valid && !hover.center && hover.rotation && hover.axisIndex == axis;
         const uint32_t arrowColor = arrowHot ? lighten(kAxisColors[axis]) : kAxisColors[axis];
         const uint32_t ringColor = ringHot ? lighten(kAxisColors[axis]) : kAxisColors[axis];
-        const ImVec2 end(geometry.arrows[axis].x, geometry.arrows[axis].y);
-        draw->AddLine(center, end, arrowColor, arrowHot ? kLineWidthPx * kHoverWidthScale : kLineWidthPx);
+        const Vec2 end = geometry.arrows[axis];
+        list.AddScreenLine(center, end, style(arrowColor, arrowHot ? kLineWidthPx * kHoverWidthScale : kLineWidthPx));
         const float angle = std::atan2(end.y - center.y, end.x - center.x);
         constexpr float kHeadLength = 10.0f;
         constexpr float kHeadWidth = 5.0f;
-        const ImVec2 tip = end;
-        const ImVec2 base(end.x - std::cos(angle) * kHeadLength, end.y - std::sin(angle) * kHeadLength);
-        const ImVec2 left(base.x + std::cos(angle + std::numbers::pi_v<float> * 0.5f) * kHeadWidth,
-                          base.y + std::sin(angle + std::numbers::pi_v<float> * 0.5f) * kHeadWidth);
-        const ImVec2 rightPoint(base.x - std::cos(angle + std::numbers::pi_v<float> * 0.5f) * kHeadWidth,
-                                base.y - std::sin(angle + std::numbers::pi_v<float> * 0.5f) * kHeadWidth);
-        draw->AddTriangleFilled(tip, left, rightPoint, arrowColor);
-        for (size_t i = 0; i < kRingSegments; ++i) {
-            const Vec2& a = geometry.rings[axis][i];
-            const Vec2& b = geometry.rings[axis][i + 1];
-            draw->AddLine(ImVec2(a.x, a.y), ImVec2(b.x, b.y), ringColor,
-                          ringHot ? kRingWidthPx * kHoverWidthScale : kRingWidthPx);
-        }
+        const float side = angle + std::numbers::pi_v<float> * 0.5f;
+        const Vec2 base(end.x - std::cos(angle) * kHeadLength, end.y - std::sin(angle) * kHeadLength);
+        const Vec2 head[3] = {end,
+                              {base.x + std::cos(side) * kHeadWidth, base.y + std::sin(side) * kHeadWidth},
+                              {base.x - std::cos(side) * kHeadWidth, base.y - std::sin(side) * kHeadWidth}};
+        list.AddScreenPolyline(head, 3, true, style(arrowColor, 0.0f));
+        list.AddScreenPolyline(geometry.rings[axis].data(), geometry.rings[axis].size(), false,
+                               style(ringColor, ringHot ? kRingWidthPx * kHoverWidthScale : kRingWidthPx));
     }
     const rs::editor::Editor::SceneEntityGizmoDragState& drag = ctx.editor.sceneEntityGizmoDrag;
     if (drag.active) {
@@ -362,16 +363,17 @@ void DrawSceneryTransformGizmo(const EditorViewportContext& ctx, const ViewProjR
         } else {
             std::snprintf(text, sizeof(text), "%s %+.2f m", kAxisNames[drag.axisIndex], drag.currentDelta);
         }
-        const ImVec2 textPos(center.x + 16.0f, center.y + 14.0f);
-        const ImVec2 size = ImGui::CalcTextSize(text);
-        draw->AddRectFilled(ImVec2(textPos.x - 4.0f, textPos.y - 2.0f),
-                            ImVec2(textPos.x + size.x + 4.0f, textPos.y + size.y + 2.0f),
-                            IM_COL32(20, 20, 20, 190), 3.0f);
-        draw->AddText(textPos, IM_COL32(255, 255, 255, 255), text);
+        rs::core::DebugScreenText label;
+        label.topLeft = Vec2(center.x + 16.0f, center.y + 14.0f);
+        label.utf8 = text;
+        label.style = style(rs::core::PackRgba(255, 255, 255, 255), 0.0f);
+        label.backgroundColor = rs::core::PackRgba(20, 20, 20, 190);
+        label.paddingPx = 3.0f;
+        list.AddScreenText(label);
     }
     const bool centerHot = hover.valid && hover.center;
-    draw->AddCircleFilled(center, centerHot ? kCenterDrawRadiusPx * kHoverWidthScale : kCenterDrawRadiusPx,
-                          centerHot ? IM_COL32(255, 235, 120, 255) : IM_COL32(245, 245, 245, 255));
+    list.AddScreenCircle(center, centerHot ? kCenterDrawRadiusPx * kHoverWidthScale : kCenterDrawRadiusPx,
+                         style(centerHot ? rs::core::PackRgba(255, 235, 120, 255) : rs::core::PackRgba(245, 245, 245, 255),
+                               0.0f));
 }
-
 } // namespace rs::app

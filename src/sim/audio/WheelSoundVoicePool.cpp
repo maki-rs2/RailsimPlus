@@ -27,7 +27,7 @@ ALuint WheelSoundVoicePool::AcquireVoice(const std::string& railFolder) {
     ALuint source = 0;
     alGenSources(1, &source);
     if (alGetError() != AL_NO_ERROR) {
-        spdlog::error("[audio] OpenAL source creation failed for wheel sound");
+        spdlog::error("[audio] 車輪音のOpenALソースの作成に失敗しました");
         return 0;
     }
     voices.push_back(source);
@@ -71,7 +71,7 @@ void WheelSoundVoicePool::Play(const std::vector<WheelSoundEvent>& events, float
         alSourcef(source, AL_SEC_OFFSET, static_cast<float>(event.startOffsetSeconds));
         alSourcePlay(source);
         if (alGetError() != AL_NO_ERROR) {
-            spdlog::error("[audio] wheel sound playback failed");
+            spdlog::error("[audio] 車輪音の再生に失敗しました");
         }
     }
 }

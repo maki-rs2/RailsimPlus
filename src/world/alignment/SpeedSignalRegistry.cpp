@@ -5,6 +5,7 @@
 #include <unordered_set>
 
 #include "BlockRegistry.h"
+#include "EdgeIndex.h"
 #include "TrackGraph.h"
 
 namespace rs::world {
@@ -19,6 +20,7 @@ void RebuildSpeedSignalIndices(TrackGraph& graph) {
             graph.blockToSpeedSignals[signal.block].push_back(index);
         }
     }
+    RebuildEdgeIndex(graph);
 }
 
 std::optional<int> SignalTopSpeedKmh(const SpeedSignal& signal) {

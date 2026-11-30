@@ -24,16 +24,24 @@ constexpr DWORD kFenceWaitTimeoutMs = 10000;
 
 } // namespace
 
-bool ThumbnailRenderer::Impl::CreateQueueAndSync() {
+bool ThumbnailRenderer::Impl::CreateQueue() {
     D3D12_COMMAND_QUEUE_DESC queueDesc = {};
     queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
     if (FAILED(device->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&queue)))) return false;
+    return true;
+}
+
+bool ThumbnailRenderer::Impl::CreateCommandResources() {
     if (FAILED(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&allocator))))
         return false;
     if (FAILED(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator.Get(), nullptr,
                                          IID_PPV_ARGS(&cmdList))))
         return false;
     cmdList->Close(); // 撮影のたびに Reset してから使う
+    return true;
+}
+
+bool ThumbnailRenderer::Impl::CreateSyncResources() {
     if (FAILED(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence)))) return false;
     fenceEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     return fenceEvent != nullptr;
@@ -107,13 +115,16 @@ bool ThumbnailRenderer::Impl::CreateBuffer(D3D12_HEAP_TYPE heapType, D3D12_RESOU
                                                      IID_PPV_ARGS(&out)));
 }
 
-bool ThumbnailRenderer::Impl::CreateSrvHeapAndPipeline(const MeshPipelineSharedState& shared) {
+bool ThumbnailRenderer::Impl::CreateSrvHeap() {
     D3D12_DESCRIPTOR_HEAP_DESC heapDesc = {};
     heapDesc.NumDescriptors = config.srvStride + ThumbnailEnvironment::SrvCount() + WboitPass::kSrvCount;
     heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
     heapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
     if (FAILED(device->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&srvHeap)))) return false;
+    return true;
+}
 
+bool ThumbnailRenderer::Impl::CreatePipeline(const MeshPipelineSharedState& shared) {
     // 本編の FrameRenderer::EnsureSceneSlotCapacity と同じ並びで、レンジの先頭(0)から配る。
     const UINT srvSize = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     const UINT firstTex = 0;
@@ -131,7 +142,7 @@ bool ThumbnailRenderer::Impl::CreateSrvHeapAndPipeline(const MeshPipelineSharedS
     const std::uint32_t wboitSrvIndex = config.srvStride + ThumbnailEnvironment::SrvCount();
     if (!wboit.Init(rhiDevice, rs::rhi::SrvHeap(srvHeap.Get(), srvSize), wboitSrvIndex) ||
         !wboit.CreateTargets(rhiDevice, config.width, config.height)) {
-        spdlog::warn("[thumbnail] WBOITを初期化できませんでした。半透明はソート版の合成で撮ります");
+        spdlog::warn("[thumbnail] WBOITの初期化に失敗したため、半透明はソート版の合成で撮影します");
     } else {
         spdlog::info("[thumbnail] {}x{}: 半透明はWBOITで合成します", config.width, config.height);
     }
@@ -152,7 +163,7 @@ void ThumbnailRenderer::Impl::GenerateEnvironment() {
             generated = WaitIdle() && environment.Ready();
         }
     }
-    if (!generated) spdlog::warn("[thumbnail] IBLの生成に失敗しました。環境光なしで撮ります");
+    if (!generated) spdlog::warn("[thumbnail] IBLの生成に失敗したため、環境光なしで撮影します");
 }
 
 bool ThumbnailRenderer::Impl::WaitIdle() {
@@ -167,7 +178,7 @@ bool ThumbnailRenderer::Impl::WaitIdle() {
 void ThumbnailRenderer::Impl::CheckDeviceLost() {
     const HRESULT reason = device->GetDeviceRemovedReason();
     if (FAILED(reason)) {
-        spdlog::error("[thumbnail] デバイスが削除されました (hr=0x{:08X})。以後のサムネイルは撮りません",
+        spdlog::error("[thumbnail] デバイスが削除されたため、以後のサムネイルを中止します(hr=0x{:08X})",
                       static_cast<unsigned int>(reason));
         usable = false;
     }

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../../core/LayoutWarning.h"
+
 #include <cstddef>
 #include <string>
 #include <vector>
@@ -30,7 +32,7 @@ struct LayoutActionResult {
     std::string detail;
     std::string diagnostic;
     std::string savedPathUtf8;
-    std::vector<std::string> warnings;
+    std::vector<rs::core::LayoutWarning> warnings;
     size_t nodeCount = 0;
     size_t edgeCount = 0;
     size_t placementCount = 0;

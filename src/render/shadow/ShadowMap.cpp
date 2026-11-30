@@ -66,7 +66,7 @@ bool ShadowMap::Init(const rs::rhi::Device& device, const rs::rhi::SrvHeap& srvH
     if (FAILED(impl->device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
                                                      kShaderReadState, &clear,
                                                      IID_PPV_ARGS(&impl->resource)))) {
-        spdlog::error("[shadow_map] resource");
+        spdlog::error("[shadow_map] リソースの作成に失敗しました");
         return false;
     }
 
@@ -74,7 +74,7 @@ bool ShadowMap::Init(const rs::rhi::Device& device, const rs::rhi::SrvHeap& srvH
     dsvHeapDesc.NumDescriptors = sliceCount;
     dsvHeapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
     if (FAILED(impl->device->CreateDescriptorHeap(&dsvHeapDesc, IID_PPV_ARGS(&impl->dsvHeap)))) {
-        spdlog::error("[shadow_map] dsv heap");
+        spdlog::error("[shadow_map] DSVヒープの作成に失敗しました");
         return false;
     }
     impl->dsvStride = impl->device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_DSV);

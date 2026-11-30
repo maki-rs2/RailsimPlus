@@ -38,7 +38,7 @@ bool ShadowPass::Init(const rs::rhi::Device& device) {
         }
         const D3D12_RANGE noRead = {0, 0};
         if (FAILED(impl->constantBuffers[frame]->Map(0, &noRead, reinterpret_cast<void**>(&impl->mapped[frame])))) {
-            spdlog::error("[shadow_pass] 影定数バッファのMapに失敗しました frame={}", frame);
+            spdlog::error("[shadow_pass] 影定数バッファのMapに失敗しました(frame={})", frame);
             return false;
         }
     }

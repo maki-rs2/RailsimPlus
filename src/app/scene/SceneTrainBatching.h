@@ -68,8 +68,12 @@ public:
     bool TryAddInstance(App& app, size_t slotIndex, SceneSlotPool::Slot& slot,
                         const std::vector<rs::render::PartXform>& partWorlds);
     const FrameStats& CurrentFrameStats() const { return currentFrameStats_; }
+    // 内容のキーとフォルダの数(distinctContentKeys/distinctFolders)を数えるか。文字列の集合を作るので、
+    // 計測中だけ立てる。
+    void SetCountKeyKinds(bool count) { countKeyKinds_ = count; }
 
 private:
+    bool countKeyKinds_ = false;
     static std::string MakeBatchKey(const SceneSlotPool::Slot& slot);
     void UpdateSlotBatchKey(size_t slotIndex, const std::string& batchKey);
 

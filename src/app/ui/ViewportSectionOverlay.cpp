@@ -1,7 +1,5 @@
 #include "ViewportSectionOverlay.h"
 
-#include "imgui.h"
-
 #include <cmath>
 #include <cstdio>
 
@@ -20,10 +18,10 @@ namespace {
 // ワールド座標をスクリーン座標へ投影し、可視(near/far/画面外でない)なら true を返す。
 // ViewportOverlay.cppのProjectVisibleと同じ形(あちらは無名namespaceのため共有できない)。
 bool ProjectVisible(const rs::core::Vec3& p, const rs::app::ViewProjResult& vpr, UINT width,
-                    UINT height, ImVec2& out) {
+                    UINT height, rs::core::Vec2& out) {
     const rs::core::ProjectedPoint pp = rs::core::ProjectToScreen(p, vpr.viewProj, width, height);
     if (!pp.Visible()) return false;
-    out = ImVec2(pp.x, pp.y);
+    out = rs::core::Vec2(pp.x, pp.y);
     return true;
 }
 
@@ -56,7 +54,7 @@ bool PickSectionBoundary(const std::vector<SectionBoundaryPoint>& points,
     float bestDist = pxRadius;
     bool found = false;
     for (const SectionBoundaryPoint& point : points) {
-        ImVec2 screen;
+        rs::core::Vec2 screen;
         if (!ProjectVisible(point.world, vpr, width, height, screen)) continue;
         const float dx = screenX - screen.x;
         const float dy = screenY - screen.y;
@@ -80,14 +78,14 @@ void DrawSectionOverlay(const EditorViewportContext& ctx, const rs::app::ViewPro
     const OverlayColorTuning& colors = OverlayColorTuning::Embedded();
     const UINT width = ctx.width;
     const UINT height = ctx.height;
-    auto projVisible = [&](const rs::core::Vec3& p, ImVec2& out) -> bool {
+    auto projVisible = [&](const rs::core::Vec3& p, rs::core::Vec2& out) -> bool {
         return ProjectVisible(p, vpr, width, height, out);
     };
 
     const std::size_t selectedIndex = gEditor.SelectedSectionIndex(gEditor.sectionLayer);
     const std::vector<rs::editor::EditorSectionEdit::BoundaryS> boundaries =
         rs::editor::EditorSectionEdit::CollectBoundaries(edge, gEditor.sectionLayer);
-    const double edgeLen = static_cast<double>(edge.spline.back().s);
+    const double edgeLen = rs::world::EdgeLength(edge);
     const auto drawSpan = [&](double sectionStart, double sectionEnd, std::uint32_t color) {
         std::vector<rs::core::Vec3> points;
         const rs::world::TrackFrame first = rs::world::EvaluateAt(edge, sectionStart, +1);
@@ -141,7 +139,7 @@ void DrawSectionOverlay(const EditorViewportContext& ctx, const rs::app::ViewPro
     }
 
     // ---- 分割位置プレビュー(横線+s値テキスト) ----
-    auto drawSMarker = [&](double s, ImU32 col) {
+    auto drawSMarker = [&](double s, uint32_t col) {
         const rs::world::TrackFrame f = rs::world::EvaluateAt(edge, s, +1);
         const rs::core::Vec3 center = f.pos + f.up * edge.railTopLift;
         const rs::core::Vec3 right = rs::core::Vec3::Cross(f.up, f.tangent);

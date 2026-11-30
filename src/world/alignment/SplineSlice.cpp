@@ -14,7 +14,7 @@ std::vector<TrackNodeSample> SliceSpline(const TrackEdge& edge, double s0In, dou
     std::vector<TrackNodeSample> out;
     if (edge.spline.empty()) return out;
 
-    const double total = static_cast<double>(edge.spline.back().s);
+    const double total = EdgeLength(edge);
     // 高速パス: 範囲がedge全体をカバーするならコピーせずそのまま返す。
     if (s0In <= 0.0 && s1In >= total) return edge.spline;
 

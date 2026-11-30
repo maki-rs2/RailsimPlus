@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../../core/LayoutWarning.h"
+
 #include <optional>
 #include <vector>
 
@@ -22,6 +24,7 @@ TrackEdge EdgeFromJson(const nlohmann::json& json);
 nlohmann::json StationInfoToJson(const StationInfo& station);
 StationInfo StationInfoFromJson(const nlohmann::json& json);
 nlohmann::json TrackGraphToJson(const TrackGraph& graph);
-TrackGraph TrackGraphFromJson(const nlohmann::json& json);
+TrackGraph TrackGraphFromJson(const nlohmann::json& json,
+                              std::vector<rs::core::LayoutWarning>* warnings = nullptr);
 
 }  // namespace rs::world

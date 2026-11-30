@@ -2,7 +2,7 @@
 // PrepassDepthTarget.h - 主視点の深度プリパスが書く深度専用ターゲット(D32_FLOAT、Reversed-Z)
 //
 // 本編の深度バッファ(MeshPipeline が持つ)とは別の資源で、本編の描画には影響しない。
-// 資源は R32_TYPELESS で作り、DSV は D32_FLOAT、SRV は R32_FLOAT(AO のパスが読む)。
+// 資源は R32_TYPELESS で作り、DSV は D32_FLOAT、SRV は R32_FLOAT(AO のパスと、メッシュのローカルライトの遮蔽が読む)。
 // DSV は自前の1枠ヒープ、SRV は呼び出し側が渡すシェーダ可視ヒープの1枠を使う。
 // 大きさは描画先と同じで、リサイズ時は Resize で作り直す。状態(書き込み/読み取り)は内部で追跡する。
 //
@@ -46,7 +46,7 @@ public:
     // ピクセルシェーダが読む状態へ遷移する(書き終えたあとに呼ぶ。すでにその状態なら何もしない)。
     void EndWrite(const rs::rhi::CommandList& commandList);
 
-    // AO のパスが読むための SRV(R32_FLOAT。Reversed-Z の深度)。
+    // AO のパスとメッシュのシェーダが読むための SRV(R32_FLOAT。Reversed-Z の深度)。
     std::uint32_t SrvIndex() const;
     std::uint64_t SrvGpuHandle() const;
 

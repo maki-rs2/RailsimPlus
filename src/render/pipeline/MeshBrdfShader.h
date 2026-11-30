@@ -52,12 +52,15 @@ float3 EnergyCompensation(float3 f0, float2 ab) {
 }
 
 // 法線マップの接線フレーム(タンジェント無し頂点なので画面微分で作る)。
-// UVが画面空間で片軸に潰れている(または、UVの行列式がほぼゼロ)箇所は T がゼロベクトルになり、
-// normalize が NaN を生んで後続の法線計算全体に伝播する(極端に狭いUVマッピングで描画がおかしくなる)。
-// そのときは偽を返し、呼び出し側が頂点法線のまま使う。
+// UVが片軸に潰れている面(U か V が一定)では接線フレームが決まらないので、偽を返し、呼び出し側が頂点法線のまま使う。
+// 潰れているかは、行列式を UV の微分2本の長さの積で割った比(2本のなす角の sin)で見る。
+// 一定のはずの U・V も補間の丸めで数ulpぶれ、行列式は0にならずにその誤差ぶんの大きさを持つため、
+// 絶対値のしきい値では拾えない。拾えないと、ぶれの符号で T・B の向きが2x2画素ごとに入れ替わり、凹凸がまだらになる。
+// しきい値 kUvDegenerateSinMin は、U・V が数十までのタイルで出る誤差の比(1e-3程度)より大きくしてある。
+// ふつうの面がこれを下回るのは、真横から約0.6°以内で見たときだけ。
 // UVが反転(ミラー)した面は、行列式の符号で T・B の向きを直す(凹凸の向きが逆にならない)。
 static const float kTangentMinLength = 1e-8;
-static const float kUvDeterminantMin = 1e-12;
+static const float kUvDegenerateSinMin = 1e-2;
 bool ComputeTangentFrame(float3 wpos, float2 uv, float3 n, out float3 t, out float3 b) {
     t = n;
     b = n;
@@ -65,7 +68,8 @@ bool ComputeTangentFrame(float3 wpos, float2 uv, float3 n, out float3 t, out flo
     float2 du1 = ddx(uv), du2 = ddy(uv);
     float det = du1.x * du2.y - du2.x * du1.y;
     float3 tRaw = dp1 * du2.y - dp2 * du1.y;
-    if (length(tRaw) <= kTangentMinLength || abs(det) <= kUvDeterminantMin) return false;
+    if (length(tRaw) <= kTangentMinLength) return false;
+    if (abs(det) <= kUvDegenerateSinMin * length(du1) * length(du2)) return false;
     float uvSign = det < 0.0 ? -1.0 : 1.0;
     float3 dPdv = (dp2 * du1.x - dp1 * du2.x) * uvSign;
     float3 tangent = normalize(tRaw) * uvSign;

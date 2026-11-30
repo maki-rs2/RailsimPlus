@@ -4,9 +4,9 @@
     <!-- 描画設定の1行(data-forの変数row)。種類(toggle・choice・slider)ごとの部品に展開する。
          ゲーム設定の一般タブと描画タブで共有する。値・イベントの結線は src/app/rmlui/RmlUiRenderSettingsView.cpp。 -->
     <div class="form-row" data-if="row.kind == 'toggle'">
-        <div class="form-label">{{ row.label }}</div>
-        <input type="checkbox" class="toggle" data-attrif-checked="row.checked"
+        <input type="checkbox" data-attrif-checked="row.checked"
                data-attrif-disabled="row.disabled" data-event-change="rs_toggle(row.key)" />
+        <div class="form-label">{{ row.label }}</div>
     </div>
     <div class="form-row" data-if="row.kind == 'choice'">
         <div class="form-label">{{ row.label }}</div>

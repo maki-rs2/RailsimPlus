@@ -91,9 +91,7 @@ void SyncIndicator(Rml::Element& group) {
 
 } // namespace
 
-void SyncSegmentIndicators(Rml::ElementDocument& document) {
-    Rml::ElementList groups;
-    document.GetElementsByClassName(groups, kSegmentedClass);
+void SyncSegmentIndicators(const Rml::ElementList& groups) {
     for (Rml::Element* group : groups) SyncIndicator(*group);
 }
 

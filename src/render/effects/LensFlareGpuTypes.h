@@ -20,6 +20,10 @@ constexpr std::uint32_t kRootConstants = 4;     // b0
 constexpr std::uint32_t kRootTransmittanceTable = 5;  // 大気の透過率LUT(1枠)
 // 透過率LUTのレジスタ番号(t11。深度t2、テクスチャt3〜t10の次)。LensFlareShader.h の gTransmittance と合わせる。
 constexpr std::uint32_t kTransmittanceRegister = 3 + kMaxFlareTextures;
+constexpr std::uint32_t kRootCloudSunTable = 6;  // カメラから太陽への雲の透過率(1枠)
+// 雲の透過率のレジスタ番号(t12)。LensFlareShader.h の gCloudSun と合わせる。
+constexpr std::uint32_t kCloudSunRegister = kTransmittanceRegister + 1;
+static_assert(kCloudSunRegister == 12);
 
 struct FlareLightGpu {
     float position[3];
@@ -55,7 +59,7 @@ struct FlareConstants {
     float flareHdrIntensity;
     float whiteoutHdrLevel;
     std::uint32_t sunAtmosphere;
-    float pad2;
+    std::uint32_t sunCloud;
 };
 static_assert(sizeof(FlareConstants) == 160);
 constexpr std::uint32_t kFlareConstantDwords = sizeof(FlareConstants) / sizeof(std::uint32_t);

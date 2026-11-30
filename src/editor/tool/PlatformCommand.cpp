@@ -141,6 +141,29 @@ void SetStationPropertyCommand::Revert(rs::world::TrackGraph& graph) {
     RestoreOptionalField(oldValues_.name, graph.stations[index].name);
 }
 
+namespace {
+
+using rs::world::PlatformStopInfo;
+
+// Apply と Revert が同じ一覧を使う。openDoor は C 配列なので別に扱う。
+struct PlatformFields {
+    template <class Visit>
+    void operator()(Visit visit) const {
+        visit(MakeFieldLink(&PlatformPropertyDelta::name, &PlatformStopInfo::name));
+        visit(MakeFieldLink(&PlatformPropertyDelta::stationId, &PlatformStopInfo::stationId));
+        visit(MakeFieldLink(&PlatformPropertyDelta::stoppable, &PlatformStopInfo::stoppable));
+        visit(MakeFieldLink(&PlatformPropertyDelta::stopReference, &PlatformStopInfo::stopReference));
+        visit(MakeFieldLink(&PlatformPropertyDelta::stopOffsetM, &PlatformStopInfo::stopOffsetM));
+        visit(MakeFieldLink(&PlatformPropertyDelta::routine, &PlatformStopInfo::routine));
+        visit(MakeFieldLink(&PlatformPropertyDelta::trainRoutines, &PlatformStopInfo::trainRoutines));
+        visit(MakeFieldLink(&PlatformPropertyDelta::tagRoutines, &PlatformStopInfo::tagRoutines));
+        visit(MakeFieldLink(&PlatformPropertyDelta::formationRoutines, &PlatformStopInfo::formationRoutines));
+        visit(MakeFieldLink(&PlatformPropertyDelta::railEdges, &PlatformStopInfo::railEdges));
+    }
+};
+
+} // namespace
+
 SetPlatformPropertyCommand::SetPlatformPropertyCommand(rs::world::Guid platformId, PlatformPropertyDelta delta)
     : platformId_(platformId), delta_(std::move(delta)) {}
 
@@ -153,21 +176,12 @@ void SetPlatformPropertyCommand::Apply(rs::world::TrackGraph& graph) {
     }
     rs::world::PlatformStopInfo& platform = graph.platforms[index];
     oldValues_ = {};
-    ApplyOptionalField(delta_.name, platform.name, oldValues_.name);
-    ApplyOptionalField(delta_.stationId, platform.stationId, oldValues_.stationId);
-    ApplyOptionalField(delta_.stoppable, platform.stoppable, oldValues_.stoppable);
-    ApplyOptionalField(delta_.stopReference, platform.stopReference, oldValues_.stopReference);
-    ApplyOptionalField(delta_.stopOffsetM, platform.stopOffsetM, oldValues_.stopOffsetM);
-    ApplyOptionalField(delta_.routine, platform.routine, oldValues_.routine);
-    ApplyOptionalField(delta_.trainRoutines, platform.trainRoutines, oldValues_.trainRoutines);
-    ApplyOptionalField(delta_.tagRoutines, platform.tagRoutines, oldValues_.tagRoutines);
-    ApplyOptionalField(delta_.formationRoutines, platform.formationRoutines, oldValues_.formationRoutines);
+    ApplyFieldLinks(delta_, platform, oldValues_, PlatformFields{});
     // openDoorはC配列なので、std::arrayへ写して書く。
     std::array<bool, 2> openDoor{platform.openDoor[0], platform.openDoor[1]};
     ApplyOptionalField(delta_.openDoor, openDoor, oldValues_.openDoor);
     platform.openDoor[0] = openDoor[0];
     platform.openDoor[1] = openDoor[1];
-    ApplyOptionalField(delta_.railEdges, platform.railEdges, oldValues_.railEdges);
     hadOld_ = true;
 }
 
@@ -178,20 +192,11 @@ void SetPlatformPropertyCommand::Revert(rs::world::TrackGraph& graph) {
         return;
     }
     rs::world::PlatformStopInfo& platform = graph.platforms[index];
-    RestoreOptionalField(oldValues_.name, platform.name);
-    RestoreOptionalField(oldValues_.stationId, platform.stationId);
-    RestoreOptionalField(oldValues_.stoppable, platform.stoppable);
-    RestoreOptionalField(oldValues_.stopReference, platform.stopReference);
-    RestoreOptionalField(oldValues_.stopOffsetM, platform.stopOffsetM);
-    RestoreOptionalField(oldValues_.routine, platform.routine);
-    RestoreOptionalField(oldValues_.trainRoutines, platform.trainRoutines);
-    RestoreOptionalField(oldValues_.tagRoutines, platform.tagRoutines);
-    RestoreOptionalField(oldValues_.formationRoutines, platform.formationRoutines);
+    RestoreFieldLinks(oldValues_, platform, PlatformFields{});
     if (oldValues_.openDoor.has_value()) {
         platform.openDoor[0] = (*oldValues_.openDoor)[0];
         platform.openDoor[1] = (*oldValues_.openDoor)[1];
     }
-    RestoreOptionalField(oldValues_.railEdges, platform.railEdges);
 }
 
 }  // namespace rs::editor

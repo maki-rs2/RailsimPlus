@@ -1,4 +1,5 @@
 #include "DiaPanelAction.h"
+#include "RoutineListEdit.h"
 
 #include <algorithm>
 
@@ -11,10 +12,7 @@
 namespace rs::app::dia_panel_action {
 namespace {
 
-template <typename T>
-const T* At(const std::vector<T>& values, int index) {
-    return index >= 0 && static_cast<std::size_t>(index) < values.size() ? &values[static_cast<std::size_t>(index)] : nullptr;
-}
+using routine_list_edit::At;
 
 // 行を返す。アクティブでないシーンの行は操作しないので返さない。
 const workspace::DiaPanelListRow* ActiveRow(const Refs& refs, int index, const char* kind) {

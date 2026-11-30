@@ -14,7 +14,6 @@
 //
 #include <windows.h>
 
-#include <spdlog/sinks/basic_file_sink.h>
 #include <spdlog/spdlog.h>
 
 #include <cstdlib>
@@ -28,6 +27,7 @@
 #include "../../world/scene/SceneRegistry.h"
 #include "AppCommandLine.h"
 #include "AppRuntime.h"
+#include "LogSetup.h"
 #include "StartupFailureDialog.h"
 #ifdef RS_TUNING_HOT_RELOAD
 #include "RenderTuningHotReload.h"
@@ -56,11 +56,6 @@ using rs::app::RunRs2Spike;
 namespace {
 
 App g_app;
-
-// 日本語フォントのグリフ範囲(ImFontGlyphRangesBuilder::BuildRanges の出力)。
-// フォントのビルドが完了するまで生存させる必要があるため、フレームスコープ
-// より広い外側スコープ(namespace 内)に置く。
-ImVector<ImWchar> g_fontRanges;
 
 // カメラ(オービット/フライ両カメラ+入力状態+WASD更新をCameraControllerに集約)。
 rs::app::CameraController g_camera;
@@ -114,6 +109,23 @@ private:
     bool shouldUninitialize_;
 };
 
+// 未捕捉例外の内容をabort()前にログへ残す。
+void InstallTerminateHandler() {
+    std::set_terminate([]() {
+        spdlog::error("[terminate] std::terminateが呼ばれました");
+        try {
+            std::exception_ptr eptr = std::current_exception();
+            if (eptr) std::rethrow_exception(eptr);
+        } catch (const std::exception& e) {
+            spdlog::error("[terminate] what(): {}", e.what());
+        } catch (...) {
+            spdlog::error("[terminate] std::exception以外の型の例外です");
+        }
+        spdlog::default_logger()->flush();
+        std::abort();
+    });
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -131,69 +143,19 @@ int main(int argc, char** argv) {
     rs::app::AppCommandLine cli = rs::app::ParseCommandLine(argc, argv);
     if (cli.shouldExit) return cli.exitCode;
 
-    // ログ出力: レベルを色付きで前置（メッセージ本文にモジュールタグ [mesh] 等を残す）。
-    // レベルは既定info。常時onの内訳/件数ログはdebugなので、
-    // 必要なときだけ以下の優先順で引き上げる: --log-level > 環境変数RS_LOG_LEVEL >
-    // RS_PROFILE_LOAD/RS_PROFILE_FRAMEのいずれか設定時はdebug > 既定info。
-    spdlog::set_pattern("[%^%l%$] %v");
-    {
-        std::string levelStr = cli.logLevel;
-        if (levelStr.empty()) {
-            if (const char* env = rs::platform::ReadEnvironmentVariable("RS_LOG_LEVEL")) levelStr = env;
-        }
-        spdlog::level::level_enum effectiveLevel = spdlog::level::info;
-        if (levelStr.empty() &&
-            (rs::platform::ReadEnvironmentVariable("RS_PROFILE_LOAD") != nullptr || rs::platform::ReadEnvironmentVariable("RS_PROFILE_FRAME") != nullptr)) {
-            effectiveLevel = spdlog::level::debug;
-        }
-        if (!levelStr.empty()) {
-            const spdlog::level::level_enum parsed = spdlog::level::from_str(levelStr);
-            // spdlog::level::from_strは不明な文字列をoffへ倒すため、"off"自体の指定と
-            // 区別できない場合は既定infoへフォールバックして警告する。
-            if (parsed == spdlog::level::off && levelStr != "off") {
-                spdlog::warn("[startup] --log-level/RS_LOG_LEVELの値が不正です: '{}' (info を使います)",
-                             levelStr);
-            } else {
-                effectiveLevel = parsed;
-            }
-        }
-        spdlog::set_level(effectiveLevel);
-        spdlog::flush_on(effectiveLevel);
-        // RS_LOG_FILEにパスがあれば、同じ内容をそのファイルへも書く(調査でログを渡すとき用。起動のたび作り直す)。
-        if (const char* logFile = rs::platform::ReadEnvironmentVariable("RS_LOG_FILE")) {
-            try {
-                std::shared_ptr<spdlog::sinks::basic_file_sink_mt> fileSink = std::make_shared<spdlog::sinks::basic_file_sink_mt>(logFile, true);
-                fileSink->set_pattern("[%l] %v");
-                spdlog::default_logger()->sinks().push_back(std::move(fileSink));
-            } catch (const spdlog::spdlog_ex& e) {
-                spdlog::warn("[startup] RS_LOG_FILEを開けません: {}", e.what());
-            }
-        }
-    }
+    rs::app::ConfigureLogging(cli.logLevel);
 #ifdef RS_TUNING_HOT_RELOAD
     // 調整値はログの設定の後(警告を出すため)、描画の初期化の前(起動時に1回だけ読む項目にも届けるため)に読む。
     rs::app::LoadRenderTuningFromSource();
 #endif
 
     if (!comInitialized) {
-        spdlog::error("CoInitializeExに失敗しました (hr=0x{:08X})",
+        spdlog::error("[startup] CoInitializeExに失敗しました(hr=0x{:08X})",
                       static_cast<unsigned int>(comInitResult));
     }
 
     // 診断用: 未捕捉例外の内容をabort()前にログへ残す。
-    std::set_terminate([]() {
-        spdlog::error("[terminate] std::terminate呼び出し");
-        try {
-            std::exception_ptr eptr = std::current_exception();
-            if (eptr) std::rethrow_exception(eptr);
-        } catch (const std::exception& e) {
-            spdlog::error("[terminate] what(): {}", e.what());
-        } catch (...) {
-            spdlog::error("[terminate] 非std::exception型の例外");
-        }
-        spdlog::default_logger()->flush();
-        std::abort();
-    });
+    InstallTerminateHandler();
 
     std::string openPluginPath = cli.openPluginPath;
     std::string forceDefFile = cli.forceDefFile;
@@ -240,7 +202,7 @@ int main(int argc, char** argv) {
         g_editorMeshRevision, g_trackPluginEntryRevision, g_sceneRegistrySceneryRevision,
         g_sceneRegistryStructureRevision,
         g_trackPluginPlacementCache, g_wireEditCache, g_importedWireSpans,
-        g_lastArcPreview, g_fontRanges,
+        g_lastArcPreview,
     };
     rs::app::AppRuntimeState state(forceDefFile);
     state.update.executablePath = executablePath;
@@ -255,13 +217,13 @@ int main(int argc, char** argv) {
             // 差し替えに成功して新しい版を起動したら、そのまま終わる。失敗したときは、戻した状態で通常どおり終了する。
             const rs::app::UpdateRestartRequest request{executablePath, state.update.stagingDirectory,
                                                         RS_APP_VERSION, state.update.toVersion};
-            if (rs::app::ApplyUpdateAndRelaunch(request)) return 0;
+            if (rs::app::ApplyStagedUpdate(request) && rs::app::RelaunchUpdatedExecutable(request)) return 0;
         }
         // 起動時に指定したレイアウトを読めなかったら、呼び出し側のスクリプトが気づけるよう失敗で返す。
         if (state.deviceLostExit) return 3;
         return state.startupLayoutFailed ? 2 : 0;
     } catch (const std::exception& e) {
-        spdlog::critical("[app] runtime aborted: {}", e.what());
+        spdlog::critical("[app] 実行を中断しました: {}", e.what());
         spdlog::default_logger()->flush();
         // 起動の途中(最初のフレームまで)で抜けたときは、何も出さずに消えないよう理由を見せる。
         if (!state.firstFrameRendered && !rs::app::IsUnattendedRun(cli)) {

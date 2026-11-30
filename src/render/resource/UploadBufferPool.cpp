@@ -172,7 +172,7 @@ bool CreatePooledUploadBuffer(ID3D12Device* device, UINT64 byteSize,
                               Microsoft::WRL::ComPtr<ID3D12Resource>& out) {
     if (byteSize > 0 && byteSize <= kUploadHeapBlockBytes) {
         if (CreatePlacedUpload(device, byteSize, out)) return true;
-        spdlog::warn("[upload_pool] 配置リソースの作成に失敗したのでcommittedで作ります size={}", byteSize);
+        spdlog::warn("[upload_pool] 配置リソースの作成に失敗したため、committedで作成します: size={}", byteSize);
     }
     return CreateCommittedUpload(device, byteSize, out);
 }

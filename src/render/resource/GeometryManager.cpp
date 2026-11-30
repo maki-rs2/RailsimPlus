@@ -75,7 +75,7 @@ std::shared_ptr<GeometryResource> GeometryManager::Acquire(
     resource->indexBuffer = CreateDefaultBuffer(
         device, upload, mesh.indices.data(), ibBytes, D3D12_RESOURCE_STATE_INDEX_BUFFER);
     if (!resource->vertexBuffer || !resource->indexBuffer) {
-        spdlog::warn("[geometry] GPU buffer creation failed: {}", basePath);
+        spdlog::warn("[geometry] GPUバッファの作成に失敗しました: {}", basePath);
         return nullptr;
     }
 

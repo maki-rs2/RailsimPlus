@@ -42,7 +42,10 @@ ComPtr<ID3D12RootSignature> CreateRootSignature(ID3D12Device* device) {
     transmittanceRange.BaseShaderRegister = kTransmittanceRegister;
     transmittanceRange.OffsetInDescriptorsFromTableStart = 0;
 
-    D3D12_ROOT_PARAMETER params[6] = {};
+    D3D12_DESCRIPTOR_RANGE cloudSunRange = transmittanceRange;
+    cloudSunRange.BaseShaderRegister = kCloudSunRegister;
+
+    D3D12_ROOT_PARAMETER params[7] = {};
     for (UINT slot = 0; slot < 2; ++slot) {  // t0 光源、t1 要素(どちらも頂点シェーダが読む。要素はPSも読む)
         params[slot].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
         params[slot].Descriptor.ShaderRegister = slot;
@@ -60,6 +63,10 @@ ComPtr<ID3D12RootSignature> CreateRootSignature(ID3D12Device* device) {
     params[kRootTransmittanceTable].DescriptorTable.NumDescriptorRanges = 1;
     params[kRootTransmittanceTable].DescriptorTable.pDescriptorRanges = &transmittanceRange;
     params[kRootTransmittanceTable].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    params[kRootCloudSunTable].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    params[kRootCloudSunTable].DescriptorTable.NumDescriptorRanges = 1;
+    params[kRootCloudSunTable].DescriptorTable.pDescriptorRanges = &cloudSunRange;
+    params[kRootCloudSunTable].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;  // 頂点シェーダが可視度で読む
     params[kRootConstants].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
     params[kRootConstants].Constants.ShaderRegister = 0;
     params[kRootConstants].Constants.Num32BitValues = kFlareConstantDwords;
@@ -83,7 +90,7 @@ ComPtr<ID3D12RootSignature> CreateRootSignature(ID3D12Device* device) {
 
     ComPtr<ID3DBlob> blob, error;
     if (FAILED(D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &error))) {
-        if (error) spdlog::error("[lens_flare] rootsig: {}", static_cast<const char*>(error->GetBufferPointer()));
+        if (error) spdlog::error("[lens_flare] ルートシグネチャのシリアライズに失敗しました: {}", static_cast<const char*>(error->GetBufferPointer()));
         return nullptr;
     }
     ComPtr<ID3D12RootSignature> rootSig;
@@ -121,7 +128,7 @@ ComPtr<ID3D12PipelineState> CreatePso(ID3D12Device* device, ID3D12RootSignature*
     pd.SampleDesc.Count = 1;
     ComPtr<ID3D12PipelineState> pso;
     if (FAILED(device->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&pso)))) {
-        spdlog::error("[lens_flare] PSO {}", label);
+        spdlog::error("[lens_flare] PSOの作成に失敗しました: {}", label);
         return nullptr;
     }
     return pso;

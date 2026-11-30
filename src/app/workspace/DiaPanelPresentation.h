@@ -13,6 +13,8 @@ struct DiaPanelChoice {
     // 選んだとき何を指すか。層の候補は層のキー(編成なら0)と編成のGuid、書換の候補は運行情報の項目の番号。
     int key_ = 0;
     rs::world::Guid id_{};
+    // 層の候補のうちタグのもの。候補の行に、タグの印(頭の丸)を付ける。
+    bool tag_ = false;
 };
 
 struct DiaPanelField {
@@ -80,14 +82,6 @@ struct DiaPanelLayer {
     rs::world::Guid formationId_{};
 };
 
-// 分岐の開通先の1行。分岐している面ごとに1行で、どちらか一方だけが開く。
-struct DiaPanelOpening {
-    // 面が1つなら「開通先」、2つなら「開通先1」「開通先2」。
-    std::string label_;
-    bool left_ = false;
-    bool right_ = false;
-};
-
 // 番線か分岐の1件。分岐なら branch_ が true で nodeId_ を使い、番線なら platformId_ を使う。
 struct DiaPanelTarget {
     std::string breadcrumb_;
@@ -95,7 +89,6 @@ struct DiaPanelTarget {
     bool selected_ = false;
     bool doorLeft_ = false;
     bool doorRight_ = false;
-    std::vector<DiaPanelOpening> openings_;
     std::vector<DiaPanelLayer> layers_;
     rs::world::Guid platformId_{};
     rs::world::Guid nodeId_{};
@@ -143,6 +136,9 @@ struct DiaPanelPresentation {
     std::string inspectorTitle_; // 要素編集の見出し(層の名前 > 番号 動作)
     std::vector<DiaPanelListRow> rows_;
     std::vector<DiaPanelTarget> targets_;
+    // 画面へ出す番線・分岐。開いている1件だけを指す(全件を出すと、隠れている層・要素の分まで要素が作られて重い)。
+    // 入力欄は元の値へ書き戻すので、写しではなく targets_ の要素を指す。targets_ を作り直したら RefreshViewTargets で取り直す。
+    std::vector<DiaPanelTarget*> viewTargets_;
     // 追加できる層(編成とタグ)の全部。開いている番線にまだ無いものが layerChoices_ に入る。
     std::vector<DiaPanelChoice> layerCatalog_;
     std::vector<DiaPanelChoice> layerChoices_;
@@ -174,6 +170,7 @@ struct DiaPanelPresentation {
     void EndRename();
     void ClearHover();
     void RefreshDerived();
+    void RefreshViewTargets();
     // 開いている番線・要素に合わせて、層の追加と書換の追加の候補を作り直す。
     void RefreshChoices();
     // 畳まれた行より深い行が続く間は隠す(visible_を collapsed_ から計算し直す)。

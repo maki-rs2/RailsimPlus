@@ -11,7 +11,7 @@ using rs::legacy_pi::PiBlock;
 } // namespace
 
 RailwayPluginSetDef ParseRailwayPluginSet(const rs::legacy_pi::PiDocument& doc,
-                                          std::vector<std::string>& warnings) {
+                                          std::vector<rs::core::LayoutWarning>& warnings) {
     RailwayPluginSetDef out;
 
     const PiBlock* header = nullptr;
@@ -20,9 +20,9 @@ RailwayPluginSetDef ParseRailwayPluginSet(const rs::legacy_pi::PiDocument& doc,
         if (n.name == "DatafileHeader") header = &n;
         else if (n.name == "RailwayPluginSet") set = &n;
     }
-    if (!header) warnings.push_back("DatafileHeader が見つかりません");
+    if (!header) warnings.push_back({"ファイルの先頭部分が欠けています", "DatafileHeader", false});
     if (!set) {
-        warnings.push_back("RailwayPluginSet ブロックが見つかりません");
+        warnings.push_back({"敷設プラグインセットの定義がありません", "RailwayPluginSet", false});
         return out;
     }
 

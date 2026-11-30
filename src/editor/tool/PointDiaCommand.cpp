@@ -6,6 +6,27 @@
 
 namespace rs::editor {
 
+namespace {
+
+using rs::world::TrackNode;
+
+// Apply と Revert が同じ一覧を使う。
+struct PointDiaFields {
+    template <class Visit>
+    void operator()(Visit visit) const {
+        visit(MakeFieldLink(&PointDiaDelta::name, &TrackNode::pointName));
+        visit(MakeFieldLink(&PointDiaDelta::stationId, &TrackNode::pointStationId));
+        visit(MakeFieldLink(&PointDiaDelta::routine, &TrackNode::pointRoutine));
+        visit(MakeFieldLink(&PointDiaDelta::formationRoutines, &TrackNode::pointFormationRoutines));
+        visit(MakeFieldLink(&PointDiaDelta::tagRoutines, &TrackNode::pointTagRoutines));
+        visit(MakeFieldLink(&PointDiaDelta::conditions, &TrackNode::pointConditions));
+        visit(MakeFieldLink(&PointDiaDelta::formationConditions, &TrackNode::pointFormationConditions));
+        visit(MakeFieldLink(&PointDiaDelta::tagConditions, &TrackNode::pointTagConditions));
+    }
+};
+
+} // namespace
+
 SetPointDiaCommand::SetPointDiaCommand(rs::world::Guid nodeId, PointDiaDelta delta)
     : nodeId_(nodeId), delta_(std::move(delta)) {}
 
@@ -18,14 +39,7 @@ void SetPointDiaCommand::Apply(rs::world::TrackGraph& graph) {
     }
     rs::world::TrackNode& node = found->second;
     oldValues_ = {};
-    ApplyOptionalField(delta_.name, node.pointName, oldValues_.name);
-    ApplyOptionalField(delta_.stationId, node.pointStationId, oldValues_.stationId);
-    ApplyOptionalField(delta_.routine, node.pointRoutine, oldValues_.routine);
-    ApplyOptionalField(delta_.formationRoutines, node.pointFormationRoutines, oldValues_.formationRoutines);
-    ApplyOptionalField(delta_.tagRoutines, node.pointTagRoutines, oldValues_.tagRoutines);
-    ApplyOptionalField(delta_.conditions, node.pointConditions, oldValues_.conditions);
-    ApplyOptionalField(delta_.formationConditions, node.pointFormationConditions, oldValues_.formationConditions);
-    ApplyOptionalField(delta_.tagConditions, node.pointTagConditions, oldValues_.tagConditions);
+    ApplyFieldLinks(delta_, node, oldValues_, PointDiaFields{});
     hadOld_ = true;
 }
 
@@ -33,14 +47,7 @@ void SetPointDiaCommand::Revert(rs::world::TrackGraph& graph) {
     const auto found = graph.nodes.find(nodeId_);
     if (!hadOld_ || found == graph.nodes.end()) return;
     rs::world::TrackNode& node = found->second;
-    RestoreOptionalField(oldValues_.name, node.pointName);
-    RestoreOptionalField(oldValues_.stationId, node.pointStationId);
-    RestoreOptionalField(oldValues_.routine, node.pointRoutine);
-    RestoreOptionalField(oldValues_.formationRoutines, node.pointFormationRoutines);
-    RestoreOptionalField(oldValues_.tagRoutines, node.pointTagRoutines);
-    RestoreOptionalField(oldValues_.conditions, node.pointConditions);
-    RestoreOptionalField(oldValues_.formationConditions, node.pointFormationConditions);
-    RestoreOptionalField(oldValues_.tagConditions, node.pointTagConditions);
+    RestoreFieldLinks(oldValues_, node, PointDiaFields{});
 }
 
 } // namespace rs::editor

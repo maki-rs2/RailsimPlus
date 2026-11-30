@@ -7,6 +7,8 @@
 //
 #pragma once
 
+#include "../../core/LayoutWarning.h"
+
 #include <string>
 #include <vector>
 
@@ -23,6 +25,6 @@ namespace rs::legacy_layout {
 // 解決できない端点・自己リンク(両端が同一)はスキップし warnings へ記録する。
 rs::world::WarpLinkTable ImportWarpLinks(const std::vector<Rs2Warp>& warps,
                                          const std::vector<AddressMap>& sceneAddresses,
-                                         std::vector<std::string>& warnings);
+                                         std::vector<rs::core::LayoutWarning>& warnings);
 
 } // namespace rs::legacy_layout

@@ -24,20 +24,33 @@ rs::world::StationInfo* FindStation(rs::world::TrackGraph& graph, const rs::worl
     return nullptr;
 }
 
+rs::world::StationInfo NewStation() {
+    rs::world::StationInfo station;
+    station.id = rs::world::GenerateGuid();
+    station.name = "新しい駅";
+    return station;
+}
+
+std::unique_ptr<rs::editor::ICommand> PlatformStationCommand(rs::world::Guid platformId, rs::world::Guid stationId) {
+    rs::editor::PlatformPropertyDelta delta;
+    delta.stationId = stationId;
+    return std::make_unique<rs::editor::SetPlatformPropertyCommand>(platformId, std::move(delta));
+}
+
 } // namespace
 
 StationDiaAction::StationDiaAction(rs::editor::Editor& editor) : editor_(editor) {}
 
 void StationDiaAction::AddStation() {
-    rs::world::StationInfo station;
-    station.name = "新しい駅";
-    editor_.ExecutePlatformCommand(std::make_unique<rs::editor::AddStationCommand>(station));
+    if (editor_.ExecutePlatformCommand(std::make_unique<rs::editor::AddStationCommand>(NewStation())))
+        editor_.NotePlaced();
 }
 
 void StationDiaAction::AddPlatform() {
     rs::world::PlatformStopInfo platform;
     platform.name = "新しい番線";
-    editor_.ExecutePlatformCommand(std::make_unique<rs::editor::AddPlatformCommand>(platform));
+    if (editor_.ExecutePlatformCommand(std::make_unique<rs::editor::AddPlatformCommand>(platform)))
+        editor_.NotePlaced();
     if (!editor_.graph.platforms.empty()) {
         editor_.selectedPlatform = editor_.graph.platforms.back().id;
     }
@@ -69,7 +82,8 @@ void StationDiaAction::RenameStation(rs::world::Guid stationId, std::string name
 
 void StationDiaAction::RemoveStation(rs::world::Guid stationId) {
     // 番線自体は消えず所属だけ外れる。
-    editor_.ExecutePlatformCommand(std::make_unique<rs::editor::RemoveStationCommand>(stationId));
+    if (editor_.ExecutePlatformCommand(std::make_unique<rs::editor::RemoveStationCommand>(stationId)))
+        editor_.NoteRemoved();
 }
 
 void StationDiaAction::RenamePlatform(rs::world::Guid platformId, std::string name) {
@@ -79,9 +93,25 @@ void StationDiaAction::RenamePlatform(rs::world::Guid platformId, std::string na
 }
 
 void StationDiaAction::SetPlatformStation(rs::world::Guid platformId, rs::world::Guid stationId) {
-    rs::editor::PlatformPropertyDelta delta;
-    delta.stationId = stationId;
-    editor_.ExecutePlatformCommand(std::make_unique<rs::editor::SetPlatformPropertyCommand>(platformId, std::move(delta)));
+    editor_.ExecutePlatformCommand(PlatformStationCommand(platformId, stationId));
+}
+
+void StationDiaAction::GroupPlatformsIntoStation(std::vector<rs::world::Guid>& platformIds) {
+    std::vector<rs::world::Guid> validIds;
+    for (const rs::world::Guid& id : platformIds) {
+        if (rs::world::FindPlatformById(editor_.graph, id) != nullptr &&
+            std::find(validIds.begin(), validIds.end(), id) == validIds.end()) validIds.push_back(id);
+    }
+    platformIds.clear();
+    if (validIds.empty()) return;
+    std::unique_ptr<rs::editor::CompositeCommand> command = std::make_unique<rs::editor::CompositeCommand>();
+    const rs::world::StationInfo station = NewStation();
+    command->Add(std::make_unique<rs::editor::AddStationCommand>(station));
+    for (const rs::world::Guid& id : validIds) {
+        command->Add(PlatformStationCommand(id, station.id));
+    }
+    if (editor_.ExecutePlatformCommand(std::move(command))) editor_.NotePlaced();
+    SelectStation(station.id);
 }
 
 void StationDiaAction::SetPlatformDoor(rs::world::Guid platformId, int side, bool open) {
@@ -123,7 +153,8 @@ void StationDiaAction::SetSelectedPlatformStation(rs::world::Guid stationId) {
 void StationDiaAction::RemoveSelectedPlatform() {
     const rs::world::Guid platformId = editor_.selectedPlatform;
     editor_.ClearSelectedPlatform();
-    editor_.ExecutePlatformCommand(std::make_unique<rs::editor::RemovePlatformCommand>(platformId));
+    if (editor_.ExecutePlatformCommand(std::make_unique<rs::editor::RemovePlatformCommand>(platformId)))
+        editor_.NoteRemoved();
 }
 
 StationDiaViewModel StationDiaAction::ViewModel() const {
@@ -131,7 +162,7 @@ StationDiaViewModel StationDiaAction::ViewModel() const {
     for (const std::pair<const rs::world::Guid, rs::world::TrackNode>& entry : editor_.graph.nodes) {
         const rs::world::TrackNode& node = entry.second;
         if (!node.IsPoint()) continue;
-        StationDiaPointRowViewModel pointRow;
+        StationDiaViewModel::PointRow pointRow;
         pointRow.id = entry.first;
         pointRow.x = node.pos.x;
         pointRow.z = node.pos.z;
@@ -142,11 +173,11 @@ StationDiaViewModel StationDiaAction::ViewModel() const {
         viewModel.points.push_back(std::move(pointRow));
     }
     std::sort(viewModel.points.begin(), viewModel.points.end(),
-              [](const StationDiaPointRowViewModel& a, const StationDiaPointRowViewModel& b) {
+              [](const StationDiaViewModel::PointRow& a, const StationDiaViewModel::PointRow& b) {
                   return a.x != b.x ? a.x < b.x : a.z < b.z;
               });
     for (const rs::world::StationInfo& station : editor_.graph.stations) {
-        StationDiaStationRowViewModel stationRow;
+        StationDiaViewModel::StationRow stationRow;
         stationRow.id = station.id;
         stationRow.name = station.name;
         stationRow.selected = editor_.selectedStation == station.id;
@@ -168,7 +199,7 @@ StationDiaViewModel StationDiaAction::ViewModel() const {
     }
     rs::world::PlatformStopInfo* selectedPlatform = rs::world::FindPlatformById(editor_.graph, editor_.selectedPlatform);
     if (selectedPlatform != nullptr) {
-        StationDiaSelectedPlatformViewModel& selected = viewModel.selectedPlatform;
+        StationDiaViewModel::SelectedPlatform& selected = viewModel.selectedPlatform;
         selected.visible = true;
         selected.id = selectedPlatform->id;
         selected.name = selectedPlatform->name;

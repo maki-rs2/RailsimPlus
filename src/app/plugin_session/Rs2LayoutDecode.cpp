@@ -56,19 +56,19 @@ LayoutActionResult DecodeRs2(const std::string& rs2PathUtf8, PluginSelector& sel
     rs::legacy_pi::Diagnostics diag;
     rs::legacy_pi::PiDocument doc = rs::legacy_pi::ParseFile(path, diag);
     if (diag.HasErrors()) {
-        result.warnings.push_back("PIパース失敗: " + rs2PathUtf8);
+        result.warnings.push_back({"ファイルを読み取れません", rs2PathUtf8, true});
         return result;
     }
 
-    std::vector<std::string> schemaWarnings;
+    std::vector<rs::core::LayoutWarning> schemaWarnings;
     rs::legacy_layout::Rs2Layout layout = rs::legacy_layout::ParseRs2Layout(doc, schemaWarnings);
     result.warnings.insert(result.warnings.end(), schemaWarnings.begin(), schemaWarnings.end());
     if (layout.scenes.empty()) {
-        result.warnings.push_back("Sceneが見つかりません: " + rs2PathUtf8);
+        result.warnings.push_back({"シーンが見つかりません", rs2PathUtf8, true});
         return result;
     }
 
-    std::vector<std::string> timeWarnings;
+    std::vector<rs::core::LayoutWarning> timeWarnings;
     rs::legacy_layout::ApplyRs2TimeToGameClock(layout.time, normalized.gameClock, normalized.solarOverrides,
                                                 timeWarnings);
     result.warnings.insert(result.warnings.end(), timeWarnings.begin(), timeWarnings.end());
@@ -107,16 +107,15 @@ LayoutActionResult DecodeRs2(const std::string& rs2PathUtf8, PluginSelector& sel
         Rs2SceneImportResult imported = ImportRs2Scene(scene, installRootUtf8, selector);
         sceneAddresses.push_back(imported.addresses);
         scenePendingTrainRoutines.push_back(std::move(imported.pendingTrainRoutines));
+        result.warnings.insert(result.warnings.end(), imported.warnings.begin(), imported.warnings.end());
+        normalized.reportedTrackPluginFailures.insert(imported.failedPluginFolders.begin(),
+                                                      imported.failedPluginFolders.end());
         if (i == activeIndex) {
-            result.warnings.insert(result.warnings.end(), imported.warnings.begin(), imported.warnings.end());
             result.nodeCount = imported.nodeCount;
             result.edgeCount = imported.edgeCount;
             result.placementCount = imported.placementCount;
             result.pluginFoldersLoaded = imported.pluginFoldersLoaded;
             result.pluginFoldersFailed = imported.pluginFoldersFailed;
-            // 取り込み警告はアクティブSceneの分だけ出すので、警告済みのフォルダもその分だけ渡す。
-            normalized.reportedTrackPluginFailures.insert(imported.failedPluginFolders.begin(),
-                                                          imported.failedPluginFolders.end());
             result.placementsAdded = imported.placements.size();
             result.wireSpans = imported.wireSpans;
         }
@@ -145,7 +144,7 @@ LayoutActionResult DecodeRs2(const std::string& rs2PathUtf8, PluginSelector& sel
         normalized.scenes.push_back(std::move(cache));
     }
 
-    std::vector<std::string> warpWarnings;
+    std::vector<rs::core::LayoutWarning> warpWarnings;
     normalized.warpLinks = rs::legacy_layout::ImportWarpLinks(layout.warps, sceneAddresses, warpWarnings);
     result.warnings.insert(result.warnings.end(), warpWarnings.begin(), warpWarnings.end());
     normalized.activeIndex = activeIndex;
@@ -170,8 +169,6 @@ LayoutActionResult DecodeRs2(const std::string& rs2PathUtf8, PluginSelector& sel
     // 件数の集計は異常ではないので、警告に混ぜるとユーザーへ毎回トーストが出てしまう。ログだけに出す。
     spdlog::info("[rs2] 編成 {} 件登録 / {} 編成 {} 両配置", trainResult.formationsAdded,
                  trainResult.trainsPlaced, trainResult.carsPlaced);
-    // 取り込み警告はUIのログパネルにしか出ないため、ヘッドレス検証から読めるようログへも流す。
-    for (const std::string& warning : result.warnings) spdlog::warn("[rs2] {}", warning);
     normalized.warnings = result.warnings;
     result.status = LayoutActionStatus::Ok;
     result.messageKey.clear();

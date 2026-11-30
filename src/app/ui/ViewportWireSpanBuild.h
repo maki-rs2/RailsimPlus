@@ -18,13 +18,20 @@ class MeshAssembler;
 
 namespace rs::app {
 
-// 1径間ぶんのワイヤーメッシュとハンガー(碍子)モデルを assembler へ積む。
-void AppendWireAndHangers(const TrackPluginEntry& lineEntry, const std::wstring& lineBaseDir,
+struct TrackLights;
+
+// 1径間ぶんのワイヤーを積み、同じ径間のハンガーを後から積めるように分けている。
+void AppendWire(const TrackPluginEntry& lineEntry, const std::wstring& lineBaseDir,
                           const rs::core::Vec3& baseA, const rs::core::Vec3& upA,
                           const rs::core::Vec3& baseB, const rs::core::Vec3& upB,
-                          HangerModelCache& hangerModelCache, rs::render::MeshAssembler& assembler,
-                          std::vector<std::string>& log, int& missing,
+                          rs::render::MeshAssembler& assembler,
+                          int& missing,
                           rs::legacy_plugin::TrackingTargetTable* trackingTargets);
+void AppendHangers(const TrackPluginEntry& lineEntry, const std::wstring& lineBaseDir,
+                   const rs::core::Vec3& baseA, const rs::core::Vec3& upA,
+                   const rs::core::Vec3& baseB, const rs::core::Vec3& upB,
+                   HangerModelCache& hangerModelCache, rs::render::MeshAssembler& assembler,
+                   TrackLights* lights);  // nullptr なら光源を足さない(配置プレビュー)
 
 // 実体化済みPole個体のGuid参照から架線径間を再構築して積む。切断・選択用の
 // ctx.wireEditCache の径間と、実体化済みの柱の接続点も追記する。

@@ -144,7 +144,7 @@ EdgeShapeBuild BuildEdgeShapeWithCant(const EdgeShapeInput& in) {
                                ? BuildWithTransition(normalized, startDir, endDir)
                                : BuildWithoutTransition(normalized, startDir);
     if (built.curve.empty() || built.spline.empty()) {
-        if (built.error.empty()) built.error = "curve/splineを作れない";
+        if (built.error.empty()) built.error = "curve/splineを作れません";
         built.ok = false;
         built.curve.clear();
         built.spline.clear();

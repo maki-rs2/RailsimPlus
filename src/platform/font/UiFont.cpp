@@ -6,23 +6,22 @@
 
 #include <spdlog/spdlog.h>
 
-#include "../file/AssetPath.h"
-
 namespace rs::platform_font {
 
-std::string ResolveUiFontPath() {
-    return rs::platform_file::ResolveAssetPath(kUiFontRelativePath);
+FT_Error OpenFontFace(FT_Library library, std::span<const std::uint8_t> bytes, long faceIndex, FT_Face* face) {
+    if (bytes.empty()) return FT_Err_Cannot_Open_Resource;
+    return FT_New_Memory_Face(library, bytes.data(), static_cast<FT_Long>(bytes.size()), faceIndex, face);
 }
 
-long FindNamedInstanceFaceIndex(const std::string& fontPath, uint16_t weight) {
+long FindNamedInstanceFaceIndex(std::span<const std::uint8_t> bytes, uint16_t weight) {
     FT_Library library = nullptr;
     if (FT_Init_FreeType(&library) != 0) {
-        spdlog::warn("[platform_font] FreeTypeの初期化に失敗しました: {}", fontPath);
+        spdlog::warn("[platform_font] FreeTypeの初期化に失敗しました: {}", kUiFontRelativePath);
         return 0;
     }
     FT_Face face = nullptr;
-    if (FT_New_Face(library, fontPath.c_str(), 0, &face) != 0) {
-        spdlog::warn("[platform_font] フォントの読み込みに失敗しました: {}", fontPath);
+    if (OpenFontFace(library, bytes, 0, &face) != 0) {
+        spdlog::warn("[platform_font] フォントの読み込みに失敗しました: {}", kUiFontRelativePath);
         FT_Done_FreeType(library);
         return 0;
     }
@@ -30,7 +29,7 @@ long FindNamedInstanceFaceIndex(const std::string& fontPath, uint16_t weight) {
     long faceIndex = 0;
     FT_MM_Var* mmVar = nullptr;
     if ((face->face_flags & FT_FACE_FLAG_MULTIPLE_MASTERS) == 0 || FT_Get_MM_Var(face, &mmVar) != 0) {
-        spdlog::warn("[platform_font] 可変フォントではないため既定の太さで描画します: {}", fontPath);
+        spdlog::warn("[platform_font] 可変フォントではないため既定の太さで描画します: {}", kUiFontRelativePath);
         FT_Done_Face(face);
         FT_Done_FreeType(library);
         return 0;
@@ -57,10 +56,10 @@ long FindNamedInstanceFaceIndex(const std::string& fontPath, uint16_t weight) {
     }
 
     if (faceIndex == 0) {
-        spdlog::warn("[platform_font] 太さ{}の名前付きインスタンスが見つかりません: {}", weight, fontPath);
+        spdlog::warn("[platform_font] 太さ{}の名前付きインスタンスが見つかりません: {}", weight, kUiFontRelativePath);
     } else {
         spdlog::debug("[platform_font] 太さ{}の名前付きインスタンスのface_index={}: {}", weight,
-                     faceIndex, fontPath);
+                     faceIndex, kUiFontRelativePath);
     }
 
     FT_Done_MM_Var(library, mmVar);

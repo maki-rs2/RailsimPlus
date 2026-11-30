@@ -4,8 +4,8 @@
 #include <cmath>
 #include <unordered_set>
 
-#include "PointRoutineResolve.h"
 #include "TrackGraph.h"
+#include "../time/CalendarUtil.h"
 
 namespace rs::world {
 namespace {
@@ -108,8 +108,10 @@ const std::vector<PointCondition>* ResolvePointConditionLayer(
     const std::vector<PointTagCondition>& tagConditions,
     const std::vector<PointCondition>& commonConditions,
     TrainId trainId, const Guid& formationId, const std::vector<int>& trainTagIds) {
-    for (const PointTrainCondition& item : trainConditions) {
-        if (item.trainId == trainId && HasEnabledCondition(item.conditions)) return &item.conditions;
+    if (!GuidIsNil(trainId)) {
+        for (const PointTrainCondition& item : trainConditions) {
+            if (item.trainId == trainId && HasEnabledCondition(item.conditions)) return &item.conditions;
+        }
     }
     if (!GuidIsNil(formationId)) {
         for (const PointFormationCondition& item : formationConditions) {
@@ -127,7 +129,6 @@ const std::vector<PointCondition>* ResolvePointConditionLayer(
 }
 
 bool TimeOfDayInRange(double nowAbsSeconds, const DiaTimeOfDay& start, const DiaTimeOfDay& end) {
-    constexpr double kSecondsPerDay = 86400.0;
     double now = std::fmod(nowAbsSeconds, kSecondsPerDay);
     if (now < 0.0) now += kSecondsPerDay;
     const int begin = start.hour * 3600 + start.minute * 60 + start.second;

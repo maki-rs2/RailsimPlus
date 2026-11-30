@@ -28,7 +28,7 @@ ResolvedPartChangeTexture ResolveChangeTexture(const rs::legacy_pi::ChangeTextur
         if (FileExists(wp)) {
             dst = rs::platform_text::WideToUtf8(wp);
         } else {
-            log.push_back(std::string("[plugin][warn] missing ") + what + " tex: " + rel);
+            log.push_back(std::string("[plugin][warn] ChangeTextureの") + what + "テクスチャが見つかりません: " + rel);
             ++missing;
         }
     };
@@ -123,8 +123,8 @@ int ApplyPbr(rs::render::Mesh& mesh, const rs::legacy_pi::ModelPart& part,
     if (resolvedOut) resolvedOut->resize(changeTextureCount);
     part.ForEachChangeTexture([&](size_t ci, const rs::legacy_pi::ChangeTextureRef& ct) {
         if (ct.materialId < 0 || ct.materialId >= matCount) {
-            log.push_back("[plugin][warn] ChangeTexture matID " +
-                          std::to_string(ct.materialId) + " out of range");
+            log.push_back("[plugin][warn] ChangeTextureのmatID " +
+                          std::to_string(ct.materialId) + " が範囲外です");
             return;
         }
         if (!cache[ci]) {

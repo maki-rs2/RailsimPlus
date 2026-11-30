@@ -33,6 +33,10 @@ void RmlUiLoadingView::RegisterModel(Rml::DataModelConstructor& constructor) {
     modelHandle_ = constructor.GetModelHandle();
 }
 
+bool RmlUiLoadingView::Visible() const {
+    return model_ != nullptr && model_->visible;
+}
+
 void RmlUiLoadingView::Set(bool visible, const std::string& label, float fraction, const std::string& count) {
     if (!modelHandle_) return;
     UpdateVariable(modelHandle_, kVisibleKey, model_->visible, visible);

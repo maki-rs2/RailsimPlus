@@ -173,7 +173,15 @@ void DispatchChildBlock(const PiBlock& c, ModelPart& part, const WalkContext& ct
     }
     if (c.name == "TrackingRotation") {
         TrackingRotationCustomizer rotation;
-        if (ParseTrackingRotation(c, TriggerFromCtx(ctx), rotation)) part.trackingRotations.push_back(std::move(rotation));
+        if (ParseTrackingRotation(c, TriggerFromCtx(ctx), rotation)) {
+            StaticCustomizer item;
+            item.kind = StaticCustomizer::Kind::TrackingRotation;
+            item.trackingIndex = part.trackingRotations.size();
+            item.timing = rotation.timing;
+            item.trig = rotation.trig;
+            part.customizers.push_back(std::move(item));
+            part.trackingRotations.push_back(std::move(rotation));
+        }
         ioWasIf = false;
         return;
     }

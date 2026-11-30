@@ -60,6 +60,7 @@ public:
     bool ResolveImageSource(const std::string& source, rs::render::ImageData& out) const;
 
     std::optional<LayoutFilesCommand> TakeCommand();
+    bool IsSaveMode() const { return mode_ == LayoutFilesMode::SaveAs; }
 
 private:
     void OnCardClick(const std::vector<LayoutFileEntry>& entries, int index);

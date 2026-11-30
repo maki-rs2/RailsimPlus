@@ -122,7 +122,7 @@ std::vector<OverlayKind> WorkspaceShell::OpenOverlaysBackToFront() const {
 }
 
 BackResult WorkspaceShell::Back(bool toolOperationPending) {
-    BackResult result = BackResult::OpenedMenu;
+    BackResult result = BackResult::None;
     input::EscapeHandlers handlers{};
     handlers[EnumIndex(input::EscapeTarget::Overlay)] = [&] {
         const std::vector<OverlayKind> open = OpenOverlaysBackToFront();
@@ -151,7 +151,9 @@ BackResult WorkspaceShell::Back(bool toolOperationPending) {
         return true;
     };
     handlers[EnumIndex(input::EscapeTarget::MainMenu)] = [&] {
+        if (uiHidden_) return false;
         OpenOverlay(OverlayKind::MainMenu);
+        result = BackResult::OpenedMenu;
         return true;
     };
     input::DispatchEscape(handlers);

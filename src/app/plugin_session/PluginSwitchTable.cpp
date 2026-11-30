@@ -15,6 +15,7 @@
 
 #include "../../plugins/schema/CamDistBands.h"
 #include "../../plugins/schema/PluginSchema.h"
+#include "../../plugins/schema/PluginTriggers.h"
 #include "../../plugins/schema/SwitchExpr.h"
 #include "../../plugins/schema/SystemSwitchAxes.h"
 #include "../../world/time/SceneSharedSwitches.h"
@@ -33,6 +34,17 @@ int32_t ResolveSwitchValue(const std::string& name,
     }
     return 0;
 }
+
+// プラグインが参照しているシステムスイッチだけに値を書く。値が変わったときだけ true。
+bool SetSystemSwitchIfReferenced(std::map<std::string, int32_t>& systemSwitches,
+                                 rs::legacy_pi::SystemSwitchId id, int32_t value) {
+    const std::map<std::string, int32_t>::iterator it =
+        systemSwitches.find(rs::legacy_pi::SystemSwitchName(id));
+    if (it == systemSwitches.end() || it->second == value) return false;
+    it->second = value;
+    return true;
+}
+
 } // namespace
 
 int32_t SwitchEvaluationInput::ResolveSwitch(const std::string& name) const {
@@ -74,16 +86,17 @@ void PluginSwitchTable::CollectSwitchTables(const rs::legacy_pi::PluginDefinitio
     for (const auto& sw : def.switches) userSwitches[sw.name] = 0;
 
     // システムスイッチ("_名前" 参照)を customizers の trig.chain の各段
-    // (condition/switchName)文字列から正規表現で自動収集する。ネストした
+    // (condition/switchName)文字列から正規表現で自動収集する。式の中の名前は引用符で
+    // 囲まれているので、引用符の中が'_'で始まるものだけを拾う(名前の途中の'_'は対象外)。ネストした
     // If/ApplySwitchの祖先段も含め、chain全体を舐める必要がある
     // （1段しか見ないと、外側のIf/ApplySwitchだけが参照する_始まりスイッチが
     // UIのスイッチパネルに出なくなる新規リグレッションになるため）。
     systemSwitches.clear();
-    static const std::regex kSysNameRe("_[A-Za-z0-9\\x80-\\xFF]+");
+    static const std::regex kSysNameRe("\"(_[^\"]*)\"");
     auto scanForSystemNames = [&](const std::string& s) {
         for (auto it = std::sregex_iterator(s.begin(), s.end(), kSysNameRe);
              it != std::sregex_iterator(); ++it) {
-            std::string name = it->str();
+            std::string name = (*it)[1].str();
             if (systemSwitches.find(name) == systemSwitches.end()) systemSwitches[name] = 0;
         }
     };
@@ -101,33 +114,12 @@ void PluginSwitchTable::CollectSwitchTables(const rs::legacy_pi::PluginDefinitio
         }
     };
     // customizers(可動部)だけでなく、ChangeModel/ChangeTexture/ChangeMaterial/
-    // SetAnimation/texture-transformer/ChangeAlphaのtrig.chainも走査対象に含める。
-    // ここで拾わないと、可動部を持たず上記だけで_始まりスイッチを参照する
-    // プラグイン(_VELOCITY等で見た目を切り替えるだけの車両プラグイン等)で、
-    // そのスイッチ名がsystemSwitchesに登録されないままとなり、
-    // UpdateTrainSwitches等のsetIfReferencedが無言でno-opし続ける
-    // (=値を書いても永久に反映されない)ため。
-    for (const auto& part : def.parts) {
-        for (const auto& c : part.customizers) scanChain(c.trig.chain);
-        for (const auto& c : part.changeModels) scanChain(c.trig.chain);
-        for (const auto& c : part.changeMaterials) scanChain(c.trig.chain);
-        for (const rs::legacy_pi::TextureStep& step : part.textureSteps) scanChain(step.Trig().chain);
-        for (const auto& c : part.changeAlphas) scanChain(c.trig.chain);
-        for (const rs::legacy_pi::MaterialFlagCustomizer& c : part.envMaps) scanChain(c.trig.chain);
-        for (const rs::legacy_pi::MaterialFlagCustomizer& c : part.bumpMaps) scanChain(c.trig.chain);
-        for (const rs::legacy_pi::MaterialFlagCustomizer& c : part.alphaZeroTests) scanChain(c.trig.chain);
-        for (const rs::legacy_pi::MaterialFlagCustomizer& c : part.transparents) scanChain(c.trig.chain);
-        for (const rs::legacy_pi::MaterialFlagCustomizer& c : part.noCastShadows) scanChain(c.trig.chain);
-        for (const rs::legacy_pi::MaterialFlagCustomizer& c : part.noReceiveShadows) scanChain(c.trig.chain);
-    }
-    // SoundEffectの発動条件も同じ理由で走査する。音源の鳴り分けだけで速度・加速度の
-    // システムスイッチを参照するプラグインでは、ここで拾わないとそのスイッチが
-    // 未登録のままとなり、値を書いても常に0のままで条件が成立しない。
-    for (const auto& se : def.soundEffects) scanChain(se.trig.chain);
-    // 灯具の発動条件も同じ。テールランプの出し分け(_FRONT等)だけでスイッチを参照するプラグインがある。
-    for (const rs::legacy_pi::HeadlightDef& headlight : def.headlights) scanChain(headlight.trig.chain);
-    // パーティクルの発動条件も同じ(蒸気・煙は _VELOCITY などだけで出し分ける)。
-    for (const rs::legacy_pi::ParticleDef& particle : def.particles) scanChain(particle.trig.chain);
+    // SetAnimation/texture-transformer/ChangeAlphaのtrig.chain、音源・灯具・パーティクルの
+    // 発動条件も走査対象にする。ここで拾わないと、可動部を持たず上記だけで_始まりスイッチを
+    // 参照するプラグイン(_VELOCITY等で見た目や音・灯具・煙を切り替えるだけの車両プラグイン等)で、
+    // そのスイッチ名がsystemSwitchesに登録されないままとなり、UpdateTrainSwitches等が
+    // 無言でno-opし続ける(=値を書いても永久に反映されない)ため。
+    rs::legacy_pi::ForEachTrigger(def, [&](const rs::legacy_pi::TriggerInfo& trig) { scanChain(trig.chain); });
 
     // 表(kSystemSwitchAxes)にも DefineSwitch にも無い"_名前"は、値を供給する経路が無く
     // 常に0のままになる。綴り違いか、本アプリが対応していないRailSim IIのスイッチなので警告する。
@@ -140,7 +132,7 @@ void PluginSwitchTable::CollectSwitchTables(const rs::legacy_pi::PluginDefinitio
         unknownNames += name;
     }
     if (!unknownNames.empty())
-        spdlog::warn("未知のシステムスイッチ名を参照しています(値は常に0): {}", unknownNames);
+        spdlog::warn("[switch] 未知のシステムスイッチ名を参照しています(値は常に0): {}", unknownNames);
 }
 
 void PluginSwitchTable::CollectCamDistBands(const rs::legacy_pi::PluginDefinition& def) {
@@ -173,19 +165,9 @@ void PluginSwitchTable::CollectCamDistBands(const rs::legacy_pi::PluginDefinitio
             }
         }
     };
-    for (const rs::legacy_pi::ModelPart& part : def.parts) {
-        for (const rs::legacy_pi::StaticCustomizer& value : part.customizers) collectChain(value.trig);
-        for (const rs::legacy_pi::ChangeModelRef& value : part.changeModels) collectChain(value.trig);
-        for (const rs::legacy_pi::ChangeMaterialCustomizer& value : part.changeMaterials) collectChain(value.trig);
-        for (const rs::legacy_pi::TextureStep& step : part.textureSteps) collectChain(step.Trig());
-        for (const rs::legacy_pi::ChangeAlphaCustomizer& value : part.changeAlphas) collectChain(value.trig);
-        for (const rs::legacy_pi::MaterialFlagCustomizer& value : part.envMaps) collectChain(value.trig);
-        for (const rs::legacy_pi::MaterialFlagCustomizer& value : part.bumpMaps) collectChain(value.trig);
-        for (const rs::legacy_pi::MaterialFlagCustomizer& value : part.alphaZeroTests) collectChain(value.trig);
-        for (const rs::legacy_pi::MaterialFlagCustomizer& value : part.transparents) collectChain(value.trig);
-        for (const rs::legacy_pi::MaterialFlagCustomizer& value : part.noCastShadows) collectChain(value.trig);
-        for (const rs::legacy_pi::MaterialFlagCustomizer& value : part.noReceiveShadows) collectChain(value.trig);
-    }
+    // 音源・灯具・パーティクルの発動条件も含め、CollectSwitchTables と同じ一覧を走査する。
+    // 抜けていると、それだけが `_CAMDIST` を参照するプラグインで帯の境目が合わなくなる。
+    rs::legacy_pi::ForEachTrigger(def, collectChain);
     camDistBandStarts_.push_back(0);
     std::sort(camDistBandStarts_.begin(), camDistBandStarts_.end());
     camDistBandStarts_.erase(std::unique(camDistBandStarts_.begin(), camDistBandStarts_.end()),
@@ -239,29 +221,49 @@ void PluginSwitchTable::UpdateTimeSwitches(const rs::world::GameClock& clock,
                                            const rs::world::SolarState& sun, double latitudeDeg,
                                            double nightThresholdSin, bool shadowEnabled,
                                            bool envMapEnabled, bool writeCalendar) {
-    dayAlpha = static_cast<float>(rs::world::ComputeDayAlpha(sun.directionToSunY, nightThresholdSin));
-    auto setIfReferenced = [&](const char* name, int32_t value) {
-        auto it = systemSwitches.find(name);
-        if (it != systemSwitches.end()) it->second = value;
-    };
+    ApplyTimeSwitches(
+        ComputeTimeSwitchFrame(clock, sun, latitudeDeg, nightThresholdSin, shadowEnabled, envMapEnabled),
+        writeCalendar);
+}
+
+TimeSwitchFrame ComputeTimeSwitchFrame(const rs::world::GameClock& clock, const rs::world::SolarState& sun,
+                                       double latitudeDeg, double nightThresholdSin, bool shadowEnabled,
+                                       bool envMapEnabled) {
+    TimeSwitchFrame frame;
+    frame.dayAlpha = static_cast<float>(rs::world::ComputeDayAlpha(sun.directionToSunY, nightThresholdSin));
+    frame.year = clock.Year();
+    frame.month = clock.Month();
+    frame.day = clock.Day();
+    frame.dayOfWeek = clock.DayOfWeek();
+    frame.hour = clock.Hour();
+    frame.minute = clock.Minute();
+    frame.second = clock.Second();
+    // _NIGHT/_SEASON/_SHADOW/_ENVMAPは静的インスタンス経路(バリアント切り替え)と同じ関数で求める
+    // (directionToSunYがsin値であること等の仕様はComputeSceneSharedSwitchValues参照)。
+    frame.shared = rs::world::ComputeSceneSharedSwitchValues(
+        clock, sun, latitudeDeg, nightThresholdSin, shadowEnabled, envMapEnabled);
+    return frame;
+}
+
+void PluginSwitchTable::ApplyTimeSwitches(const TimeSwitchFrame& frame, bool writeCalendar) {
+    dayAlpha = frame.dayAlpha;
+    using rs::legacy_pi::SystemSwitchId;
 
     // 日付・時刻・季節を書かない呼び出し(プラグインビューアー)は、これらを設定の値のまま保つ。
     // 昼夜係数・_NIGHT・_SHADOW・_ENVMAPは、書く呼び出しと同じ値を書く。
     if (writeCalendar) {
-        setIfReferenced("_YEAR", clock.Year());
-        setIfReferenced("_MONTH", clock.Month());
-        setIfReferenced("_DAY", clock.Day());
-        setIfReferenced("_DAYOFWEEK", clock.DayOfWeek()); // 0=日曜〜6=土曜
-        setIfReferenced("_HOUR", clock.Hour());
-        setIfReferenced("_MINUTE", clock.Minute());
-        setIfReferenced("_SECOND", clock.Second());
+        SetSystemSwitchIfReferenced(systemSwitches, SystemSwitchId::Year, frame.year);
+        SetSystemSwitchIfReferenced(systemSwitches, SystemSwitchId::Month, frame.month);
+        SetSystemSwitchIfReferenced(systemSwitches, SystemSwitchId::Day, frame.day);
+        SetSystemSwitchIfReferenced(systemSwitches, SystemSwitchId::DayOfWeek, frame.dayOfWeek);
+        SetSystemSwitchIfReferenced(systemSwitches, SystemSwitchId::Hour, frame.hour);
+        SetSystemSwitchIfReferenced(systemSwitches, SystemSwitchId::Minute, frame.minute);
+        SetSystemSwitchIfReferenced(systemSwitches, SystemSwitchId::Second, frame.second);
     }
-    // _NIGHT/_SEASON/_SHADOW/_ENVMAPは静的インスタンス経路(バリアント切り替え)と同じ関数で求める
-    // (directionToSunYがsin値であること等の仕様はComputeSceneSharedSwitchValues参照)。
-    rs::world::SceneSharedSwitchValues shared = rs::world::ComputeSceneSharedSwitchValues(
-        clock, sun, latitudeDeg, nightThresholdSin, shadowEnabled, envMapEnabled);
+    rs::world::SceneSharedSwitchValues shared = frame.shared;
     if (!writeCalendar) {
-        const auto seasonIt = systemSwitches.find("_SEASON");
+        const std::map<std::string, int32_t>::const_iterator seasonIt =
+            systemSwitches.find(rs::legacy_pi::SystemSwitchName(SystemSwitchId::Season));
         if (seasonIt != systemSwitches.end()) shared.season = seasonIt->second;
     }
     WriteSharedStateSwitches(systemSwitches, shared);
@@ -269,30 +271,24 @@ void PluginSwitchTable::UpdateTimeSwitches(const rs::world::GameClock& clock,
 
 void PluginSwitchTable::UpdateTrainSwitches(double velocityKmh, double accelMhPerS, bool front,
                                             bool connectFront, bool connectRear, int serial) {
-    auto setIfReferenced = [&](const char* name, int32_t value) {
-        auto it = systemSwitches.find(name);
-        if (it != systemSwitches.end()) it->second = value;
-    };
-    setIfReferenced("_VELOCITY", static_cast<int32_t>(std::lround(std::fabs(velocityKmh))));
-    setIfReferenced("_ACCEL", static_cast<int32_t>(std::lround(accelMhPerS)));
-    setIfReferenced("_FRONT", front ? 1 : 0);
-    setIfReferenced("_CONNECT1", connectFront ? 1 : 0);
-    setIfReferenced("_CONNECT2", connectRear ? 1 : 0);
-    setIfReferenced("_SERIAL", serial);
+    using rs::legacy_pi::SystemSwitchId;
+    SetSystemSwitchIfReferenced(systemSwitches, SystemSwitchId::Velocity,
+                               static_cast<int32_t>(std::lround(std::fabs(velocityKmh))));
+    SetSystemSwitchIfReferenced(systemSwitches, SystemSwitchId::Accel,
+                               static_cast<int32_t>(std::lround(accelMhPerS)));
+    SetSystemSwitchIfReferenced(systemSwitches, SystemSwitchId::Front, front ? 1 : 0);
+    SetSystemSwitchIfReferenced(systemSwitches, SystemSwitchId::Connect1, connectFront ? 1 : 0);
+    SetSystemSwitchIfReferenced(systemSwitches, SystemSwitchId::Connect2, connectRear ? 1 : 0);
+    SetSystemSwitchIfReferenced(systemSwitches, SystemSwitchId::Serial, serial);
 }
 
 bool PluginSwitchTable::UpdateStationSwitches(int32_t approach1, int32_t approach2,
                                               int32_t stopping) {
+    using rs::legacy_pi::SystemSwitchId;
     bool changed = false;
-    auto setIfReferenced = [&](const char* name, int32_t value) {
-        std::map<std::string, int32_t>::iterator it = systemSwitches.find(name);
-        if (it == systemSwitches.end() || it->second == value) return;
-        it->second = value;
-        changed = true;
-    };
-    setIfReferenced("_APPROACH1", approach1);
-    setIfReferenced("_APPROACH2", approach2);
-    setIfReferenced("_STOPPING", stopping);
+    changed |= SetSystemSwitchIfReferenced(systemSwitches, SystemSwitchId::Approach1, approach1);
+    changed |= SetSystemSwitchIfReferenced(systemSwitches, SystemSwitchId::Approach2, approach2);
+    changed |= SetSystemSwitchIfReferenced(systemSwitches, SystemSwitchId::Stopping, stopping);
     return changed;
 }
 

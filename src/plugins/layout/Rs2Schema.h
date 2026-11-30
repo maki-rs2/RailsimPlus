@@ -6,6 +6,8 @@
 //
 #pragma once
 
+#include "../../core/LayoutWarning.h"
+
 #include <string>
 #include <vector>
 
@@ -20,6 +22,6 @@ Rs2PlacedInstance MakeSurfaceInstance(const std::string& pluginName);
 
 // PiDocument(rs::legacy_pi::ParseFile の結果) を Rs2Layout へ変換する。
 // warnings には未知ブロック等の診断メッセージを追記する(エラーにはしない)。
-Rs2Layout ParseRs2Layout(const rs::legacy_pi::PiDocument& doc, std::vector<std::string>& warnings);
+Rs2Layout ParseRs2Layout(const rs::legacy_pi::PiDocument& doc, std::vector<rs::core::LayoutWarning>& warnings);
 
 } // namespace rs::legacy_layout

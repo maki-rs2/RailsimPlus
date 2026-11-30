@@ -3,8 +3,12 @@
 //
 #include "PluginPaths.h"
 
+#include <cstdint>
 #include <filesystem>
+#include <mutex>
+#include <unordered_map>
 #include "../../platform/text/AsciiCase.h"
+#include "../schema/Rs1PluginConvert.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -20,8 +24,35 @@
 
 namespace rs::legacy_plugin {
 
+namespace {
+
+// 正規化はファイルシステムへ問い合わせるので、配置1件ごとに呼ぶと大きなレイアウトで数秒かかる。
+// 絶対パスの入力は、結果を入力の綴りごとに覚える(相対パスは作業ディレクトリで結果が変わる)。
+struct FolderKeyMemo {
+    std::mutex mutex;
+    std::unordered_map<std::string, std::string> keys;
+    // 消すたびに進める。消す前に始めた計算の結果は表へ入れない。
+    uint64_t epoch = 0;
+};
+
+// 終了時に読込のワーカーを待つ側より先に壊れないよう、解放しない。
+FolderKeyMemo& GetFolderKeyMemo() {
+    static FolderKeyMemo& memo = *new FolderKeyMemo;
+    return memo;
+}
+
+} // namespace
+
 std::string NormalizePluginFolderKey(const std::string& folderUtf8) {
     if (folderUtf8.empty()) return {};
+    FolderKeyMemo& memo = GetFolderKeyMemo();
+    uint64_t epoch = 0;
+    {
+        const std::lock_guard<std::mutex> lock(memo.mutex);
+        const std::unordered_map<std::string, std::string>::const_iterator hit = memo.keys.find(folderUtf8);
+        if (hit != memo.keys.end()) return hit->second;
+        epoch = memo.epoch;
+    }
     const std::filesystem::path path(NormalizeSlashes(rs::platform_text::Utf8ToWide(folderUtf8)));
     std::error_code error;
     std::filesystem::path absolute = std::filesystem::absolute(path, error);
@@ -30,7 +61,19 @@ std::string NormalizePluginFolderKey(const std::string& folderUtf8) {
     if (error) normalized = absolute.lexically_normal();
     while (normalized != normalized.root_path() && normalized.filename().empty())
         normalized = normalized.parent_path();
-    return rs::platform_text::ToAsciiLower(rs::platform_text::WideToUtf8(normalized.generic_wstring()));
+    std::string key = rs::platform_text::ToAsciiLower(rs::platform_text::WideToUtf8(normalized.generic_wstring()));
+    if (path.is_absolute()) {
+        const std::lock_guard<std::mutex> lock(memo.mutex);
+        if (memo.epoch == epoch) memo.keys.emplace(folderUtf8, key);
+    }
+    return key;
+}
+
+void ClearPluginFolderKeyCache() {
+    FolderKeyMemo& memo = GetFolderKeyMemo();
+    const std::lock_guard<std::mutex> lock(memo.mutex);
+    memo.keys.clear();
+    ++memo.epoch;
 }
 
 namespace {
@@ -170,9 +213,9 @@ std::vector<std::wstring> ListTxtFileNames(const std::wstring& folder) {
 }
 #endif
 
-// フォルダ内の定義ファイルを、親フォルダ名と同じ種別か・-k-build 版かで4つに分けたもの。
+// フォルダ内の定義ファイルを、種別・拡張版・初代形式で分けたもの。
 struct DefinitionCandidates {
-    std::vector<std::wstring> kindKbuild, kindStandard, otherKbuild, otherStandard;
+    std::vector<std::wstring> kindKbuild, kindStandard, otherKbuild, otherStandard, oldForm;
 };
 
 DefinitionCandidates CollectDefinitionCandidates(const std::wstring& folder) {
@@ -197,6 +240,9 @@ DefinitionCandidates CollectDefinitionCandidates(const std::wstring& folder) {
             (isKind(6) ? out.kindKbuild : out.otherKbuild).push_back(full);
         } else if (ends(L"2.txt")) {
             (isKind(5) ? out.kindStandard : out.otherStandard).push_back(full);
+        } else if (isKind(4) && rs::legacy_pi::Rs1PluginTypeFromPath(rs::platform_text::WideToUtf8(name)) !=
+                                   rs::legacy_pi::PluginType::Unknown) {
+            out.oldForm.push_back(full);
         }
     }
     return out;
@@ -215,6 +261,7 @@ std::vector<std::wstring> FindDefinitionFiles(const std::wstring& folder) {
     AppendAll(out, candidates.kindStandard);
     AppendAll(out, candidates.otherKbuild);
     AppendAll(out, candidates.otherStandard);
+    if (out.empty()) AppendAll(out, candidates.oldForm);
     return out;
 }
 
@@ -229,7 +276,7 @@ std::wstring PickDefinitionFile(const std::wstring& folder, bool preferKBuild) {
     const std::vector<std::wstring>& second = preferKBuild ? standard : kbuild;
     if (!first.empty()) return first.front();
     if (!second.empty()) return second.front();
-    return {};
+    return candidates.oldForm.empty() ? std::wstring() : candidates.oldForm.front();
 }
 
 } // namespace rs::legacy_plugin

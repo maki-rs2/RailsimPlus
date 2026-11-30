@@ -18,6 +18,7 @@
 #include "../locale/Localization.h"
 #include "../plugin_browser/BrowserCardSizeCatalog.h"
 #include "ViewOperationMode.h"
+#include "CameraFollowRotationMode.h"
 
 namespace rs::app {
 
@@ -84,12 +85,18 @@ struct UserSettingsData {
     bool sunWhiteout = true;
     bool miscLensFlare = true;
     bool miscParticle = true;
+    // 灯具と自己発光の面が、まわりの面を照らすか(settings.datには"localLights"で保存)。読めないときは真。
+    bool localLights = true;
+    // 読み込めなかったテクスチャの代わりの色を、周りになじむ灰色でなく目立つ色(ピンク)にするか
+    // (settings.datには"pinkMissingTexture"で保存)。読めないときは偽。
+    bool pinkMissingTexture = false;
     // ブルーム(明るい光のまわりの滲み)を掛けるか(settings.datには"bloom"で保存)。読めないときは真。
     bool bloom = true;
     // モーションブラー(動くものの流れる滲み)を掛けるか(settings.datには"motionBlur"で保存)。読めないときは偽。
     bool motionBlur = false;
     // ボリュメトリックフォグ(霧に差し込む光の筋)を使うか(settings.datには"volumetricFog"で保存)。読めないときは偽。
     bool volumetricFog = false;
+    std::string cloudQuality = "medium";
     // アンチエイリアスの方式(settings.datには"aa"で保存。文字列はPostProcessPlan.hのkAntiAliasingChoices)。
     // 読めない値は既定(FXAA)になる。
     std::string antiAliasing = "fxaa";
@@ -113,6 +120,7 @@ struct UserSettingsData {
     // 俯瞰カメラの視点操作(settings.datには"viewOperation"で保存。文字列はViewOperationMode.hのkViewOperationChoices)。
     // 読めない値は既定(WASD)になる。
     ViewOperationMode viewOperation = kDefaultViewOperationMode;
+    CameraFollowRotationMode cameraFollowRotation = kDefaultCameraFollowRotationMode;
     // 読み込んだsettings.datの内容そのもの。このバージョンが知らないキーを、保存で消さないために持つ。
     nlohmann::json loadedDocument = nlohmann::json::object();
     // JSONには保存せず、設定を読み込んだファイルを次回の保存先として保持する。

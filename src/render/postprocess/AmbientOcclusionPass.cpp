@@ -6,11 +6,14 @@
 
 #include <algorithm>
 #include <cstring>
+#include <string>
 
 #include <spdlog/spdlog.h>
 
 #include "../resource/ShaderCompileFxc.h"
 #include "AmbientOcclusionShader.h"
+#include "DepthReconstruct.h"
+#include "DepthReconstructShader.h"
 #include "PostProcessFormats.h"
 #include "SceneHdrTarget.h"
 
@@ -101,7 +104,7 @@ bool AmbientOcclusionPass::Init(const rs::rhi::Device& device, const rs::rhi::Sr
     rootDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_NONE;
     ComPtr<ID3DBlob> signature, error;
     if (FAILED(D3D12SerializeRootSignature(&rootDesc, D3D_ROOT_SIGNATURE_VERSION_1, &signature, &error))) {
-        if (error) spdlog::error("[ao] rootsig: {}", static_cast<const char*>(error->GetBufferPointer()));
+        if (error) spdlog::error("[ao] ルートシグネチャのシリアライズに失敗しました: {}", static_cast<const char*>(error->GetBufferPointer()));
         return false;
     }
     if (FAILED(native->CreateRootSignature(0, signature->GetBufferPointer(), signature->GetBufferSize(),
@@ -112,12 +115,12 @@ bool AmbientOcclusionPass::Init(const rs::rhi::Device& device, const rs::rhi::Sr
 #if defined(_DEBUG)
     flags = D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION;
 #endif
-    const size_t shaderSize = std::strlen(kAmbientOcclusionShader);
-    ComPtr<ID3DBlob> vs = CompileFxcCached(kAmbientOcclusionShader, shaderSize, "ao.hlsl", nullptr, "VSMain",
+    const std::string source = std::string(kDepthReconstructShader) + kAmbientOcclusionShader;
+    ComPtr<ID3DBlob> vs = CompileFxcCached(source.c_str(), source.size(), "ao.hlsl", nullptr, "VSMain",
                                            "vs_5_0", flags, "ao");
-    ComPtr<ID3DBlob> psGtao = CompileFxcCached(kAmbientOcclusionShader, shaderSize, "ao.hlsl", nullptr, "PSGtao",
+    ComPtr<ID3DBlob> psGtao = CompileFxcCached(source.c_str(), source.size(), "ao.hlsl", nullptr, "PSGtao",
                                                "ps_5_0", flags, "ao");
-    ComPtr<ID3DBlob> psBlur = CompileFxcCached(kAmbientOcclusionShader, shaderSize, "ao.hlsl", nullptr, "PSBlur",
+    ComPtr<ID3DBlob> psBlur = CompileFxcCached(source.c_str(), source.size(), "ao.hlsl", nullptr, "PSBlur",
                                                "ps_5_0", flags, "ao");
     if (!vs || !psGtao || !psBlur) return false;
 
@@ -137,12 +140,12 @@ bool AmbientOcclusionPass::Init(const rs::rhi::Device& device, const rs::rhi::Sr
     pd.SampleDesc.Count = 1;
     pd.PS = {psGtao->GetBufferPointer(), psGtao->GetBufferSize()};
     if (FAILED(native->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&impl->psoGtao)))) {
-        spdlog::error("[ao] GTAO PSO");
+        spdlog::error("[ao] GTAO PSOの作成に失敗しました");
         return false;
     }
     pd.PS = {psBlur->GetBufferPointer(), psBlur->GetBufferSize()};
     if (FAILED(native->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&impl->psoBlur)))) {
-        spdlog::error("[ao] blur PSO");
+        spdlog::error("[ao] blur PSOの作成に失敗しました");
         return false;
     }
 
@@ -168,7 +171,7 @@ bool AmbientOcclusionPass::Resize(std::uint32_t width, std::uint32_t height, AoQ
     impl.width = 0;
     impl.height = 0;
     if (!impl.raw.Resize(aoWidth, aoHeight) || !impl.blur.Resize(aoWidth, aoHeight)) {
-        spdlog::error("[ao] 資源を作れませんでした {}x{}", width, height);
+        spdlog::error("[ao] リソースの作成に失敗しました({}x{})", width, height);
         return false;
     }
     impl.width = width;
@@ -202,8 +205,9 @@ void AmbientOcclusionPass::Record(const rs::rhi::CommandList& commandList, Prepa
     constants.tanHalf[0] = params.tanHalfX;
     constants.tanHalf[1] = params.tanHalfY;
     // 視空間の z = B / (d - A)。Reversed-Z(近=1、遠=0)の射影行列(PerspectiveLH)の逆。
-    constants.depthLin[0] = params.nearZ / (params.nearZ - params.farZ);
-    constants.depthLin[1] = params.nearZ * params.farZ / (params.farZ - params.nearZ);
+    const DepthLinearization linearization = MakeDepthLinearization(params.nearZ, params.farZ);
+    constants.depthLin[0] = linearization.a;
+    constants.depthLin[1] = linearization.b;
     constants.radius = params.radius;
     const float falloffRange = std::max(params.falloffRange, kMinFalloffRange) * params.radius;
     const float falloffFrom = params.radius - falloffRange;

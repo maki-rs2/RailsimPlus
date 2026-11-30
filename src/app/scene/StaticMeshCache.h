@@ -16,6 +16,7 @@
 #include "ParsedPluginCache.h"
 #include "StaticInstanceKey.h"
 #include "StaticMeshVariantSet.h"
+#include "TrackLightSources.h"
 #include "../plugin_session/PluginSession.h"
 #include "../../plugins/schema/sidecar/StationSidecar.h"
 #include "../../plugins/schema/sidecar/TrainSidecar.h"
@@ -45,7 +46,7 @@ public:
     // _APPROACH1/2・_STOPPING を常に0とみなす。信号には列車の接近も停車も無い)。キャッシュも別になる。
     bool TryGetStaticInstanceMesh(const std::string& folderUtf8,
                                   const std::vector<int32_t>& switchOptions,
-                                  std::vector<std::string>& log, const rs::render::Mesh** outMesh,
+                                  const rs::render::Mesh** outMesh,
                                   bool signalModel = false, const std::string& definitionFile = std::string());
 
     // TryGetStaticInstanceMeshの拡張版。_CAMDISTを参照するプラグインも含め、
@@ -54,7 +55,6 @@ public:
     // (PruneStaticMeshCacheまで)。
     bool TryGetStaticInstanceVariants(const std::string& folderUtf8,
                                       const std::vector<int32_t>& switchOptions,
-                                      std::vector<std::string>& log,
                                       const StaticMeshVariantSet** outVariants, bool signalModel = false, const std::string& definitionFile = std::string());
 
     // TrackPluginの離散反復配置(Pier等、EditorViewport.cpp)向けキャッシュ。
@@ -64,9 +64,9 @@ public:
     // TryGetStaticInstanceMeshと異なりIsFullyStatic()判定は行わず、switchOptionsも
     // 扱わない(TrackPluginPlacementItemはswitchOptionsを持たない。TrackPlugin
     // 配置ループの判定はok&&hasAssemblyとする)。
+    // outLights を渡すと、そのメッシュの灯具と自己発光の面の光源の元を写す。
     bool TryGetTrackPluginAssemblyMesh(const std::string& folderUtf8,
-                                      std::vector<std::string>& log,
-                                      const rs::render::Mesh** outMesh);
+                                      const rs::render::Mesh** outMesh, ModelLights* outLights = nullptr);
 
     // Pier(橋脚)専用: folderUtf8 + 実際の設置点高さ(heightM、地面y=0からの距離)で
     // アセンブリメッシュをキャッシュする(TryGetTrackPluginAssemblyMeshと違い、
@@ -75,14 +75,13 @@ public:
     // (キャッシュ爆発防止)。folder+丸めた高さの複合キーで trackPluginAssemblyCache_
     // とは別のマップにキャッシュする。
     bool TryGetPierAssemblyMesh(const std::string& folderUtf8, float heightM,
-                                std::vector<std::string>& log, const rs::render::Mesh** outMesh);
+                                const rs::render::Mesh** outMesh, ModelLights* outLights = nullptr);
 
     // folderUtf8のプラグインが宣言するスイッチ定義(DefineSwitch、宣言順)を返す。
     // 配置スイッチ表示パネル(読み取り専用)向け。初回のみLoadFolderして定義だけを
     // キャッシュし、2回目以降はディスクを読まない。読み込みに失敗した場合は
     // nullptrを返す。
-    const std::vector<rs::legacy_pi::SwitchDef>* TryGetSwitchDefs(const std::string& folderUtf8,
-                                                                   std::vector<std::string>& log);
+    const std::vector<rs::legacy_pi::SwitchDef>* TryGetSwitchDefs(const std::string& folderUtf8);
 
     // folderUtf8のプラグインが持つstation.json(信号のsignal/駅発車標の運行情報KV)を
     // 返す。初回のみディスクから読み、以後はキャッシュを返す。ファイルが無い/パース
@@ -200,6 +199,7 @@ private:
     struct TrackPluginClassification {
         bool ok = false;
         rs::render::Mesh mesh;
+        ModelLights lights;
         // trackPluginLru_ 内の自エントリへのイテレータ(最近使用順の付け替え用)。
         std::list<std::string>::iterator lruIt;
     };

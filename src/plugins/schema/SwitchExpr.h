@@ -64,4 +64,8 @@ SwitchComparisonBands AnalyzeSwitchComparisons(const std::string& expr, const st
 // 失敗した場合は expr内にswitchNameの文字列が含まれるかどうかで安全側に倒す。
 bool ExprReferencesSwitch(const std::string& expr, const std::string& switchName);
 
+// expr が参照するスイッチ名を、out にまだ無いものだけ足す。パースできない式は、参照先を
+// 特定できないので false を返す(out は変えない)。
+bool CollectSwitchRefs(const std::string& expr, std::vector<std::string>& out);
+
 } // namespace rs::legacy_pi

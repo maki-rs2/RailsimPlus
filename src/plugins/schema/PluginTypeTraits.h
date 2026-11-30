@@ -17,6 +17,7 @@ struct PluginTypeTraits {
     PluginType pluginType;
     const char* folderName;
     const char* defaultName;
+    bool viewerOpenable;
     bool autoPlace;
     bool trackPlugin;
     bool edgeExtrusion;
@@ -30,19 +31,19 @@ struct PluginTypeTraits {
 
 // 種別固有の性質は、読込・表示・差し替えの経路によらず同じ値を参照する。
 inline constexpr PluginTypeTraits kPluginTypeTraits[] = {
-    {PluginType::Unknown, "", "", false, false, false, false, false, PluginMeshMethod::Model, MultiTrackSource::None, ProfileSupport::None},
-    {PluginType::Train, "Train", "", false, false, false, false, false, PluginMeshMethod::Model, MultiTrackSource::None, ProfileSupport::None},
-    {PluginType::Rail, "Rail", "", false, true, true, false, false, PluginMeshMethod::Extrude, MultiTrackSource::None, ProfileSupport::Rail},
-    {PluginType::Tie, "Tie", "", false, true, true, false, false, PluginMeshMethod::Extrude, MultiTrackSource::None, ProfileSupport::Tie},
-    {PluginType::Girder, "Girder", "", false, true, true, false, false, PluginMeshMethod::Extrude, MultiTrackSource::Profile, ProfileSupport::None},
-    {PluginType::Pier, "Pier", "", false, true, false, false, true, PluginMeshMethod::Model, MultiTrackSource::Pier, ProfileSupport::None},
-    {PluginType::Pole, "Pole", "", false, true, false, false, false, PluginMeshMethod::Model, MultiTrackSource::Pole, ProfileSupport::None},
-    {PluginType::Station, "Station", "", false, false, false, true, false, PluginMeshMethod::Model, MultiTrackSource::None, ProfileSupport::None},
-    {PluginType::Struct, "Struct", "", false, false, false, true, false, PluginMeshMethod::Model, MultiTrackSource::None, ProfileSupport::None},
-    {PluginType::Surface, "Surface", "Default", true, false, false, false, false, PluginMeshMethod::Model, MultiTrackSource::None, ProfileSupport::None, false},
-    {PluginType::Line, "Line", "", false, true, false, false, false, PluginMeshMethod::Line, MultiTrackSource::None, ProfileSupport::None},
-    {PluginType::Env, "Env", "", false, false, false, false, false, PluginMeshMethod::Model, MultiTrackSource::None, ProfileSupport::None},
-    {PluginType::Skin, "Skin", "", false, false, false, false, false, PluginMeshMethod::Model, MultiTrackSource::None, ProfileSupport::None},
+    {PluginType::Unknown, "", "", false, false, false, false, false, false, PluginMeshMethod::Model, MultiTrackSource::None, ProfileSupport::None},
+    {PluginType::Train, "Train", "", true, false, false, false, false, false, PluginMeshMethod::Model, MultiTrackSource::None, ProfileSupport::None},
+    {PluginType::Rail, "Rail", "", true, false, true, true, false, false, PluginMeshMethod::Extrude, MultiTrackSource::None, ProfileSupport::Rail},
+    {PluginType::Tie, "Tie", "", true, false, true, true, false, false, PluginMeshMethod::Extrude, MultiTrackSource::None, ProfileSupport::Tie},
+    {PluginType::Girder, "Girder", "", true, false, true, true, false, false, PluginMeshMethod::Extrude, MultiTrackSource::Profile, ProfileSupport::None},
+    {PluginType::Pier, "Pier", "", true, false, true, false, false, true, PluginMeshMethod::Model, MultiTrackSource::Pier, ProfileSupport::None},
+    {PluginType::Pole, "Pole", "", true, false, true, false, false, false, PluginMeshMethod::Model, MultiTrackSource::Pole, ProfileSupport::None},
+    {PluginType::Station, "Station", "", true, false, false, false, true, false, PluginMeshMethod::Model, MultiTrackSource::None, ProfileSupport::None},
+    {PluginType::Struct, "Struct", "", true, false, false, false, true, false, PluginMeshMethod::Model, MultiTrackSource::None, ProfileSupport::None},
+    {PluginType::Surface, "Surface", "Default", true, true, false, false, false, false, PluginMeshMethod::Model, MultiTrackSource::None, ProfileSupport::None, false},
+    {PluginType::Line, "Line", "", true, false, true, false, false, false, PluginMeshMethod::Line, MultiTrackSource::None, ProfileSupport::None},
+    {PluginType::Env, "Env", "", false, false, false, false, false, false, PluginMeshMethod::Model, MultiTrackSource::None, ProfileSupport::None},
+    {PluginType::Skin, "Skin", "", false, false, false, false, false, false, PluginMeshMethod::Model, MultiTrackSource::None, ProfileSupport::None},
 };
 
 constexpr bool IsPluginTypeTraitsInEnumOrder() {

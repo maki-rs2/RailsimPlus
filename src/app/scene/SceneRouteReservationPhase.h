@@ -5,6 +5,7 @@
 
 #include "../../sim/RouteReservation.h"
 #include "../../sim/TrainRuntime.h"
+#include "../../world/alignment/SingleTrackSection.h"
 #include "../../world/alignment/WarpLinkTable.h"
 #include "../../world/alignment/Guid.h"
 
@@ -25,6 +26,7 @@ using rs::world::TrainId;
 //
 // 戻り値は、この編成がまだ進路を取れていないポイントの区間を守る信号(速度の制限を0にする)。
 // forwardSpanは先読みの範囲の走査結果で、slotOverrideはその走査に使った開通先の決定。
+// sectionCacheは同じtickの中で単線区間を使い回すためのもの(nullptrならこの呼び出しの中だけで使う)。
 std::unordered_set<rs::world::Guid, rs::world::GuidHash> RunRouteReservationPhase(
     rs::sim::RouteReservation& ledger, const rs::sim::TrainRuntime& runtime,
     const std::function<rs::world::TrackGraph*(size_t)>& graphForScene,
@@ -32,6 +34,7 @@ std::unordered_set<rs::world::Guid, rs::world::GuidHash> RunRouteReservationPhas
     const rs::world::ForwardScanSpan& forwardSpan, double seekAheadM,
     const rs::world::NodeSlotOverride* slotOverride,
     const std::unordered_set<rs::world::Guid, rs::world::GuidHash>& blocksOccupiedByOthers,
-    double trainLengthM, double nowAbsSeconds);
+    double trainLengthM, double nowAbsSeconds,
+    rs::world::SingleTrackSectionCache* sectionCache = nullptr);
 
 } // namespace rs::app

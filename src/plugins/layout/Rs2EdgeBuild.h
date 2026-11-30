@@ -4,6 +4,8 @@
 //
 #pragma once
 
+#include "../../core/LayoutWarning.h"
+
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -37,6 +39,6 @@ rs::world::TrackEdge BuildEdge(const Rs2RailWay& way, const AddressMap& addrMap,
                                rs::world::TrackGraph& graphNodes,
                                const std::string& installRootUtf8,
                                const ImportedPluginIndex& famIndex,
-                               std::vector<std::string>& warnings);
+                               std::vector<rs::core::LayoutWarning>& warnings);
 
 } // namespace rs::legacy_layout

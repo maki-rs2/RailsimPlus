@@ -12,6 +12,7 @@
 #include "../action/FormationAction.h"
 #include "../action/TemplateAction.h"
 #include "../plugin_browser/PluginBrowserService.h"
+#include "../plugin_browser/TemplateProfileCatalog.h"
 #include "../workspace/FormationCarSlots.h"
 #include "RmlUiDataEventArgs.h"
 #include "RmlUiUpdateVariable.h"
@@ -85,10 +86,6 @@ void RmlUiFormationCarsView::RegisterModel(Rml::DataModelConstructor& constructo
             BeginCarDrag(FirstEventArgument<Rml::String>(arguments, Rml::String()), EventArgumentAt<int>(arguments, 1, -1));
         });
     constructor.BindEventCallback(
-        "begin_drag_template", [this](Rml::DataModelHandle, Rml::Event&, const Rml::VariantList& arguments) {
-            BeginTemplateDrag(FirstEventArgument<Rml::String>(arguments, Rml::String()));
-        });
-    constructor.BindEventCallback(
         "end_drag", [this](Rml::DataModelHandle, Rml::Event&, const Rml::VariantList&) { EndDrag(); });
     constructor.BindEventCallback(
         "drag_over_slot", [this](Rml::DataModelHandle, Rml::Event& event, const Rml::VariantList& arguments) {
@@ -154,9 +151,9 @@ bool RmlUiFormationCarsView::HandleKeyDown(unsigned int virtualKey, Rml::Element
 }
 
 bool RmlUiFormationCarsView::InsertPluginAfterFocused(int entryId) {
-    if (!refs_ || browser_ == nullptr || entryId < 0) return false;
-    const std::vector<plugin_browser::PluginCatalogEntry>& entries = browser_->Catalog().Entries();
-    if (static_cast<std::size_t>(entryId) >= entries.size()) return false;
+    if (!refs_ || browser_ == nullptr) return false;
+    const std::string* folder = browser_->FolderOfEntry(entryId);
+    if (folder == nullptr) return false;
     FormationAction action(*refs_);
     const FormationViewModel viewModel = action.ViewModel();
     for (std::size_t defIndex = 0; defIndex < viewModel.defs.size(); ++defIndex) {
@@ -164,7 +161,7 @@ bool RmlUiFormationCarsView::InsertPluginAfterFocused(int entryId) {
         const std::size_t slot = focusedCarIndex_ < 0 ? viewModel.defs[defIndex].cars.size()
                                                        : std::min(static_cast<std::size_t>(focusedCarIndex_ + 1),
                                                                   viewModel.defs[defIndex].cars.size());
-        action.InsertCar(defIndex, slot, entries[static_cast<std::size_t>(entryId)].folderUtf8);
+        action.InsertCar(defIndex, slot, *folder);
         focusedCarIndex_ = static_cast<int>(slot);
         return true;
     }
@@ -181,10 +178,18 @@ std::optional<std::size_t> RmlUiFormationCarsView::FindDefIndex(const std::strin
 void RmlUiFormationCarsView::BeginPluginDrag(int entryId) {
     payload_ = Payload();
     if (browser_ == nullptr || entryId < 0) return;
-    const std::vector<plugin_browser::PluginCatalogEntry>& entries = browser_->Catalog().Entries();
-    if (static_cast<std::size_t>(entryId) >= entries.size()) return;
-    payload_.kind = PayloadKind::Plugin;
-    payload_.folderUtf8 = entries[static_cast<std::size_t>(entryId)].folderUtf8;
+    if (const plugin_browser::BrowserTemplateCard* card = browser_->State().TemplateCard(static_cast<std::size_t>(entryId))) {
+        const plugin_browser::TemplateProfileTraits* traits = plugin_browser::GetTemplateProfile(card->entry.kind);
+        if (traits == nullptr || !traits->draggable ||
+            traits->cardAction != plugin_browser::TemplateCardAction::DragToFormation) return;
+        payload_.kind = PayloadKind::Template;
+        payload_.templateName = card->entry.name;
+    } else {
+        const std::string* folder = browser_->FolderOfEntry(entryId);
+        if (folder == nullptr) return;
+        payload_.kind = PayloadKind::Plugin;
+        payload_.folderUtf8 = *folder;
+    }
     UpdateVariable(modelHandle_, kDraggingKey, dropState_->dragging, true);
 }
 
@@ -195,14 +200,6 @@ void RmlUiFormationCarsView::BeginCarDrag(const std::string& cardId, int carInde
     payload_.kind = PayloadKind::Car;
     payload_.formationId = *guid;
     payload_.carIndex = static_cast<std::size_t>(carIndex);
-    UpdateVariable(modelHandle_, kDraggingKey, dropState_->dragging, true);
-}
-
-void RmlUiFormationCarsView::BeginTemplateDrag(const std::string& name) {
-    payload_ = Payload();
-    if (name.empty()) return;
-    payload_.kind = PayloadKind::Template;
-    payload_.templateName = name;
     UpdateVariable(modelHandle_, kDraggingKey, dropState_->dragging, true);
 }
 

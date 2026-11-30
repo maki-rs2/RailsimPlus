@@ -39,8 +39,7 @@ public:
     void MaybeLogMeasuredSync(int frame, double syncMs);
 
     // スロット経路Sceneryのスイッチ値をGUI操作を模して変更する。
-    void MaybeFlip(int frame, rs::world::SceneRegistry& sceneRegistry, SceneRenderer& sceneRenderer,
-                  std::vector<std::string>& log);
+    void MaybeFlip(int frame, rs::world::SceneRegistry& sceneRegistry, SceneRenderer& sceneRenderer);
 
 private:
     bool active_ = false;

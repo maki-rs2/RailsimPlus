@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <utility>
 #include <unordered_map>
+#include "EdgeIndex.h"
 #include "TrackGraph.h"
 
 namespace rs::world {
@@ -80,6 +81,7 @@ void RebuildPlatformIndices(TrackGraph& graph) {
             graph.edgeToPlatforms[edgeGuid].push_back(registeredPlatform.id);
         }
     }
+    RebuildEdgeIndex(graph);
 }
 
 } // namespace rs::world

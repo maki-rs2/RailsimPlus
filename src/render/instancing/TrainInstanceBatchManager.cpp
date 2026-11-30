@@ -42,7 +42,7 @@ bool TrainInstanceBatchManager::EnsureBatch(ID3D12Device* device, DirectX::Resou
                                  ? maxTexturesOverride : batchMaxTextures_;
     const SrvRangeAllocator::Range range = allocator_->Allocate(maxTextures + kBatchExtraSrvs);
     if (!range.ok) {
-        spdlog::warn("[instance_batch] SRV pool exhausted: {} (need={} used={})", contentKey,
+        spdlog::warn("[instance_batch] SRVプールを使い切りました: {}(need={} used={})", contentKey,
                      maxTextures + kBatchExtraSrvs, allocator_->UsedSlots());
         return false;
     }

@@ -16,6 +16,7 @@
 #include "GpuContext.h"
 #include "SrvHeapReserver.h"
 #include "../../render/effects/LensFlarePass.h"
+#include "../../render/effects/LocalLightBuffer.h"
 #include "../../render/particle/ParticlePass.h"
 #include "../../render/postprocess/AmbientOcclusionPass.h"
 #include "../../render/postprocess/DepthOfFieldPass.h"
@@ -27,6 +28,8 @@
 #include "../../render/resource/ComputeSelfTest.h"
 #include "../../render/resource/SrvRangeAllocator.h"
 #include "../../render/sky/AtmosphereLuts.h"
+#include "../../render/sky/CloudPass.h"
+#include "../../render/sky/CloudTextures.h"
 #include "../../render/sky/EnvCubeSet.h"
 #include "../../render/sky/IblGenerator.h"
 #include "../../render/sky/SkyBodyPass.h"
@@ -88,6 +91,11 @@ static_assert(std::find(rs::render::SrvRangeAllocator::kSizeClasses.begin(),
 // (SceneTrainBatching.cpp)とも共有する。車両プラグイン(テクスチャ参照100件超)が
 // この経路へ入ってもスロットが枯渇しないよう、256にしている。
 constexpr UINT kInstanceBatchMaxTextures = 256;
+// 静的な建物のバッチ1つが確保できるテクスチャ枠の上限。静的バッチは必要な数だけを確保するので、
+// これは上限で、超えないバッチの使う枠は変わらない。材質の多い駅は256を超えるため、
+// ストライドがサイズクラスの1024に収まる最大にする(超えたバッチは1つで1024枠を使う)。
+constexpr UINT kStaticInstanceBatchMaxTextures =
+    1024u - (kTransBufSrvCount + kPartWorldSrvCount + kInstanceMatOverrideSrvCount);
 // 1バッチのgPartWorldバッファの初期容量(配置数)。上限ではない: 超えた分は
 // MeshPipeline::EnsurePartWorldCapacity が Sync 時にバッファを倍々で作り直して
 // 収容する。固定上限にすると超過分を取りこぼし(大規模レイアウトでは樹木のような
@@ -108,19 +116,16 @@ constexpr UINT kTrainInstanceBatchSrvPoolCapacity = 256u * 128u;
 // (FrameHighlightState)。SceneEntity用の可変長スロットとは独立: 1回に描くのは
 // 常に1エンティティ(gPartWorldは1エントリのみ)なので maxParts=1 で足りる。
 // ストライドの内訳はkSceneEntitySrvStrideと同じ規約(テクスチャ+transBuf+partWorld)。
-// テクスチャ枠数はkSceneEntityMaxTextures(=256、本編描画と同じ実績上限)に合わせる。
-// 64では、テクスチャ数が64を超える車両プラグインを選択すると
-// texture slot budget exhaustedで一部テクスチャが登録できず、ハイライトの
-// シルエットが崩れる。
-constexpr UINT kHighlightMaxTextures = kSceneEntityMaxTextures;
+// テクスチャ枠数は、本編で描く側(常駐スロットと静的な建物のバッチ)の大きい方に合わせる。
+// 本編より少ないと、テクスチャの多いプラグインを選んだときに一部が登録できず、
+// ハイライトのシルエットが崩れる。
+constexpr UINT kHighlightMaxTextures = std::max(kSceneEntityMaxTextures, kStaticInstanceBatchMaxTextures);
 constexpr UINT kHighlightMaxParts = 1;
 constexpr UINT kHighlightStride = kHighlightMaxTextures + kTransBufSrvCount + kPartWorldSrvCount + kInstanceMatOverrideSrvCount;
 constexpr UINT kHighlightSlotCount = 2; // 0=ホバー, 1=選択
 
-// SRVヒープの部品ごとの範囲の先頭番号。ImGui は 0 に固定する(ImGui バックエンドが先頭を使う)。
+// SRVヒープの部品ごとの範囲の先頭番号。
 struct SrvLayout {
-    // ImGuiのフォント(1枠)。
-    UINT imgui = 0;
     // 本編のメッシュ(MeshPipeline)。テクスチャ・半透明の構造化バッファ・gPartWorld・材質の上書き。
     UINT mainTextures = 0;
     UINT mainTransBuf = 0;
@@ -154,6 +159,8 @@ struct SrvLayout {
     UINT shadowMap = 0;
     // 太陽のレンズフレア(先頭がシーンの深度、続いてテクスチャ)。
     UINT lensFlare = 0;
+    // 灯具がまわりの面を照らす光の一覧(フレームごとの生バッファ)。
+    UINT localLights = 0;
     UINT particle = 0;
     // 大気遠近のLUT。
     UINT aerialPerspective = 0;
@@ -172,6 +179,9 @@ struct SrvLayout {
     // computeの基盤の確認(RS_DEBUG_COMPUTE=1のときだけ使う)。
     UINT computeSelfTest = 0;
     UINT volumetricFog = 0;
+    UINT cloudInputs = 0;
+    UINT cloudDebug = 0;
+    UINT cloudTargets = 0;
     // ヒープの総ディスクリプタ数。
     UINT total = 0;
     // 予約の記録(重なり・隙間の検査と診断用)。
@@ -181,7 +191,6 @@ struct SrvLayout {
 constexpr SrvLayout BuildSrvLayout() {
     SrvLayout layout;
     SrvHeapReserver& heap = layout.reservations;
-    layout.imgui = heap.Reserve("imgui", 1);
     layout.mainTextures = heap.Reserve("mainTextures", kMaxTextures);
     layout.mainTransBuf = heap.Reserve("mainTransBuf", kTransBufSrvCount);
     layout.mainPartWorld = heap.Reserve("mainPartWorld", kPartWorldSrvCount);
@@ -201,6 +210,7 @@ constexpr SrvLayout BuildSrvLayout() {
     layout.skyBody = heap.Reserve("skyBody", rs::render::SkyBodyPass::kSrvCount);
     layout.shadowMap = heap.Reserve("shadowMap", 1);
     layout.lensFlare = heap.Reserve("lensFlare", rs::render::LensFlarePass::kSrvCount);
+    layout.localLights = heap.Reserve("localLights", rs::render::LocalLightBuffer::kSrvCount);
     layout.particle = heap.Reserve("particle", rs::render::ParticlePass::kSrvCount);
     layout.aerialPerspective = heap.Reserve("aerialPerspective", 1);
     layout.postProcess = heap.Reserve("postProcess", rs::render::PostProcessChain::kSrvCount);
@@ -212,6 +222,9 @@ constexpr SrvLayout BuildSrvLayout() {
     layout.luminanceMeter = heap.Reserve("luminanceMeter", rs::render::LuminanceMeterPass::kSrvCount);
     layout.computeSelfTest = heap.Reserve("computeSelfTest", rs::render::ComputeSelfTest::kSrvCount);
     layout.volumetricFog = heap.Reserve("volumetricFog", rs::render::VolumetricFogPass::kSrvCount);
+    layout.cloudInputs = heap.Reserve("cloudInputs", rs::render::CloudTextures::kSrvCount);
+    layout.cloudDebug = heap.Reserve("cloudDebug", rs::render::VolumeTexture::kSrvCount);
+    layout.cloudTargets = heap.Reserve("cloudTargets", rs::render::CloudPass::kTargetSrvCount);
     layout.total = heap.Total();
     return layout;
 }
@@ -222,7 +235,6 @@ static_assert(!kSrvLayout.reservations.Overflowed(), "SrvHeapReserver::kMaxReser
 // シェーダから見えるSRVヒープは、リソースバインディングTier 1/2のGPUでは100万枠までしか作れない。
 static_assert(kSrvLayout.total <= 1'000'000u,
               "SRVヒープの総数がTier 1/2の上限を超える(プールの総枠を減らすこと)");
-static_assert(kSrvLayout.imgui == 0, "ImGuiのフォントはヒープの先頭");
 static_assert(kSrvLayout.ibl == kSrvLayout.atmosphere + rs::render::AtmosphereLuts::kSrvCount,
               "環境ソースは大気LUTの直後");
 

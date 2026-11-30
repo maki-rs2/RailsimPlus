@@ -127,7 +127,7 @@ bool MeshPipelineSharedState::CreateMeshRootSignature(ID3D12Device* device) {
     ComPtr<ID3DBlob> sig, err;
     if (FAILED(D3D12SerializeRootSignature(&rs, D3D_ROOT_SIGNATURE_VERSION_1, &sig,
                                            &err))) {
-        if (err) spdlog::error("[mesh] rootsig: {}",
+        if (err) spdlog::error("[mesh] ルートシグネチャのシリアライズに失敗しました: {}",
                                (const char*)err->GetBufferPointer());
         return false;
     }

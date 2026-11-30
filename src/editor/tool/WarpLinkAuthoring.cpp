@@ -6,8 +6,16 @@
 
 namespace rs::editor {
 
-void WarpLinkAuthoring::BeginPending(size_t sceneIndex, const rs::world::Guid& node) {
+bool IsWarpEndpointNode(const rs::world::TrackGraph& graph, const rs::world::Guid& node) {
+    const auto it = graph.nodes.find(node);
+    return it != graph.nodes.end() && it->second.links.size() == 1;
+}
+
+bool WarpLinkAuthoring::BeginPending(size_t sceneIndex, const rs::world::Guid& node,
+                                     const rs::world::TrackGraph& graph) {
+    if (!IsWarpEndpointNode(graph, node)) return false;
     pending_ = rs::world::WarpEndpoint{sceneIndex, node};
+    return true;
 }
 
 void WarpLinkAuthoring::CancelPending() { pending_.reset(); }
@@ -28,6 +36,8 @@ bool WarpLinkAuthoring::ConfirmPending(size_t sceneIndex, const rs::world::Guid&
                                         rs::world::WarpLinkTable& warpTable) {
     if (!pending_.has_value()) return false;
 
+    // 端でないnodeは結ばない。保留は残す(端を選び直せる)。
+    if (!IsWarpEndpointNode(editor.graph, node)) return false;
     const rs::world::WarpEndpoint pending = *pending_;
     if (pending.sceneIndex == sceneIndex && pending.node == node) {
         // 自己リンクになるため無意味。保留は解除しない(選び直しを許す)。

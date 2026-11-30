@@ -19,11 +19,11 @@ TrainGroupTemplateParseResult ParseTrainGroupTemplateFile(const std::string& tem
     rs::legacy_pi::Diagnostics diag;
     rs::legacy_pi::PiDocument doc = rs::legacy_pi::ParseFile(path, diag);
     if (diag.HasErrors()) {
-        result.warnings.push_back("PIパース失敗: " + templatePathUtf8);
+        result.warnings.push_back({"ファイルを読み取れません", templatePathUtf8, true});
         return result;
     }
 
-    std::vector<std::string> schemaWarnings;
+    std::vector<rs::core::LayoutWarning> schemaWarnings;
     rs::legacy_layout::TrainGroupTemplateDef def =
         rs::legacy_layout::ParseTrainGroupTemplate(doc, schemaWarnings);
     result.warnings.insert(result.warnings.end(), schemaWarnings.begin(), schemaWarnings.end());

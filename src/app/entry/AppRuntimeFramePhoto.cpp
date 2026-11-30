@@ -9,7 +9,6 @@
 #include "../rmlui/RmlUiWorkspaceView.h"
 #include "../../platform/EnvironmentVariable.h"
 #include "../../render/postprocess/LuminanceMeterPass.h"
-#include "../../render/postprocess/TonemapMath.h"
 #include "../../render/resource/RenderTuning.h"
 
 namespace rs::app {
@@ -26,20 +25,20 @@ bool AutoIsoForcedByEnvironment() {
     return kForced;
 }
 
-AutoIsoParams MakeAutoIsoParams() {
+AutoIsoParams MakeAutoIsoParams(double baseExposure) {
     const rs::render::RenderTuning& tuning = rs::render::RenderTuning::Embedded();
     AutoIsoParams params;
     params.targetBrightness = tuning.photoAutoIsoTarget;
-    params.tonemapExposure = rs::render::TonemapExposureFromTuning(tuning);
+    params.baseExposure = baseExposure;
     params.followSeconds = tuning.photoAutoIsoSeconds;
     return params;
 }
 
 // ISO オートの1フレームぶん。追従を進めて、決まった ISO を返す。
-double StepAutoIso(FrameLoopState& loopState, const PhotoCamera& camera, bool logIt) {
-    const AutoIsoParams params = MakeAutoIsoParams();
+double StepAutoIso(FrameLoopState& loopState, const PhotoCamera& camera, double baseExposure, bool logIt) {
+    const AutoIsoParams params = MakeAutoIsoParams(baseExposure);
     const bool newMeasurement = loopState.photoMeteredLuminance.has_value();
-    const double dt = loopState.io.DeltaTime;
+    const double dt = loopState.deltaSeconds;
     const double iso = loopState.photoAutoIso.Update(dt, loopState.photoMeteredLuminance, camera.aperture,
                                                      camera.shutterSeconds, params);
     const std::optional<double> measured = loopState.photoMeteredLuminance;
@@ -51,7 +50,7 @@ double StepAutoIso(FrameLoopState& loopState, const PhotoCamera& camera, bool lo
             loopState.photoAutoIso.TargetIso(camera.aperture, camera.shutterSeconds, params);
         spdlog::info("[auto_iso] 測光した輝度={:.5f} 目標ISO={:.1f} 追従中のISO={:.1f} (絞り={:.1f} シャッター={:.5f}秒 目標の明るさ={:.3f} 露出={:.3f})",
                      *measured, target.value_or(0.0), iso, camera.aperture, camera.shutterSeconds,
-                     params.targetBrightness, params.tonemapExposure);
+                     params.targetBrightness, params.baseExposure);
         loopState.photoAutoIsoLogged = true;
         loopState.photoAutoIsoLogSeconds = 0.0;
     }
@@ -69,6 +68,13 @@ PhotoRenderInputs ResolvePhotoRender(FrameLoopState& loopState, FrameScratch& sc
                                                          : loopState.state.rmlUiIntegration.WorkspaceView();
     const std::optional<workspace::CameraFinderRect> finder =
         workspaceView != nullptr ? workspaceView->CameraFinder() : std::nullopt;
+    if (scratch.photoFinderEntered) {
+        loopState.photoAutoIso.Reset();
+        loopState.photoMeteredLuminance.reset();
+        // 入る前のプリ露出で測った値が、読み戻しの待ち時間中に届く。
+        loopState.photoMeterDiscardFrames = rs::render::LuminanceMeterPass::kReadbackDelayPolls;
+    }
+    const double baseExposure = PhotoBaseExposure(loopState.globals.app.PhotoSunScale());
     const bool forcedMeter = AutoIsoForcedByEnvironment();
     PhotoCamera photoCamera;
     if (workspaceView != nullptr && (finder || forcedMeter)) {
@@ -80,7 +86,7 @@ PhotoRenderInputs ResolvePhotoRender(FrameLoopState& loopState, FrameScratch& sc
     inputs.luminanceMeter = autoIsoActive || forcedMeter;
     std::optional<double> autoIso;
     if (inputs.luminanceMeter) {
-        autoIso = StepAutoIso(loopState, photoCamera, forcedMeter);
+        autoIso = StepAutoIso(loopState, photoCamera, baseExposure, forcedMeter);
     } else {
         // 出た・AUTO を外れたときは捨てて、次に入ったとき ISO100 から始める。
         loopState.photoAutoIso.Reset();
@@ -99,7 +105,7 @@ PhotoRenderInputs ResolvePhotoRender(FrameLoopState& loopState, FrameScratch& sc
                                                           photoCamera.focusDistanceM};
         const double iso = PhotoEffectiveIso(photoCamera, autoIso);
         inputs.exposureMultiplier =
-            static_cast<float>(PhotoExposureMultiplier(iso, photoCamera.aperture, photoCamera.shutterSeconds));
+            static_cast<float>(baseExposure * PhotoExposureMultiplier(iso, photoCamera.aperture, photoCamera.shutterSeconds));
         inputs.shutterSeconds = static_cast<float>(photoCamera.shutterSeconds);
         // ISOオート中は、決まったISOを撮影カメラの画面の7セグへ渡す。
         workspaceView->CameraScreen().SetAutoIso(photoCamera.isoAuto ? std::optional<double>(iso) : std::nullopt);
@@ -109,6 +115,10 @@ PhotoRenderInputs ResolvePhotoRender(FrameLoopState& loopState, FrameScratch& sc
 
 void CollectPhotoMeter(FrameLoopState& loopState) {
     const std::optional<rs::render::LuminanceMeterGrid> grid = loopState.globals.app.PollLuminanceMeter();
+    if (loopState.photoMeterDiscardFrames > 0) {
+        --loopState.photoMeterDiscardFrames;
+        return;
+    }
     if (!grid) return;
     loopState.photoMeteredLuminance = MeteredLuminance(grid->logLuminance, rs::render::LuminanceMeterGrid::kWidth,
                                                        rs::render::LuminanceMeterGrid::kHeight);

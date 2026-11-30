@@ -27,8 +27,7 @@ public:
     ~ParsedPluginCache();
 
     // sourceの生パース結果をsessionへ読み込む。キャッシュヒットならtrueを返す。
-    bool LoadInto(PluginSession& session, const PluginSource& source, std::vector<std::string>& log,
-                  float pierHeightOverrideM = -1.0f);
+    bool LoadInto(PluginSession& session, const PluginSource& source, float pierHeightOverrideM = -1.0f);
 
     // sourceの生パース結果。未登録ならここで読んで登録する(読込と先読みは同じ読込オプション)。
     // 別スレッドが同じキーを読み込み中なら、その完了を待って同じ結果を受け取る。
@@ -86,5 +85,8 @@ private:
 // アプリ内の読込結果と先読みの唯一の持ち主。終了時まで保持する。
 ParsedPluginCache& GetParsedPluginCache();
 std::string MakePluginMeshKey(const std::string& contentKey);
+// 描画バッチ・GPUメッシュの識別キー。焼き込み内容の署名(ResolvedGeometrySignature)まで含める。
+// 署名が違う個体は見た目の形が違うので、同じキーで共有してはいけない。
+std::string MakePluginGeometryKey(const std::string& contentKey, const PluginSession& session);
 
 } // namespace rs::app

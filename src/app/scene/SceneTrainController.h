@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+#include "SceneStructureKey.h"
+#include "../diagnostics/PhaseTimes.h"
 #include "../../sim/TrainRuntime.h"
 #include "../../sim/DiaRuntime.h"
 #include "../../sim/PlatformApproach.h"
@@ -20,6 +22,8 @@
 #include "../../world/time/SolarPosition.h"
 #include "ScenePickItem.h"
 #include "TrainDoorSide.h"
+#include "TrainCarOrderIndex.h"
+#include "../../world/alignment/SingleTrackSection.h"
 #include "SceneSignalPhase.h"
 #include "SceneSlotPool.h"
 #include "SceneTrainGroupCollector.h"
@@ -31,6 +35,8 @@
 namespace rs::app {
 
 class App;
+struct ViewContext;
+struct CarFollowPose;
 
 using rs::world::TrainId;
 
@@ -51,29 +57,62 @@ bool SelectCabinLeadCar(const std::vector<bool>& carReversedInOrder, bool travel
 bool ResolveCabinLeadCarEntityId(const rs::world::SceneRegistry& registry, TrainId trainId,
                                  bool travelReversed, rs::world::Guid& outLeadCarEntityId,
                                  bool& outTailCabin);
+bool ResolveCabinLeadCarEntityId(TrainCarOrderIndex& index,
+                                 const rs::world::SceneRegistry& registry, TrainId trainId,
+                                 bool travelReversed, rs::world::Guid& outLeadCarEntityId,
+                                 bool& outTailCabin);
 
 // slotsの中から、entityIdの編成車両が入っている使用中のスロットを返す(無ければnullptr)。
 // 運転台視点のピボット解決と、先頭車の位置の解決が共有する。
 const SceneSlotPool::Slot* FindTrainCarSlot(const std::vector<SceneSlotPool::Slot>& slots,
                                             const rs::world::Guid& carEntityId);
 
-// trainId編成の先頭車(ResolveCabinLeadCarEntityIdと同じ選定)の車体の上面中央のワールド座標を返す。
-// 先頭車がGPU常駐スロットを持たない、または車体の箱がまだ更新されていない・描画対象でないときはfalse
-// (outAnchorは変更しない)。カブのJointを持たない車両でも解決できる。
-bool ResolveLeadCarAnchor(const rs::world::SceneRegistry& registry,
-                          const std::vector<SceneSlotPool::Slot>& slots, TrainId trainId,
-                          bool travelReversed, rs::core::Vec3& outAnchor);
+// 列車のtickの段。計測の記録が、段ごとの時間を列にする(名前は列挙の名前)。
+enum class TrainTickPhase {
+    Collect,          // 編成のまとめ直しと在線の入力
+    Occupancy,        // 占有範囲の索引と、他の編成の在線集合
+    SignalBlocks,     // 閉塞の在線
+    SignalAspects,    // 信号の現示
+    PointRoutines,    // 先読みのポイントの決定
+    ForwardScan,      // 前方の走査
+    StationStop,      // 駅の停止目標
+    RouteReservation, // ポイント・単線区間の予約
+    Dia,              // ダイヤ
+    SpeedLimits,      // 前方の速度制限
+    StopConstraint,   // 移動閉塞・ポイント在線ガード・行き止まり
+    Kinematics,       // 速度と位置の更新
+    CarSlots,         // 車両の姿勢とスロット
+    StationRunInfo,   // 駅の運行情報の表示
+    Approach,         // 駅・踏切の接近判定
+};
 
 class SceneTrainController {
 public:
+    // 1回のtickの統計。
     struct TickStats {
-        double searchMs = 0.0;
-        double kinematicsMs = 0.0;
-        double partWorldMs = 0.0;
-        double runtimeMs = 0.0;
+        PhaseTimes<TrainTickPhase> phases;
+        size_t groups = 0;
+        size_t vehicles = 0; // 姿勢を更新した車両
+    };
+    // 描画フレームごとの車両の提出の統計。
+    struct RenderSubmitStats {
         double submitMs = 0.0;
+        double runtimeMs = 0.0;   // スイッチ・可動部(姿勢の解決を除く)
+        double partWorldMs = 0.0; // 車両の姿勢とパーツ行列
         double batchMs = 0.0;
-        double fallbackMs = 0.0;
+        double fallbackMs = 0.0;  // 1両ずつ描く経路
+        double fallbackMaterialMs = 0.0;
+        double ensureBatchMs = 0.0;
+        size_t batchedCars = 0;
+        size_t fallbackCars = 0;
+        size_t batchKeys = 0;
+        size_t singleCarKeys = 0; // 車両が1両だけのキー(バッチにならない)
+        size_t contentKeys = 0;   // 計測中だけ数える
+        size_t folders = 0;       // 計測中だけ数える
+        size_t modelSwaps = 0;
+        size_t geometryUploads = 0;
+        size_t ensureBatchCalls = 0;
+        size_t ensureBatchFailures = 0;
     };
 
     // cabinViewTrainId: 運転台視点がアクティブに
@@ -84,13 +123,13 @@ public:
               const rs::world::WarpLinkTable& warpTable, size_t activeSceneIndex, double dt,
               double nowAbsSeconds, std::vector<SceneSlotPool::Slot>& slots,
               const SceneSlotPool& slotPool, StaticMeshCache& staticMeshCache,
-              TrainId cabinViewTrainId, double timeScale);
+              TrainId cabinViewTrainId, double timeScale, uint64_t editRevision);
     // wheelFrameは車輪音の継目判定の入力、wheelEventsには鳴らす要求を追記する。
     void SubmitRenderSnapshot(App& app, const rs::world::TrackGraph& activeGraph,
-                              const float eye[3], const rs::world::GameClock& clock,
+                              const ViewContext& view, const rs::world::GameClock& clock,
                               const rs::world::SolarState& sun, double latitudeDeg,
                               double nightThresholdSin,
-                              std::vector<SceneSlotPool::Slot>& slots, float viewerFovYRadians,
+                              std::vector<SceneSlotPool::Slot>& slots,
                               const WheelSoundFrame& wheelFrame,
                               std::vector<rs::sim::WheelSoundEvent>& wheelEvents,
                               const rs::legacy_plugin::TrackingTargetTable* trackingTargets = nullptr);
@@ -150,7 +189,9 @@ public:
     rs::sim::DiaRuntime& DiaRuntime() { return dia_; }
     const rs::sim::DiaRuntime& DiaRuntime() const { return dia_; }
     const TickStats& LastTickStats() const { return lastTickStats_; }
-    const TickStats& LastRenderSubmitStats() const { return lastRenderSubmitStats_; }
+    const RenderSubmitStats& LastRenderSubmitStats() const { return lastRenderSubmitStats_; }
+    // 計測中か。計測中だけ、提出の統計で内容のキーとフォルダの数を数える(文字列の集合を作るため)。
+    void SetProfiling(bool profiling) { batching_.SetCountKeyKinds(profiling); }
     // 直近のTick()で算出した駅舎ごとの接近マスク(駅舎配置のAddress→マスク)。
     // SceneRenderer::Tickが同フレームでSceneSceneryRuntime::Tickへそのまま通す。
     const std::unordered_map<rs::world::Guid, rs::sim::StationApproachMask,
@@ -169,6 +210,9 @@ public:
                            const std::vector<SceneSlotPool::Slot>& slots, TrainId trainId,
                            bool travelReversed, bool& outTailCabin,
                            rs::core::Mat4& outPivotWorld) const;
+    // 車体の上面中央と回転を返す。非常駐・未更新・非表示ならfalseで、outは変えない。
+    bool ResolveCarFollowPose(const std::vector<SceneSlotPool::Slot>& slots,
+                              const rs::world::Guid& carEntityId, CarFollowPose& out) const;
 
     // HUD用の前駅・次駅・次駅の番線。TickGroupDiaが毎tick解決したPlatformStopInfoを
     // キャッシュしたものを返す(未走行/対象なしは空文字列)。前駅は、目標番線が変わった
@@ -184,9 +228,14 @@ public:
 
 private:
     using Slot = SceneSlotPool::Slot;
+    const Slot* ResolveLeadCarSlot(const rs::world::SceneRegistry& registry,
+                                   const std::vector<Slot>& slots, TrainId trainId,
+                                   bool travelReversed, bool& outTailCabin) const;
     struct CachedForwardConstraints {
         rs::world::ForwardScanSpan forwardSpan;
         double effectiveMaxVelocityKmh = 0.0;
+        // forwardSpan を作った(または再生した)ときのシーンの構造。同じなら、次の先読みで再生できる。
+        SceneStructureKey structureKey;
     };
     struct GroupForwardScan {
         const rs::world::ForwardScanSpan* forwardSpan = nullptr;
@@ -206,12 +255,11 @@ private:
         const rs::legacy_plugin::TrackingTargetTable* trackingTargets = nullptr;
         App* app = nullptr;
         const rs::world::TrackGraph* activeGraph = nullptr;
-        const float* eye = nullptr;
+        const ViewContext* view = nullptr;
         const rs::world::GameClock* clock = nullptr;
         const rs::world::SolarState* sun = nullptr;
         double latitudeDeg = 0.0;
         double nightThresholdSin = 0.0;
-        float viewerFovYRadians = 0.0f;
         const WheelSoundFrame* wheelFrame = nullptr;
         std::vector<rs::sim::WheelSoundEvent>* wheelEvents = nullptr;
         size_t batchedCount = 0;
@@ -220,8 +268,6 @@ private:
         size_t geometryUploadCount = 0;
         // 計測用: フォールバック経路の内訳。
         double fallbackMaterialMs = 0.0;
-        double fallbackAnimationMs = 0.0;
-        double fallbackPartWorldsMs = 0.0;
     };
     // 車両スロット1台ぶんの描画提出（姿勢の解決・車輪音の判定・バッチ追加）。
     void SubmitCarSlot(SubmitFrame& frame, size_t slotIndex, Slot& slot);
@@ -235,16 +281,16 @@ private:
         const rs::world::WarpLinkTable& warpTable,
         const std::unordered_set<rs::world::Guid, rs::world::GuidHash>& occupiedBlocks,
         const std::unordered_set<rs::world::Guid, rs::world::GuidHash>& previousOccupiedBlocks,
-        double nowAbsSeconds);
+        double nowAbsSeconds, const SceneStructureKey& structureKey);
     // timeScaleはドアを閉じ始める先行時間(DoorClosingTime x TimeScale)に使う。
     rs::sim::DiaTickResult TickGroupDia(const TrainGroupSnapshot& group,
                                         const rs::world::TrackGraph& trainGraph,
                                         double nowAbsSeconds, double timeScale);
-    double ComputeGroupEffectiveMaxVelocity(
+    double EffectiveGroupMaxVelocity(
         const TrainGroupSnapshot& group,
         const std::function<const rs::world::TrackGraph*(size_t)>& constGraphForScene,
         const rs::world::WarpLinkTable& warpTable, const GroupForwardScan& forwardScan,
-        const std::vector<rs::sim::OccupancyTrain>& occupancyTrains,
+        const rs::sim::OccupancyFootprintIndex& occupancy,
         const std::unordered_set<rs::world::Guid, rs::world::GuidHash>& blocksOccupiedByOthers,
         double dt);
     // TickGroupKinematicsへ渡す入力一式。sim/app境界を跨ぐ関数の引数を1箇所へ集約し、
@@ -261,7 +307,6 @@ private:
         const std::unordered_set<rs::world::Guid, rs::world::GuidHash>* blocksOccupiedByOthers =
             nullptr;
         double effectiveMaxVelocityKmh = 0.0;
-        const rs::world::ForwardScanSpan* forwardSpan = nullptr;
     };
     // TickGroupKinematicsの出力一式(呼び出し前のhead/trainSceneIndexは入力の初期値でもある
     // ため、呼び出し元で保持している変数をそのままここへ入れて渡し、呼び出し後に読み戻す)。
@@ -305,15 +350,14 @@ private:
         std::vector<SceneSlotPool::Slot>* slots = nullptr;
         TrainId cabinViewTrainId;
         double timeScale = 1.0;
-        const std::vector<rs::sim::OccupancyTrain>* occupancyTrains = nullptr;
+        const rs::sim::OccupancyFootprintIndex* occupancy = nullptr;
         const SignalPhaseOutputs* signalPhase = nullptr;
+        const SceneStructureKey* structureKey = nullptr;
     };
     // 編成を順に処理する間に積み上がる、tick全体の集計(接近判定の入力・計測・車両数)。
     struct TickAccumulators {
         std::vector<rs::sim::ApproachTrain> approachTrains;
         std::vector<rs::world::ForwardScanSpan> approachForwardSpans;
-        std::chrono::nanoseconds searchTime{};
-        std::chrono::nanoseconds kinematicsTime{};
         size_t processedVehicles = 0;
     };
     // 1編成の走行結果(軌道を進めた後の先頭位置とダイヤ状態)。車両スロットの更新へ渡す。
@@ -337,6 +381,10 @@ private:
                              const GroupMotion& motion, TickAccumulators& acc);
 
     mutable std::unordered_set<rs::world::Guid, rs::world::GuidHash> warnedEntityIds_;
+    // 予約が使う単線区間。1回のtickの中だけ使い回す(Tickの最初に空にする)。
+    rs::world::SingleTrackSectionCache sectionCache_;
+    mutable TrainCarOrderIndex carOrderIndex_;
+    mutable std::unordered_map<TrainId, size_t, rs::world::GuidHash> leadCarSlotIndices_;
     rs::sim::TrainRuntime runtime_;
     rs::sim::DiaRuntime dia_;
     StationRunInfoDispatcher stationRunInfoDispatcher_;
@@ -350,7 +398,7 @@ private:
                        rs::world::GuidHash> deniedSignals_;
     SceneTrainBatching batching_;
     TickStats lastTickStats_;
-    TickStats lastRenderSubmitStats_;
+    RenderSubmitStats lastRenderSubmitStats_;
     std::unordered_map<rs::world::Guid, rs::sim::StationApproachMask,
                        rs::world::GuidHash> lastApproachMasks_;
     std::unordered_map<TrainId, CachedForwardConstraints, rs::world::GuidHash> cachedForwardConstraints_;

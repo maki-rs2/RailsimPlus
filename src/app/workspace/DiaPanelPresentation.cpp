@@ -31,6 +31,11 @@ void DiaPanelPresentation::SetActive(bool active) {
     breadcrumb_.clear();
 }
 
+void DiaPanelPresentation::RefreshViewTargets() {
+    viewTargets_.clear();
+    if (Contains(targets_, targetIndex_)) viewTargets_.push_back(&targets_[static_cast<std::size_t>(targetIndex_)]);
+}
+
 bool DiaPanelPresentation::OpenTarget(int index) {
     if (!Contains(targets_, index)) return false;
     CloseRows();
@@ -185,7 +190,8 @@ void DiaPanelPresentation::UpdateBreadcrumb() {
     // 層は番線の画面の行の中で開くので、見出しに出すのは要素編集のときだけ。
     DiaPanelLayer* const layer = screen_ == 2 ? CurrentLayer() : nullptr;
     if (layer == nullptr) return;
-    inspectorTitle_ = layer->name_;
+    // 見出しは文字だけで、タグのチップが無いので、タグの層には「タグ:」を付けて見分ける。
+    inspectorTitle_ = layer->kind_ == "タグ" ? "タグ:" + layer->name_ : layer->name_;
     if (!Contains(layer->elements_, elementIndex_)) return;
     const DiaPanelElement& element = layer->elements_[elementIndex_];
     const std::string operation = element.summary_.substr(0, element.summary_.find(' '));

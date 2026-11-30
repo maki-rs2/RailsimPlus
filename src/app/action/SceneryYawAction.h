@@ -12,7 +12,7 @@ namespace rs::app {
 
 class SceneryYawAction {
 public:
-    // 刻み角度[度]の許容範囲(ImGui版・RmlUi版の入力欄が共用する)。
+    // 刻み角度[度]の許容範囲(入力欄の値を丸める)。
     static constexpr float kMinStepDeg = 0.1f;
     static constexpr float kMaxStepDeg = 180.0f;
     static float ClampStepDeg(float stepDeg);
@@ -24,6 +24,8 @@ public:
     // 回したらtrueを返す。
     bool UpdateKeys(bool active, bool leftHeld, bool rightHeld, double dtSeconds, float stepDeg,
                     float& yawDeg);
+    bool UpdateKeys(bool active, bool leftHeld, bool rightHeld, double dtSeconds, float stepDeg,
+                    double& yawDeg);
 
 private:
     KeyRepeatStepper stepper_;

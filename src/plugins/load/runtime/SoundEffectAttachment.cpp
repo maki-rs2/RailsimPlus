@@ -24,14 +24,14 @@ void BuildSoundEffectAttachments(const rs::legacy_pi::PluginDefinition& def,
     for (const rs::legacy_pi::SoundEffectRef& soundEffect : def.soundEffects) {
         const int partDefIndex = FindPartIndexByLabel(def, soundEffect.attachObject);
         if (partDefIndex < 0) {
-            spdlog::warn("[sound_effect_attachment] skipped AttachObject '{}': part was not found",
+            spdlog::warn("[sound_effect_attachment] AttachObject '{}'を飛ばしました: パーツが見つかりません",
                          soundEffect.attachObject);
             continue;
         }
 
         const rs::legacy_pi::ModelPart& part = def.parts[static_cast<size_t>(partDefIndex)];
         if (part.hasUnresolvedJointRef) {
-            spdlog::warn("[sound_effect_attachment] AttachObject '{}' has an unresolved Joint3D reference",
+            spdlog::warn("[sound_effect_attachment] AttachObject '{}'のJoint3D参照が解決できていません",
                          soundEffect.attachObject);
         }
 

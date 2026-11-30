@@ -3,7 +3,6 @@
 #include <d3d12.h>
 #include <wrl/client.h>
 
-#include <ResourceUploadBatch.h>
 
 #include <cstddef>
 #include <list>
@@ -14,6 +13,7 @@
 #include "../mesh/Mesh.h"
 #include "GeometryResource.h"
 #include "WeakPtrCache.h"
+#include "../rhi/NativeTypes.h"
 
 namespace rs::render {
 
@@ -28,7 +28,7 @@ public:
     // DEFAULT ヒープへアップロードする。mesh が空(頂点/インデックスどちらか空)、
     // または GPU リソース生成に失敗した場合は nullptr(呼び出し側で弾くこと)。
     std::shared_ptr<GeometryResource> Acquire(
-        ID3D12Device* device, DirectX::ResourceUploadBatch& upload,
+        rs::rhi::GpuDevice* device, rs::rhi::GpuUploadBatch& upload,
         const std::string& basePath, const Mesh& mesh);
 
     // 使われなくなったジオメトリを、上限の範囲で残す。視点距離のモデル切替は同じモデルを

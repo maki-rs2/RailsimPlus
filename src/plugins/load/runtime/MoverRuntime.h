@@ -18,6 +18,7 @@
 
 #include "EaseTable.h"
 #include "TrackingMoveSolve.h"
+#include "../../schema/SwitchDependencyGate.h"
 #include "../../schema/SwitchExpr.h"
 #include "../../../core/Math.h"
 #include "../../schema/PartCustomizerSchema.h"
@@ -30,6 +31,12 @@ struct ModelPart;
 
 namespace rs::legacy_plugin {
 
+// 架線追従(TrackingMove/TrackingRotation)の item か。
+inline bool IsTracking(rs::legacy_pi::StaticCustomizer::Kind kind) {
+    return kind == rs::legacy_pi::StaticCustomizer::Kind::TrackingMove ||
+           kind == rs::legacy_pi::StaticCustomizer::Kind::TrackingRotation;
+}
+
 // 発動条件でグループ化された可動部（UIのトグル単位）。
 // 同一トリガ（trig.chain が構造的に等しい customizer）は、宣言順が
 // 連続していなくても同一グループへまとめる。
@@ -39,7 +46,7 @@ struct MoverGroup {
 };
 
 // item 単位のアニメ状態（近似モデル）。
-//   phase ∈ [0,1]（0=非適用、1=適用）: Move/Rotate/TrackingMove 用
+//   phase ∈ [0,1]（0=非適用、1=適用）: Move/Rotate/TrackingMove/TrackingRotation 用
 //   delayRemaining: Pre(Reverse)Delay の残り秒数（位相で動く項目用）
 //   target: 現在向かっている先（1=active化、0=inactive化。位相で動く項目用）
 //   angleDeg: DynamicRotate 用の累積回転角（active切替でリセットしない）
@@ -74,7 +81,7 @@ public:
     // 時間や追従先で動く item を1件でも持つか。Move/Rotateだけなら
     // 目標位相で静止するため、静的インスタンス化の焼き込み対象にできる。
     bool HasTimeDrivenItems() const;
-    bool HasTrackingMoves() const { return !trackingMoves_.empty(); }
+    bool HasTrackingMoves() const { return !trackingMoves_.empty() || !trackingRotations_.empty(); }
     bool IsGroupActive(size_t idx) const { return idx < active_.size() && active_[idx]; }
 
     // UI からの目標状態切替（トグル）。同じ状態を渡しても現在位相からの
@@ -89,11 +96,12 @@ public:
     // generationの間はスイッチ値が変わっていないため判定自体を丸ごとスキップする
     // (active_[]は前回の判定結果のまま=変化していないので何もしなくて正しい。
     // Moverが数百グループあるプラグインでは、毎フレームの再評価が
-    // 重さの一因になる)。
+    // 重さの一因になる)。世代が進んでも、グループごとに条件が参照するスイッチの値が前回と
+    // 同じなら、そのグループは判定し直さない(SwitchDependencyGate)。
     void UpdateActivation(const rs::legacy_pi::SwitchResolver& resolve, uint64_t generation);
 
     // 全グループ・全 item が「これ以上状態が変化しない」静止状態かを返す。
-    // 位相で動く項目は phase==target かつ delayRemaining<=0、TrackingMove はさらに phase==0、
+    // 位相で動く項目は phase==target かつ delayRemaining<=0、架線追従はさらに phase==0、
     // DynamicRotate は現在角速度0かつグループ非active(activeなら以後
     // 目標速度が非0になることがあるため静止扱いしない)であること。true の間は
     // Update/ComposeLocal を呼んでも結果が変わらないため、呼び出し側で
@@ -112,7 +120,7 @@ public:
 
     // 全グループ・全 item の変換を宣言順に合成したローカル行列を返す
     // （row-major, row-vector: v' = v * out）。
-    // TrackingMove の位相が0でない間は追従先を調べ直し、それ以外は状態が変わるまで前回の結果を返す。
+    // 架線追従の位相が0でない間は追従先を調べ直し、それ以外は状態が変わるまで前回の結果を返す。
     void ComposeLocal(float out[16], const rs::core::Mat4& base = rs::core::Mat4::Identity(),
                       const TrackingTargetTable* targets = nullptr,
                       const rs::core::Mat4* placementToWorld = nullptr);
@@ -125,6 +133,8 @@ private:
     };
 
     void MarkItemPending(size_t groupIdx, size_t itemIdx);
+    // グループの目標状態を切り替える(SetGroupActive と UpdateActivation の共通部)。
+    void ApplyGroupActive(size_t groupIdx, bool active);
 
     // 1item分の「これ以上状態が変化しない」静止判定(Settled()の判定ロジック
     // そのもの)。Build/Update から共通で呼べるようにヘルパへ切り出したもの。
@@ -133,6 +143,10 @@ private:
 
     // 線形に進む位相を、行き(target=1)/戻り(target=0)の緩急表で見た目の進み具合へ直す。
     float EasedPhase(size_t groupIdx, size_t itemIdx, float phase) const;
+
+    rs::core::Mat4 ComposeTrackingItem(const rs::legacy_pi::StaticCustomizer& item, double ratio,
+        const rs::core::Mat4& local, const rs::core::Mat4& base,
+        const TrackingTargetTable* targets, const rs::core::Mat4* placementToWorld) const;
 
     // 1item分の位相を dt[秒] だけ進める(Update の内側ループ本体)。
     // 「更新して抜ける」経路が複数あるため独立した関数に切り出してある。
@@ -145,10 +159,13 @@ private:
 
     std::vector<MoverGroup>        groups_;
     std::vector<rs::legacy_pi::TrackingMoveCustomizer> trackingMoves_;
+    std::vector<rs::legacy_pi::TrackingRotationCustomizer> trackingRotations_;
     std::vector<bool>              active_;   // グループごとの目標状態
     std::vector<std::vector<MoverItemState>> itemStates_; // groups_[g].items と1:1
     std::vector<std::vector<MoverItemEase>> itemEases_;   // groups_[g].items と1:1
     uint64_t cachedGeneration_ = ~uint64_t(0);
+    // groups_ と1:1。参照するスイッチの値が変わっていないグループは、世代が進んでも判定し直さない。
+    std::vector<rs::legacy_pi::SwitchDependencyGate> groupGates_;
 
     // 静止していない item の一覧。定義に数千の Case を持つプラグインでも、1回の発動で
     // 動く item はごく一部なので、全 item を毎回走査しない。載っていない item は

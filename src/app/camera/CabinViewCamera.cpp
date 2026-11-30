@@ -15,8 +15,6 @@ namespace rs::app {
 
 namespace {
 
-// Shift+左ボタンを押してから、これだけ(px)動いたらクリックでなくドラッグとして高さ調節を始める。
-constexpr int kHeightDragStartPx = 4;
 constexpr float kCabinPosMaxMeters = 10.0f;  // RailSim II CABIN_POS_MAX(CTrainGroup.cpp:28)
 // RailSim II CABIN_DIR_MAX(CTrainGroup.cpp:30)。dirY(縦方向、タンジェント値)のみへ適用する
 // (dirX/横方向は角度そのものとして扱い、クランプせず360度自由に回転できる)。
@@ -163,7 +161,7 @@ void CabinViewCamera::OnMouseMove(int x, int y) {
     if (heightPressed_) {
         const int moveX = x - lastDragX_;
         const int moveY = y - lastDragY_;
-        if (moveX * moveX + moveY * moveY < kHeightDragStartPx * kHeightDragStartPx) return;
+        if (moveX * moveX + moveY * moveY < kCameraDragStartPx * kCameraDragStartPx) return;
         // 開始時に飛ばないよう、基準位置を今の位置へ取り直す。
         heightPressed_ = false;
         heightDragging_ = true;

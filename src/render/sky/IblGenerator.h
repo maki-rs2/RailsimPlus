@@ -52,10 +52,36 @@ struct IblPhotoSky {
     bool fullSphere = false;                            // 写真を全方向に使い、遠景と大気の地面を重ねない
 };
 
+// 写真の空の層の入力が変わったか(方位合わせの回転・太陽の方向は見ない)。変わったら環境光を作り直す。
+inline bool PhotoSkyChanged(const IblPhotoSky& last, const IblPhotoSky& next) {
+    const bool had = last.specularCubeSrvGpuHandle != 0;
+    const bool has = next.specularCubeSrvGpuHandle != 0;
+    if (had != has) return true;
+    if (!has) return false;
+    if (last.fullSphere != next.fullSphere || last.specularCubeSrvGpuHandle != next.specularCubeSrvGpuHandle ||
+        last.cubeSerial != next.cubeSerial)
+        return true;
+    for (int i = 0; i < 3; ++i)
+        if (last.skyMean[i] != next.skyMean[i]) return true;
+    return false;
+}
+
 // 環境ソースへ入れる月明かりの空の入力(標準の空のときだけ。EnvironmentState::moonDirection/moonRatio)。
 struct IblMoon {
     rs::core::Vec3 directionToMoon = rs::core::Vec3(0.0f, 1.0f, 0.0f); // 観測者から見た月の方向
     float ratio = 0.0f; // 太陽の放射照度に対する月の放射照度の比。0なら月なし
+};
+
+// 環境ソースのミップ0へ、焼き込みのあとに重ねる描画(標準の空の雲)。
+class IblEnvOverlay {
+public:
+    virtual ~IblEnvOverlay() = default;
+    // 中身の識別。前回の生成から変わったら、太陽が動かなくてもキューブを作り直す。
+    virtual std::uint64_t Serial() const = 0;
+    // 面 face(0〜5、CubeFaceDirection の並び)へ描く。描画先(面のRTV・ビューポート)は張ってある。
+    virtual void RecordFace(const rs::rhi::CommandList& commandList, std::uint32_t face) = 0;
+    // キューブを作り終えたあとに呼ぶ(重ねた描画が、作ったキューブの光を次の生成で使えるように数える)。
+    virtual void OnGenerated() = 0;
 };
 
 class IblGenerator {
@@ -99,7 +125,7 @@ public:
     bool Update(const rs::rhi::CommandList& commandList, const AtmosphereLuts& luts,
                 const rs::core::Vec3& sunDirectionToSun, const RenderTuning& tuning,
                 const IblLandscape& landscape = IblLandscape{}, const IblPhotoSky& photoSky = IblPhotoSky{},
-                const IblMoon& moon = IblMoon{});
+                const IblMoon& moon = IblMoon{}, IblEnvOverlay* overlay = nullptr, bool photoExposure = false);
 
     // SRV枠の先頭(環境ソースキューブ)のGPUハンドル。
     std::uint64_t SrvTableGpuHandle() const;

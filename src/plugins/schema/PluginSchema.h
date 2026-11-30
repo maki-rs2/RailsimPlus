@@ -14,6 +14,8 @@
 //
 #pragma once
 
+#include "../../core/LayoutWarning.h"
+
 #include <cstdint>
 #include <set>
 #include <string>
@@ -108,7 +110,7 @@ struct ModelPart {
     std::vector<WindTrackerCustomizer> windTrackers;
     std::vector<WindmillCustomizer>    windmills;
 
-    // 追従の幾何条件。TrackingMove は customizers から添字で参照する。
+    // 追従の幾何条件。customizers から種類別の添字で参照する。
     std::vector<TrackingMoveCustomizer>     trackingMoves;
     std::vector<TrackingRotationCustomizer> trackingRotations;
 
@@ -149,6 +151,9 @@ struct ModelPart {
 // PluginSession::IsFullyStatic()が「_CAMDIST等の高頻度変数に依存するプラグインを
 // 誤って静的扱いする」問題を避けるための判定に使う。
 struct PluginDefinition;
+bool DefinitionReferencesViewFrame(const PluginDefinition& def);
+// Joint3D の target・dirLink・upLink のどれかが、システム基準姿勢 name(`_CAMERA`・`_LIGHT`)を参照しているか。
+bool DefinitionReferencesJointFrame(const PluginDefinition& def, const std::string& name);
 bool DefinitionReferencesAnySwitch(const PluginDefinition& def, const std::vector<std::string>& names);
 
 // ModelPart::changeModels を発動文脈(SwitchResolver)で解決した結果。
@@ -171,9 +176,7 @@ struct ChangeModelResolveResult {
 ChangeModelResolveResult ResolveChangeModel(const ModelPart& part,
                                             const SwitchResolver& resolve);
 
-// Joint3D の基準名が _LOCAL/_WORLD/_CAMERA/_LIGHT のいずれか(恒等行列扱いして
-// よい特殊名)かどうか。パース時(resolveJoint3D)・実行時(毎フレームの動的階層
-// 解決)の双方で同じ特殊名判定を使うための共有関数。
+// Joint3D のシステム予約名かどうか。パース時の基準姿勢と未知参照の判定に使う。
 bool IsSystemJointTargetName(const std::string& name);
 
 // Joint3D 1件分のワールド行列を、基準フレーム行列(dirFrame/upFrame/targetFrame、
@@ -334,7 +337,7 @@ struct PluginDefinition {
 
     // パーツ収集（collectParts）・Joint3D 配置解決（resolveJoint3D）で出た警告
     // （重複ラベル/未知参照/循環参照等）と、Platform の ParentObject が未定義の警告
-    std::vector<std::string> joint3dWarnings;
+    std::vector<rs::core::LayoutWarning> joint3dWarnings;
 
     // 元 AST（詳細アクセス用に保持）
     PiDocument doc;

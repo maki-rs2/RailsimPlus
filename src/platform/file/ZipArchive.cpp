@@ -67,12 +67,12 @@ struct ZipFile {
     bool Open(const std::filesystem::path& path, std::string& outError) {
         if (_wfopen_s(&file, path.c_str(), L"rb") != 0 || file == nullptr) {
             file = nullptr;
-            outError = "cannot open archive";
+            outError = "アーカイブを開けません";
             return false;
         }
         mz_zip_zero_struct(&archive);
         if (!mz_zip_reader_init_cfile(&archive, file, 0, 0)) {
-            outError = std::string("invalid archive: ") + mz_zip_get_error_string(mz_zip_get_last_error(&archive));
+            outError = std::string("アーカイブが不正です: ") + mz_zip_get_error_string(mz_zip_get_last_error(&archive));
             return false;
         }
         readerOpen = true;
@@ -87,7 +87,7 @@ std::vector<ZipEntryInfo> ReadEntries(ZipFile& zip, std::string& outError) {
     for (mz_uint index = 0; index < count; ++index) {
         mz_zip_archive_file_stat stat{};
         if (!mz_zip_reader_file_stat(&zip.archive, index, &stat)) {
-            outError = "cannot read entry";
+            outError = "エントリを読めません";
             return {};
         }
         const mz_uint16 host = static_cast<mz_uint16>(stat.m_version_made_by >> 8);
@@ -106,7 +106,7 @@ std::vector<ZipEntryInfo> ReadEntries(ZipFile& zip, std::string& outError) {
 // 展開前の検査。1つでも不正なら書き込みを始めない。
 bool ValidateEntries(const std::vector<ZipEntryInfo>& entries, const ZipLimits& limits, std::string& outError) {
     if (entries.size() > limits.maxEntryCount) {
-        outError = "too many entries";
+        outError = "エントリ数が上限を超えています";
         return false;
     }
     std::vector<std::string> names;
@@ -114,22 +114,22 @@ bool ValidateEntries(const std::vector<ZipEntryInfo>& entries, const ZipLimits& 
     std::uint64_t total = 0;
     for (const ZipEntryInfo& entry : entries) {
         if (!IsSafeArchiveEntryPath(entry.name)) {
-            outError = "unsafe entry path: " + entry.name;
+            outError = "安全でないエントリのパスです: " + entry.name;
             return false;
         }
         if (entry.isSymlink || entry.isEncrypted) {
-            outError = "unsupported entry (symlink, encrypted, or unknown method): " + entry.name;
+            outError = "未対応のエントリです(シンボリックリンク・暗号化・未知の圧縮方式): " + entry.name;
             return false;
         }
         if (entry.uncompressedSize > limits.maxTotalUncompressedBytes - std::min(total, limits.maxTotalUncompressedBytes)) {
-            outError = "uncompressed size limit exceeded";
+            outError = "展開後の合計サイズが上限を超えています";
             return false;
         }
         total += entry.uncompressedSize;
         names.push_back(entry.name);
     }
     if (HasDuplicateArchivePath(names)) {
-        outError = "duplicate entry path";
+        outError = "エントリのパスが重複しています";
         return false;
     }
     return true;
@@ -194,7 +194,7 @@ bool ExtractZip(const std::filesystem::path& zipPath, const std::filesystem::pat
     std::error_code error;
     std::filesystem::create_directories(destination, error);
     if (error) {
-        outError = "cannot create destination";
+        outError = "展開先を作れません";
         return false;
     }
     for (std::size_t index = 0; index < entries.size(); ++index) {
@@ -203,7 +203,7 @@ bool ExtractZip(const std::filesystem::path& zipPath, const std::filesystem::pat
         if (entries[index].isDirectory) {
             std::filesystem::create_directories(path, error);
             if (error) {
-                outError = "cannot create directory: " + entries[index].name;
+                outError = "ディレクトリを作れません: " + entries[index].name;
                 return false;
             }
             continue;
@@ -212,12 +212,12 @@ bool ExtractZip(const std::filesystem::path& zipPath, const std::filesystem::pat
         std::ofstream stream(path, std::ios::binary | std::ios::trunc);
         if (error || !stream.is_open() ||
             !mz_zip_reader_extract_to_callback(&zip.archive, static_cast<mz_uint>(index), WriteToStream, &stream, 0)) {
-            outError = "cannot extract entry: " + entries[index].name;
+            outError = "エントリを展開できません: " + entries[index].name;
             return false;
         }
         stream.close();
         if (!stream) {
-            outError = "cannot write entry: " + entries[index].name;
+            outError = "エントリを書き込めません: " + entries[index].name;
             return false;
         }
     }

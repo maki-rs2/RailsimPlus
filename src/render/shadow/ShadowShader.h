@@ -25,6 +25,8 @@ cbuffer ShadowConstants : register(b1) {
     // PCSS: x=光源の大きさ(遮蔽物との距離に対するぼけ半径の比) y=ぼけ半径の上限[m](遮蔽物を探す半径も同じ)
     // z=遮蔽物とみなす最小の深度差[m] w=PCSSを使うか(0/1)
     float4 gShadowParams3;
+    float4 gCloudShadowArea;    // 雲の影: xy=中心のワールドXZ[m] z=中心から端までの幅[m] w=強さ
+    uint4 gCloudShadowIndex;    // 雲の影: x=影マップのSRV絶対番号 y=使うか(0/1)
 };
 // 比較サンプラ(LESS_EQUAL、2x2のハードウェアPCF)。参照深度がマップの深度以下なら1(日なた)。
 // マップの外はボーダー(1.0)なので、外のタップは日なたとして数える。

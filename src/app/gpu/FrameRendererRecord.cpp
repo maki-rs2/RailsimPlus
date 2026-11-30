@@ -8,9 +8,9 @@
 
 #include <spdlog/spdlog.h>
 
-#include "imgui.h"
 
 #include "../../platform/font/UiFont.h"
+#include "../../render/RenderPrecision.h"
 #include "../../render/pipeline/MeshFrameRecord.h"
 #include "../../render/postprocess/PostProcessFormats.h"
 #include "../../render/sky/EnvironmentState.h"
@@ -54,6 +54,16 @@ void FrameRenderer::RecordParticles(const rs::rhi::CommandList& commandList, rs:
     std::memcpy(frame.pluginDirectional, constants.pluginDirectional, sizeof(frame.pluginDirectional));
     std::memcpy(frame.pluginAmbient, constants.pluginAmbient, sizeof(frame.pluginAmbient));
     std::memcpy(frame.moonLight, constants.moonLight, sizeof(frame.moonLight));
+    // 雲の影はメッシュと同じ値を、中心だけカメラからの相対にして渡す。
+    rs::render::ShadowConstants cloudShadow = {};
+    FillCloudShadowConstants(cloudShadow);
+    frame.cameraHeightM = frame_.cam.eye[1];
+    std::memcpy(frame.cloudShadowArea, cloudShadow.cloudArea, sizeof(frame.cloudShadowArea));
+    const rs::render::CloudShadowArea& area = cloudPass_.ShadowArea();
+    frame.cloudShadowArea[0] = rs::render::ToGpuFloat(area.centerXM - static_cast<double>(frame_.cam.eye[0]));
+    frame.cloudShadowArea[1] = rs::render::ToGpuFloat(area.centerZM - static_cast<double>(frame_.cam.eye[2]));
+    frame.cloudShadowIndex[0] = cloudShadow.cloudIndex[0];
+    frame.cloudShadowIndex[1] = cloudShadow.cloudIndex[1];
     frame.diffuseCubeSrvIndex = constants.iblIndex[0];
     frame.transmittanceSrvIndex = constants.iblIndex[3];
     frame.iblEnabled = constants.iblFlags[0] != 0u;

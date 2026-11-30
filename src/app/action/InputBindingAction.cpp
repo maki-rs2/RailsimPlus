@@ -22,12 +22,25 @@ bool InputBindingAction::AssignUnassigning(int row, const std::string& bindingTe
     const std::optional<input::KeyChord> chord = input::ParseKeyChord(bindingText);
     if (!action.has_value() || !chord.has_value()) return false;
     std::vector<input::InputBinding> bindings = Bindings();
+    const std::optional<input::InputBinding> previous = input::FindPrimaryBinding(bindings, *action);
+    std::optional<int> swapRow;
     for (const int other : unassignRows) {
+        if (other == row) continue;
         if (const std::optional<input::InputAction> otherAction = InputActionForRow(other)) {
+            if (!swapRow.has_value()) swapRow = other;
             bindings = input::ReassignBinding(bindings, *otherAction, {input::InputKey::None, {}});
         }
     }
-    Apply(input::ReassignBinding(bindings, *action, *chord));
+    bindings = input::ReassignBinding(bindings, *action, *chord);
+    if (swapRow.has_value() && previous.has_value() && previous->key != input::InputKey::None) {
+        const input::KeyChord oldChord{previous->key, {previous->ctrl, previous->shift, previous->alt}};
+        workspace::InputSettingsPresentation presentation;
+        FillInputSettingsRows(presentation, bindings, Localization{});
+        if (!presentation.Conflicts(*swapRow, input::FormatKeyChord(oldChord))) {
+            bindings = input::ReassignBinding(bindings, *InputActionForRow(*swapRow), oldChord);
+        }
+    }
+    Apply(bindings);
     return true;
 }
 
@@ -45,7 +58,7 @@ void InputBindingAction::Apply(const std::vector<input::InputBinding>& bindings)
     settings_.keyBindings = input::SerializeInputOverrides(bindings);
     // 差し替える表は保存した文字列から組み直したもの(次の起動で読み込むものと同じ)。
     if (source_ != nullptr) source_->SetBindings(Bindings());
-    SaveUserSettingsOrWarn(settings_, "Failed to save user settings after key binding change.");
+    SaveUserSettingsOrWarn(settings_, "ユーザー設定の保存に失敗しました(キー割り当ての変更後)");
 }
 
 } // namespace rs::app

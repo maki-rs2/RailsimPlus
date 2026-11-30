@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstring>
 
+#include "../postprocess/DepthReconstruct.h"
 #include "../sky/AtmosphereMath.h"
 #include "ViewConstants.h"
 
@@ -18,6 +19,9 @@ namespace rs::render {
 // MeshConstants に入れる材質の既定の拡散色(rgb 共通)。本編とサムネイルで共有する。
 constexpr float kMeshDefaultDiffuseRgb = 0.8f;
 
+// 位置揃えの指定で末尾に詰め物が入るのは意図どおり。
+#pragma warning(push)
+#pragma warning(disable : 4324)
 struct alignas(256) MeshConstants {
     // world/normalMat はパーツ単位ワールド行列（StructuredBuffer gPartWorld、
     // t0 space3）に持つ。視点ごとの値(viewProj・cameraPos・APのカメラの基底)は ViewConstants(b2)にあり、
@@ -67,7 +71,7 @@ struct alignas(256) MeshConstants {
     // xyz=観測者から見た月の方向(単位ベクトル) w=太陽の放射照度に対する月の放射照度の比
     float moonLight[4];
     // 標準の空の暗順応(EnvironmentState::adaptation)。ゼロのまま(y==0)なら暗順応なし。
-    // x=暗順応の結果(1x1、x成分が倍率)のSRV絶対番号 y=有効か(0/1。真のとき直射光へ倍率を掛け、夜の床を使わない)
+    // x=暗順応の結果(1x1、x成分が倍率)のSRV絶対番号 y=0:無効、1:暗順応、2:撮影中(倍率1・夜の床と環境光の下限なし)
     // z=画面のアンビエントオクルージョン(R8)のSRV絶対番号(0=AOなし。サムネイルはゼロのまま) w=描画先の大きさ(幅 | 高さ<<16)
     uint32_t adaptation[4];
     // 影定数(b1)のGPU仮想アドレス。CPUだけが読む値で、GPUへ書かれてもシェーダは読まない。
@@ -89,6 +93,17 @@ struct alignas(256) MeshConstants {
     uint32_t volumetricFogIndex[4];
     // x=格子の奥行きの範囲[m] y=位相関数の偏り z=太陽の光の倍率 w未使用
     float volumetricFogParams[4];
+    // ローカルライト(灯具がまわりの面を照らす光)。ゼロのまま(localLights.y==0)なら照らさない(影・サムネイルなど)。
+    // x=生バッファのSRV絶対番号 y=光源数 z=マスの見出しのバイト位置 w=番号の一覧のバイト位置
+    uint32_t localLights[4];
+    // xy=格子の原点(XZ) z=マスの大きさ[m] w=一辺のマス数
+    float localLightGrid[4];
+    // ローカルライトの画面空間の遮蔽。ゼロのまま(x==0)なら遮蔽なし(影・サムネイルなど)。
+    // x=深度プリパスの深度(R32_FLOAT)のSRV絶対番号 y=深度の大きさ(幅 | 高さ<<16)
+    // z=歩数 | 光源数の上限<<8 w=歩の始まりをずらす種(0=ずらさない。TAA のときフレーム番号+1)
+    uint32_t localLightOcclusion[4];
+    // x=遮蔽をたどる距離の上限[m] y=厚み[m] zw=深度の線形化の係数(A, B)
+    float localLightOcclusionParams[4];
     // ---- ここから CPU だけが読む欄(シェーダの cbuffer には宣言しない)。 ----
     // 視点の定数(ViewConstants、b2)のGPU仮想アドレス。全ての描画経路(本編・インスタンスバッチ・サムネイル・影・
     // プリパス)はこの構造体を受け取るので、b2の張り漏れが無いようにここへ載せる。0は未設定(描画しない)。
@@ -96,6 +111,7 @@ struct alignas(256) MeshConstants {
     // カメラ位置の写し。半透明の三角形を奥行き順に並べるために CPU が読む(GPU へは ViewConstants から届く)。
     float viewCameraPos[4];
 };
+#pragma warning(pop)
 // HLSL の cbuffer Constants(MeshShader.h)と並びを一致させる。
 static_assert(offsetof(MeshConstants, useInstanceMatOverride) == 172, "HLSL gUseInstanceMatOverride の位置");
 static_assert(offsetof(MeshConstants, iblIndex) == 176, "HLSL gIblIndex の位置");
@@ -115,7 +131,11 @@ static_assert(offsetof(MeshConstants, apIndex) == 352, "HLSL gApIndex の位置"
 static_assert(offsetof(MeshConstants, apScaleAndFog) == 368, "HLSL gApScaleAndFog の位置");
 static_assert(offsetof(MeshConstants, volumetricFogIndex) == 384, "HLSL gVolumetricFogIndex の位置");
 static_assert(offsetof(MeshConstants, volumetricFogParams) == 400, "HLSL gVolumetricFogParams の位置");
-static_assert(offsetof(MeshConstants, viewConstantsAddress) == 416, "CPUだけが読む視点の定数のアドレス");
+static_assert(offsetof(MeshConstants, localLights) == 416, "HLSL gLocalLights の位置");
+static_assert(offsetof(MeshConstants, localLightGrid) == 432, "HLSL gLocalLightGrid の位置");
+static_assert(offsetof(MeshConstants, localLightOcclusion) == 448, "HLSL gLocalLightOcclusion の位置");
+static_assert(offsetof(MeshConstants, localLightOcclusionParams) == 464, "HLSL gLocalLightOcclusionParams の位置");
+static_assert(offsetof(MeshConstants, viewConstantsAddress) == 480, "CPUだけが読む視点の定数のアドレス");
 static_assert(sizeof(MeshConstants) == 512, "MeshConstants must occupy two 256-byte CBV units");
 
 // 画面のアンビエントオクルージョン(AO。R8)の結果を引くための値を詰める。AO が走ったフレームだけ呼ぶ。
@@ -182,6 +202,45 @@ inline void ApplyVolumetricFogToMeshConstants(MeshConstants& dst, std::uint32_t 
     dst.volumetricFogParams[0] = maxDistance;
     dst.volumetricFogParams[1] = anisotropy;
     dst.volumetricFogParams[2] = sunIntensity;
+}
+
+// ローカルライトの一覧を引く値を MeshConstants へ詰める。count が0なら照らさない。
+inline void ApplyLocalLightsToMeshConstants(MeshConstants& dst, std::uint32_t srvIndex, std::uint32_t count,
+                                            std::uint32_t cellsOffset, std::uint32_t indicesOffset,
+                                            double originX, double originZ, double cellSize, std::uint32_t side) {
+    dst.localLights[0] = count > 0 ? srvIndex : 0u;
+    dst.localLights[1] = count;
+    dst.localLights[2] = cellsOffset;
+    dst.localLights[3] = indicesOffset;
+    dst.localLightGrid[0] = static_cast<float>(originX);
+    dst.localLightGrid[1] = static_cast<float>(originZ);
+    dst.localLightGrid[2] = static_cast<float>(cellSize);
+    dst.localLightGrid[3] = static_cast<float>(side);
+}
+
+// ローカルライトの画面空間の遮蔽の入力。深度プリパスが今フレームに書かれたときだけ作る。
+struct LocalLightOcclusionFrame {
+    std::uint32_t depthSrvIndex = 0;  // 深度プリパスの深度のSRV絶対番号(0なら遮蔽なし)
+    std::uint32_t width = 0;          // 深度の大きさ(画素)
+    std::uint32_t height = 0;
+    std::uint32_t steps = 0;
+    std::uint32_t maxLights = 0;
+    std::uint32_t ditherSeed = 0;     // 0なら歩の始まりをずらさない
+    float maxDistance = 0.0f;
+    float thickness = 0.0f;
+    DepthLinearization linearization;
+};
+
+// 遮蔽をたどる値を MeshConstants へ詰める。
+inline void ApplyLocalLightOcclusionToMeshConstants(MeshConstants& dst, const LocalLightOcclusionFrame& frame) {
+    dst.localLightOcclusion[0] = frame.depthSrvIndex;
+    dst.localLightOcclusion[1] = (frame.width & 0xFFFFu) | (frame.height << 16);
+    dst.localLightOcclusion[2] = (frame.steps & 0xFFu) | (frame.maxLights << 8);
+    dst.localLightOcclusion[3] = frame.ditherSeed;
+    dst.localLightOcclusionParams[0] = frame.maxDistance;
+    dst.localLightOcclusionParams[1] = frame.thickness;
+    dst.localLightOcclusionParams[2] = frame.linearization.a;
+    dst.localLightOcclusionParams[3] = frame.linearization.b;
 }
 
 // 高さフォグの入力。密度・高さは RenderTuning の heightFog* と同じ意味と単位。

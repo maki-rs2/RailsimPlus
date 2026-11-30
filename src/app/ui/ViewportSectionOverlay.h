@@ -45,7 +45,7 @@ bool PickSectionBoundary(const std::vector<SectionBoundaryPoint>& points,
                          float screenX, float screenY, float pxRadius, std::size_t& outIndex);
 
 // 分割モード中の選択edgeについて、境界マーカー・選択区間のハイライト・分割位置
-// プレビューを背景ImDrawListへ描く。
+// プレビューをDebugDrawListへ描く。
 void DrawSectionOverlay(const EditorViewportContext& ctx, const rs::app::ViewProjResult& vpr);
 
 } // namespace rs::app

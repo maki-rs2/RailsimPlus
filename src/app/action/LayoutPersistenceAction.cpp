@@ -54,6 +54,7 @@ LayoutActionResult LayoutPersistenceAction::ApplyLayout(NormalizedLayout&& layou
                                                         const std::string& displayNameUtf8) {
     // 読込・新規・復元は別のレイアウトへ入れ替えるので、削除の控えは持ち越さない。
     deletedScene_.reset();
+    MarkLayoutScaleJob();
     const LayoutApplyRefs applyRefs{refs_.layoutSession, refs_.editor, refs_.sceneRegistry,
                                     refs_.gameClock, refs_.solarOverrides,
                                     refs_.sceneRenderer, refs_.camera, refs_.selector,
@@ -65,7 +66,7 @@ LayoutActionResult LayoutPersistenceAction::ApplyLayout(NormalizedLayout&& layou
         refs_.document.displayNameUtf8 = displayNameUtf8;
         refs_.document.Rebase(refs_.editor.DocumentRevision(), refs_.sceneRegistry.PersistentRevision());
         // 読込ではViewModeが変わらずEditorModeSignatureの比較で解除されないため、ここで解除する。
-        refs_.editor.ClearSelectionAndHover();
+        refs_.editor.ResetInteractionState();
         return result;
     } catch (...) {
         // 反映の途中で失敗すると、ライブ状態は前のレイアウトとも読込先とも言えない半端な状態になる。
@@ -75,7 +76,7 @@ LayoutActionResult LayoutPersistenceAction::ApplyLayout(NormalizedLayout&& layou
         refs_.document.displayNameUtf8.clear();
         refs_.document.Rebase(refs_.editor.DocumentRevision(), refs_.sceneRegistry.PersistentRevision());
         refs_.document.MarkEdited();
-        refs_.editor.ClearSelectionAndHover();
+        refs_.editor.ResetInteractionState();
         throw;
     }
 }
@@ -111,10 +112,7 @@ LayoutActionResult LayoutPersistenceAction::RunLoadLayout(const std::string& pat
         const std::string derivedRootUtf8 = extension == ".rs2"
             ? rs::platform_text::WideToUtf8(ResolveInstallRootFromFilePath(layoutPath).wstring())
             : std::string{};
-        const std::string executableDirectoryUtf8 =
-            rs::platform_text::WideToUtf8(UserSettings::ExecutableDirectory().wstring());
-        const std::vector<std::string> candidates = BuildPluginRootCandidates(
-            derivedRootUtf8, refs_.userSettings.pluginRoots, executableDirectoryUtf8);
+        const std::vector<std::string> candidates = PluginRootCandidates(derivedRootUtf8);
         NormalizedLayout normalized;
         rs::world::Guid loadedGuid = rs::world::NilGuid();
         size_t placementCount = 0;
@@ -176,14 +174,12 @@ LayoutActionResult LayoutPersistenceAction::RunNewLayout() {
         emptyScene.name = MakeNewSceneName(normalized.scenes);
         normalized.scenes.push_back(std::move(emptyScene));
         LayoutActionResult result = ApplyLayout(std::move(normalized), rs::world::GenerateGuid(), {}, {});
-        // 空のSceneはカメラを持たず位置と向きは今のまま残るので、視野角だけ既定へ戻す。
-        refs_.camera.fly.fieldOfView = FlyCamera{}.fieldOfView;
+        // 空のSceneはカメラを持たないので、位置・向き・視野角を初期状態(原点注視)へ戻す。
+        // 移動速度の倍率と描画距離はコントローラ側の設定で、ここでは変わらない。
+        refs_.camera.ResetActive();
         refs_.camera.SnapToTarget();
 
-        const std::string executableDirectoryUtf8 =
-            rs::platform_text::WideToUtf8(UserSettings::ExecutableDirectory().wstring());
-        const std::vector<std::string> candidates = BuildPluginRootCandidates(
-            {}, refs_.userSettings.pluginRoots, executableDirectoryUtf8);
+        const std::vector<std::string> candidates = PluginRootCandidates();
         EnsureDefaultPlacements(refs_.sceneRegistry, refs_.userSettings, candidates);
         // 敷設プラグインセットが空のときだけ、RailSim2で選択中だったプラグインを初期値にする。
         if (refs_.editor.layingSettings.defaultTrackPlugins.empty()) {
@@ -204,10 +200,12 @@ LayoutActionResult LayoutPersistenceAction::RunNewLayout() {
     }
 }
 
-std::vector<std::string> LayoutPersistenceAction::PluginRootCandidates() const {
+std::vector<std::string> LayoutPersistenceAction::PluginRootCandidates(
+    const std::string& derivedRootUtf8) const {
     const std::string executableDirectoryUtf8 =
         rs::platform_text::WideToUtf8(UserSettings::ExecutableDirectory().wstring());
-    return BuildPluginRootCandidates({}, refs_.userSettings.pluginRoots, executableDirectoryUtf8);
+    return BuildPluginRootCandidates(derivedRootUtf8, refs_.userSettings.pluginRoots,
+                                     executableDirectoryUtf8);
 }
 
 LayoutActionResult LayoutPersistenceAction::AddScene(const std::string& surfaceFolderUtf8) {
@@ -242,10 +240,7 @@ LayoutActionResult LayoutPersistenceAction::SaveRsl(const std::string& pathUtf8,
         if (error) return LayoutActionResult::Failure(LayoutActionStatus::FileWriteFailed, error.message());
 
         const std::string resolvedPathUtf8 = rs::platform_text::WideToUtf8(resolvedPath.wstring());
-        const std::string executableDirectoryUtf8 =
-            rs::platform_text::WideToUtf8(UserSettings::ExecutableDirectory().wstring());
-        const std::vector<std::string> candidates = BuildPluginRootCandidates(
-            {}, refs_.userSettings.pluginRoots, executableDirectoryUtf8);
+        const std::vector<std::string> candidates = PluginRootCandidates();
         RslPersistenceRefs persistenceRefs = MakePersistenceRefs(candidates);
         persistenceRefs.thumbnailBase64 = thumbnailBase64;
         LayoutActionResult saveResult = SaveRslLayout(resolvedPathUtf8, persistenceRefs);
@@ -294,10 +289,7 @@ LayoutActionResult LayoutPersistenceAction::WriteAutoRecoverySnapshot() {
         std::filesystem::create_directories(snapshotPath.parent_path(), error);
         if (error) return LayoutActionResult::Failure(LayoutActionStatus::FileWriteFailed, error.message());
         const std::string snapshotPathUtf8 = rs::platform_text::WideToUtf8(snapshotPath.wstring());
-        const std::string executableDirectoryUtf8 =
-            rs::platform_text::WideToUtf8(UserSettings::ExecutableDirectory().wstring());
-        const std::vector<std::string> candidates = BuildPluginRootCandidates(
-            {}, refs_.userSettings.pluginRoots, executableDirectoryUtf8);
+        const std::vector<std::string> candidates = PluginRootCandidates();
         const RslPersistenceRefs persistenceRefs = MakePersistenceRefs(candidates);
         LayoutActionResult result = SaveRslLayout(snapshotPathUtf8, persistenceRefs);
         if (!result.Ok()) return result;
@@ -333,7 +325,34 @@ void LayoutPersistenceAction::RequestRestoreRecovery(const AutoRecoveryCandidate
 bool LayoutPersistenceAction::HasPendingLoad() const { return pendingLoad_.has_value(); }
 
 bool LayoutPersistenceAction::IsLoading() const {
-    return pendingLoad_.has_value() || loadAppliedThisFrame_ || refs_.sceneRenderer.SyncJobActive();
+    return pendingLoad_.has_value() || loadAppliedThisFrame_ || refs_.sceneRenderer.LoadSettling();
+}
+
+bool LayoutPersistenceAction::IsLayoutLoading() const {
+    return pendingLoad_.has_value() || loadAppliedThisFrame_ || layoutJobPhase_ != LayoutJobPhase::None;
+}
+
+void LayoutPersistenceAction::MarkLayoutScaleJob() {
+    layoutJobPhase_ = LayoutJobPhase::AwaitingStart;
+    layoutJobWaitFrames_ = 0;
+}
+
+void LayoutPersistenceAction::UpdateLayoutJobPhase() {
+    constexpr int kMaxWaitFrames = 3;
+    const bool jobActive = refs_.sceneRenderer.LoadSettling();
+    switch (layoutJobPhase_) {
+    case LayoutJobPhase::None: break;
+    case LayoutJobPhase::AwaitingStart:
+        if (jobActive) {
+            layoutJobPhase_ = LayoutJobPhase::Running;
+        } else if (++layoutJobWaitFrames_ > kMaxWaitFrames) {
+            layoutJobPhase_ = LayoutJobPhase::None;
+        }
+        break;
+    case LayoutJobPhase::Running:
+        if (!jobActive) layoutJobPhase_ = LayoutJobPhase::None;
+        break;
+    }
 }
 
 void LayoutPersistenceAction::MarkPendingLoadIndicatorShown() {
@@ -342,6 +361,7 @@ void LayoutPersistenceAction::MarkPendingLoadIndicatorShown() {
 
 void LayoutPersistenceAction::TickPendingLoad() {
     loadAppliedThisFrame_ = false;
+    UpdateLayoutJobPhase();
     if (!pendingLoad_ || !pendingLoad_->indicatorShown) return;
     const PendingLayoutLoad pending = *pendingLoad_;
     pendingLoad_.reset();

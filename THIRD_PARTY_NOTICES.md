@@ -18,7 +18,6 @@ Railsim Plus(仮称)は GNU Lesser General Public License v2.1 のもとで配�
 | OpenAL Soft | 音声再生 | LGPL-2.0 | DLL(動的リンク) |
 | assimp | .x の読込 | BSD-3-Clause | 静的リンク |
 | RmlUi | UI | MIT | 静的リンク |
-| Dear ImGui | 開発用 UI | MIT | 静的リンク |
 | FreeType | フォント描画 | FreeType License(FTL)を選択 | 静的リンク |
 | DirectXTK12 / DirectXTex / DirectXMesh | DX12 補助・画像・メッシュ | MIT | 静的リンク |
 | nlohmann/json | JSON | MIT | ヘッダのみ |
@@ -30,17 +29,19 @@ Railsim Plus(仮称)は GNU Lesser General Public License v2.1 のもとで配�
 | WinPixEventRuntime | GPU 計測(PIX) | MIT | DLL |
 | Catch2 | テスト(配布物に含めない) | BSL-1.0 | - |
 
-各ライセンスの全文は、`licenses/` フォルダに1ファイルずつ置いている(ビルド時に取得したソースの `LICENSE` と、同梱フォントの `OFL.txt` のコピー)。配布物にもこのフォルダを同梱する。
+各ライセンスの全文は、`licenses/` フォルダに1ファイルずつ置いている(ビルド時に取得したソースの `LICENSE` と、内蔵フォントのライセンスのコピー)。配布物にもこのフォルダを同梱する。
 FreeType は FTL の全文、OpenAL Soft は本体の `COPYING` と同梱 pffft の `LICENSE` を置いている。依存のバージョンを上げたときは、全文が変わっていないか確認して差し替える。
 
 ## 素材
 
+フォント・標準の空・UI 文書と画像・UI 効果音は実行ファイルに内蔵している。UI 効果音の出典は、配布 ZIP の `licenses/UiSounds-CREDITS.md` に同梱する(ソースでは `assets/sounds/ui/CREDITS.md`)。
+
 | 素材 | 出典 | ライセンス |
 |---|---|---|
-| `assets/fonts/NotoSansJP-VariableFont_wght.ttf` | Google Fonts(Noto Sans JP) | SIL OFL 1.1(`assets/fonts/OFL.txt`) |
-| `assets/sky/Landscape.png` | Poly Haven「lilienstein」を加工 | CC0 |
-| `assets/ui/icons/` のうち Lucide 由来のアイコン(元データは `tools/ui/svg/`。`mode_train`・`mode_signal`・`radio_dot`・`toggle_knob`・`loading_train` は自作) | Lucide(lucide-icons/lucide)を白1色に加工 | ISC。一部は Feather 由来で MIT(`licenses/Lucide.txt`) |
-| `assets/ui/icons/loading_train.png` | 本プロジェクトでSVGを作図しInkscapeで書き出し(元データは `tools/ui/svg/loading_train.svg`) | 本プロジェクトと同じ(LGPL-2.1-only) |
-| `assets/sounds/ui/` の `click`・`toggle`・`tab_switch`・`confirm`・`node_place`・`delete`・`train_place`・`warning`(.wav) | Freesound の音を加工(作者と元の URL は `assets/sounds/ui/CREDITS.md`) | CC0 1.0 |
-| `assets/sounds/ui/shutter.wav`・`focus.wav` | Pixabay の音を加工(作者と元の URL は `assets/sounds/ui/CREDITS.md`) | Pixabay Content License。音声ファイル単体での再配布・販売は禁止 |
-| `assets/sounds/ui/error.wav` | 作者自作 | 本プロジェクトと同じ(LGPL-2.1-only) |
+| 内蔵フォント `NotoSansJP-VariableFont_wght.ttf` | Google Fonts(Noto Sans JP) | SIL OFL 1.1(`licenses/NotoSansJP-OFL.txt`) |
+| 標準の空の遠景 `Landscape.png` | Poly Haven「lilienstein」を加工 | CC0 |
+| UI アイコンのうち Lucide 由来のもの(`mode_train`・`mode_signal`・`radio_dot`・`toggle_knob`・`loading_train` は自作) | Lucide(lucide-icons/lucide)を白1色に加工 | ISC。一部は Feather 由来で MIT(`licenses/Lucide.txt`) |
+| UI アイコン `loading_train.png` | 本プロジェクトでSVGを作図しInkscapeで書き出し | 本プロジェクトと同じ(LGPL-2.1-only) |
+| UI 効果音 `click`・`toggle`・`tab_switch`・`confirm`・`node_place`・`delete`・`train_place`・`warning`(.wav) | Freesound の音を加工(作者と元の URL は効果音の出典に記載) | CC0 1.0 |
+| UI 効果音 `shutter.wav`・`focus.wav` | Pixabay の音を加工(作者と元の URL は効果音の出典に記載) | Pixabay Content License。音声ファイル単体での再配布・販売は禁止(公開リポジトリには含めない) |
+| UI 効果音 `error.wav` | 作者自作 | 本プロジェクトと同じ(LGPL-2.1-only) |

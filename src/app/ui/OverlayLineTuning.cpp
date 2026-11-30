@@ -18,31 +18,32 @@ OverlayLineTuning ParseEmbedded() {
         rs::embedded::kOverlayLineTuningJson, rs::embedded::kOverlayLineTuningJsonSize, "OverlayLineTuning",
         [](const nlohmann::json& root) {
             OverlayLineTuning tuning;
-            tuning.minWidthPx = root.value("minWidthPx", tuning.minWidthPx);
-            tuning.selectedWidthPx = root.value("selectedWidthPx", tuning.selectedWidthPx);
-            tuning.nodeLineWidthPx = root.value("nodeLineWidthPx", tuning.nodeLineWidthPx);
-            tuning.guideLineWidthPx = root.value("guideLineWidthPx", tuning.guideLineWidthPx);
-            tuning.sectionLineWidthPx = root.value("sectionLineWidthPx", tuning.sectionLineWidthPx);
-            tuning.nodeRadiusPx = root.value("nodeRadiusPx", tuning.nodeRadiusPx);
-            tuning.nodeHoverRadiusPx = root.value("nodeHoverRadiusPx", tuning.nodeHoverRadiusPx);
-            tuning.selectRingRadiusPx = root.value("selectRingRadiusPx", tuning.selectRingRadiusPx);
-            tuning.markerRadiusPx = root.value("markerRadiusPx", tuning.markerRadiusPx);
-            tuning.dragTipRadiusPx = root.value("dragTipRadiusPx", tuning.dragTipRadiusPx);
-            tuning.dotRadiusPx = root.value("dotRadiusPx", tuning.dotRadiusPx);
-            tuning.dotHoverRadiusPx = root.value("dotHoverRadiusPx", tuning.dotHoverRadiusPx);
-            tuning.snapCursorRadiusPx = root.value("snapCursorRadiusPx", tuning.snapCursorRadiusPx);
-            tuning.heightFootRadiusPx = root.value("heightFootRadiusPx", tuning.heightFootRadiusPx);
-            tuning.signalChevronSpacingM = root.value("signalChevronSpacingM", tuning.signalChevronSpacingM);
-            tuning.signalRangeUnderlayExtraPx = root.value("signalRangeUnderlayExtraPx", tuning.signalRangeUnderlayExtraPx);
-            tuning.signalMarkerHalfWidthM = root.value("signalMarkerHalfWidthM", tuning.signalMarkerHalfWidthM);
-            tuning.signalArrowLengthM = root.value("signalArrowLengthM", tuning.signalArrowLengthM);
-            tuning.signalArrowHeadM = root.value("signalArrowHeadM", tuning.signalArrowHeadM);
-            tuning.wirePointPickRadiusPx = root.value("wirePointPickRadiusPx", tuning.wirePointPickRadiusPx);
-            tuning.wireSpanPickRadiusPx = root.value("wireSpanPickRadiusPx", tuning.wireSpanPickRadiusPx);
-            tuning.dragStartDistancePx = root.value("dragStartDistancePx", tuning.dragStartDistancePx);
-            tuning.trainPlacementLineWidthPx = root.value("trainPlacementLineWidthPx", tuning.trainPlacementLineWidthPx);
-            tuning.trainPlacementHeadBarHalfWidthM = root.value("trainPlacementHeadBarHalfWidthM", tuning.trainPlacementHeadBarHalfWidthM);
-            tuning.trainPlacementLiftM = root.value("trainPlacementLiftM", tuning.trainPlacementLiftM);
+            rs::core::ReadFields(root, tuning,
+                "minWidthPx", &OverlayLineTuning::minWidthPx,
+                "selectedWidthPx", &OverlayLineTuning::selectedWidthPx,
+                "nodeLineWidthPx", &OverlayLineTuning::nodeLineWidthPx,
+                "guideLineWidthPx", &OverlayLineTuning::guideLineWidthPx,
+                "sectionLineWidthPx", &OverlayLineTuning::sectionLineWidthPx,
+                "nodeRadiusPx", &OverlayLineTuning::nodeRadiusPx,
+                "nodeHoverRadiusPx", &OverlayLineTuning::nodeHoverRadiusPx,
+                "selectRingRadiusPx", &OverlayLineTuning::selectRingRadiusPx,
+                "markerRadiusPx", &OverlayLineTuning::markerRadiusPx,
+                "dragTipRadiusPx", &OverlayLineTuning::dragTipRadiusPx,
+                "dotRadiusPx", &OverlayLineTuning::dotRadiusPx,
+                "dotHoverRadiusPx", &OverlayLineTuning::dotHoverRadiusPx,
+                "snapCursorRadiusPx", &OverlayLineTuning::snapCursorRadiusPx,
+                "heightFootRadiusPx", &OverlayLineTuning::heightFootRadiusPx,
+                "signalChevronSpacingM", &OverlayLineTuning::signalChevronSpacingM,
+                "signalRangeUnderlayExtraPx", &OverlayLineTuning::signalRangeUnderlayExtraPx,
+                "signalMarkerHalfWidthM", &OverlayLineTuning::signalMarkerHalfWidthM,
+                "signalArrowLengthM", &OverlayLineTuning::signalArrowLengthM,
+                "signalArrowHeadM", &OverlayLineTuning::signalArrowHeadM,
+                "wirePointPickRadiusPx", &OverlayLineTuning::wirePointPickRadiusPx,
+                "wireSpanPickRadiusPx", &OverlayLineTuning::wireSpanPickRadiusPx,
+                "dragStartDistancePx", &OverlayLineTuning::dragStartDistancePx,
+                "trainPlacementLineWidthPx", &OverlayLineTuning::trainPlacementLineWidthPx,
+                "trainPlacementHeadBarHalfWidthM", &OverlayLineTuning::trainPlacementHeadBarHalfWidthM,
+                "trainPlacementLiftM", &OverlayLineTuning::trainPlacementLiftM);
             return tuning;
         });
     tuning.minWidthPx = std::max(tuning.minWidthPx, 0.0f);

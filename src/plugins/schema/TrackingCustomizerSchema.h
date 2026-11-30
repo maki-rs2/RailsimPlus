@@ -2,7 +2,7 @@
 // TrackingCustomizerSchema.h - 架線に追従する可動部 TrackingMove / TrackingRotation の定義の型
 //
 // RailSim II の CTrackingMove / CTrackingRotation が読む customizer。
-// TrackingMove は StaticCustomizer の添字から実行時に参照する。TrackingRotation は値の保持のみ。
+// StaticCustomizer の添字から実行時に参照する。
 // 読み込みは ParseTrackingMove / ParseTrackingRotation(CustomizerParsers.h)。
 // TrackingRotation は、TrackingID 以外が必須かどうかは未確認。省略しても捨てず、既定値で持つ。
 //

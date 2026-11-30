@@ -11,22 +11,22 @@ namespace rs::render {
 SkyBodyModel LoadSkyBodyModel(const std::string& xPathUtf8, double modelScale) {
     SkyBodyModel model;
     if (xPathUtf8.empty()) {
-        model.error = "no model path";
+        model.error = "モデルのパスが空です";
         return model;
     }
     const rs::legacy_x::LoadResult loaded = rs::legacy_x::LoadXFileAssimp(rs::platform_text::Utf8ToWide(xPathUtf8));
     if (!loaded.ok || loaded.mesh.vertices.empty() || loaded.mesh.indices.empty() || loaded.mesh.materials.empty()) {
-        model.error = "cannot load " + xPathUtf8;
+        model.error = "モデルを読み込めません: " + xPathUtf8;
         return model;
     }
     const Material& material = loaded.mesh.materials[0];
     if (material.texturePath.empty()) {
-        model.error = "no texture in " + xPathUtf8;
+        model.error = "モデルにテクスチャがありません: " + xPathUtf8;
         return model;
     }
     model.image = LoadImageRGBA(material.texturePath);
     if (!model.image.ok) {
-        model.error = "cannot load texture " + material.texturePath;
+        model.error = "テクスチャを読み込めません: " + material.texturePath;
         return model;
     }
     model.vertices.reserve(loaded.mesh.vertices.size() * kSkyBodyVertexFloats);

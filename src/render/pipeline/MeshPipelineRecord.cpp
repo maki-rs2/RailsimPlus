@@ -86,8 +86,8 @@ void MeshPipeline::DrawInstancedSubmesh(ID3D12GraphicsCommandList* cmdList, Mesh
     // cbIndex==cbLimitになった後の後続パスで誤検知する)。
     if (cbIndex >= cbLimit) {
         if (!cbOverflowWarned_) {
-            spdlog::warn("[mesh] RecordInstancedMultiPart cb overflow: geometryKey={} submeshes={} "
-                         "recordedDraws={} cbCapacity={}; some draws skipped",
+            spdlog::warn("[mesh] RecordInstancedMultiPartの定数バッファが溢れたため、一部の描画を飛ばしました: geometryKey={} "
+                         "submeshes={} recordedDraws={} cbCapacity={}",
                          geometryKey_, geometry_.Submeshes().size(), cbIndex,
                          constantBuffer.Capacity(f));
             cbOverflowWarned_ = true;

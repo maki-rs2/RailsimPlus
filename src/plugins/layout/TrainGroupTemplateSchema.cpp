@@ -19,7 +19,7 @@ TrainTemplateEntry ParseTrainTemplate(const PiBlock& block) {
 } // namespace
 
 TrainGroupTemplateDef ParseTrainGroupTemplate(const rs::legacy_pi::PiDocument& doc,
-                                              std::vector<std::string>& warnings) {
+                                              std::vector<rs::core::LayoutWarning>& warnings) {
     TrainGroupTemplateDef out;
 
     const PiBlock* header = nullptr;
@@ -28,9 +28,9 @@ TrainGroupTemplateDef ParseTrainGroupTemplate(const rs::legacy_pi::PiDocument& d
         if (n.name == "DatafileHeader") header = &n;
         else if (n.name == "TrainGroupTemplate") group = &n;
     }
-    if (!header) warnings.push_back("DatafileHeader が見つかりません");
+    if (!header) warnings.push_back({"ファイルの先頭部分が欠けています", "DatafileHeader", false});
     if (!group) {
-        warnings.push_back("TrainGroupTemplate ブロックが見つかりません");
+        warnings.push_back({"編成テンプレートの定義がありません", "TrainGroupTemplate", false});
         return out;
     }
 

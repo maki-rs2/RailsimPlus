@@ -24,12 +24,20 @@ constexpr double kEntranceSignalMarginM = 0.001;
 // 車体の範囲がedgeの端に届いたとみなす許容[m]。
 constexpr double kEdgeEndToleranceM = 1e-3;
 
+// 距離順に並んだ信号の一覧(CollectSignalsAhead の結果)のうち、maxM までのもの。
+// 上限を変えて集め直した結果と同じになる(一覧は安定ソートで並んでいる)。
+std::vector<rs::world::SpeedSignalAhead> SignalsUpTo(const std::vector<rs::world::SpeedSignalAhead>& sorted,
+                                                     double maxM) {
+    const std::vector<rs::world::SpeedSignalAhead>::const_iterator end = std::upper_bound(
+        sorted.begin(), sorted.end(), maxM,
+        [](double m, const rs::world::SpeedSignalAhead& signal) { return m < signal.distanceM; });
+    return std::vector<rs::world::SpeedSignalAhead>(sorted.begin(), end);
+}
+
 // 先読みの範囲に入った信号が守る区間の終わり(その先の信号まで)の、走査開始位置からの距離[m]。
-// 範囲に信号が無ければ範囲そのまま。
+// 範囲に信号が無ければ範囲そのまま。signals は先読みの範囲(seekAheadM まで)の信号。
 double ClaimRangeM(const ConstGraphForScene& graphForScene, const rs::world::WarpLinkTable& warpTable,
-                   const rs::world::ForwardScanSpan& forwardSpan, double seekAheadM) {
-    const std::vector<rs::world::SpeedSignalAhead> signals = rs::world::CollectSignalsAhead(
-        graphForScene, forwardSpan, +1, rs::world::NilGuid(), seekAheadM);
+                   const std::vector<rs::world::SpeedSignalAhead>& signals, double seekAheadM) {
     if (signals.empty()) return seekAheadM;
     const rs::world::SpeedSignalAhead& last = signals.back();
     const rs::world::TrackGraph* graph = graphForScene(last.sceneIndex);
@@ -90,19 +98,19 @@ struct ClaimWindow {
     double toM = 0.0;
 };
 
+// signals は wideSpan の信号(区間の終わりまで)。
 ClaimWindow ComputeClaimWindow(const ConstGraphForScene& graphForScene,
                                const rs::world::WarpLinkTable& warpTable,
-                               const rs::world::ForwardScanSpan& wideSpan, double rangeM) {
+                               const rs::world::ForwardScanSpan& wideSpan,
+                               const std::vector<rs::world::SpeedSignalAhead>& signals) {
     ClaimWindow window;
     if (wideSpan.entries.empty()) return window;
     const rs::world::EdgeAheadAcrossScenes& head = wideSpan.entries.front();
     const rs::world::TrackGraph* headGraph = graphForScene(head.sceneIndex);
     if (headGraph != nullptr && headGraph->edgeToBlocks.contains(head.edge)) {
-        window.toM = rs::world::ContiguousBlockCoveredM(graphForScene, wideSpan);
+        window.toM = rs::world::ContiguousBlockCoveredM(wideSpan);
         return window;
     }
-    const std::vector<rs::world::SpeedSignalAhead> signals = rs::world::CollectSignalsAhead(
-        graphForScene, wideSpan, +1, rs::world::NilGuid(), rangeM);
     if (signals.empty()) return window;
     const rs::world::SpeedSignalAhead& first = signals.front();
     const rs::world::TrackGraph* graph = graphForScene(first.sceneIndex);
@@ -120,13 +128,12 @@ ClaimWindow ComputeClaimWindow(const ConstGraphForScene& graphForScene,
 
 // spanが通る単線区間ごとに、向きの予約の要求を返す。区間の入口の信号が止める位置になるよう、
 // 距離は入口の信号のすぐ先にする(信号が無ければ区間に入る位置)。farthestEndMには、
-// 区間の終わりまでの距離の上限を返す。
+// 区間の終わりまでの距離の上限を返す。signals は span の toM までの信号。
 std::vector<rs::world::PointClaim> CollectSectionClaims(
     const ConstGraphForScene& graphForScene, const rs::world::WarpLinkTable& warpTable,
-    const rs::world::ForwardScanSpan& span, double toM, double& farthestEndM) {
+    rs::world::SingleTrackSectionCache& sectionCache, const rs::world::ForwardScanSpan& span, double toM,
+    const std::vector<rs::world::SpeedSignalAhead>& signals, double& farthestEndM) {
     std::vector<rs::world::PointClaim> claims;
-    const std::vector<rs::world::SpeedSignalAhead> signals = rs::world::CollectSignalsAhead(
-        graphForScene, span, +1, rs::world::NilGuid(), toM);
     std::unordered_set<rs::world::Guid, rs::world::GuidHash> seenSections;
     std::unordered_set<rs::world::Guid, rs::world::GuidHash> coveredEdges;
     for (const rs::world::EdgeAheadAcrossScenes& entry : span.entries) {
@@ -134,8 +141,8 @@ std::vector<rs::world::PointClaim> CollectSectionClaims(
         if (coveredEdges.contains(entry.edge)) continue;
         const rs::world::TrackGraph* graph = graphForScene(entry.sceneIndex);
         if (graph == nullptr) continue;
-        const std::optional<rs::world::SingleTrackSection> section = rs::world::FindSingleTrackSection(
-            *graph, &warpTable, entry.sceneIndex, entry.edge, &coveredEdges);
+        const std::optional<rs::world::SingleTrackSection>& section =
+            sectionCache.Find(*graph, &warpTable, entry.sceneIndex, entry.edge, &coveredEdges);
         if (!section.has_value()) continue;
         if (!seenSections.insert(section->id).second) continue;
         rs::world::PointClaim claim;
@@ -159,7 +166,8 @@ std::vector<rs::world::PointClaim> CollectSectionClaims(
 // 車体が重なっている単線区間のid。
 std::unordered_set<rs::world::Guid, rs::world::GuidHash> BodySectionIds(
     const ConstGraphForScene& graphForScene, const rs::world::WarpLinkTable& warpTable,
-    const rs::sim::TrainOccupiedPath* occupiedPath, double trainLengthM) {
+    rs::world::SingleTrackSectionCache& sectionCache, const rs::sim::TrainOccupiedPath* occupiedPath,
+    double trainLengthM) {
     std::unordered_set<rs::world::Guid, rs::world::GuidHash> ids;
     if (occupiedPath == nullptr) return ids;
     std::unordered_set<rs::world::Guid, rs::world::GuidHash> coveredEdges;
@@ -167,8 +175,8 @@ std::unordered_set<rs::world::Guid, rs::world::GuidHash> BodySectionIds(
         if (coveredEdges.contains(edge)) return;
         const rs::world::TrackGraph* graph = graphForScene(sceneIndex);
         if (graph == nullptr) return;
-        const std::optional<rs::world::SingleTrackSection> section =
-            rs::world::FindSingleTrackSection(*graph, &warpTable, sceneIndex, edge, &coveredEdges);
+        const std::optional<rs::world::SingleTrackSection>& section =
+            sectionCache.Find(*graph, &warpTable, sceneIndex, edge, &coveredEdges);
         if (section.has_value()) ids.insert(section->id);
     };
     const std::vector<rs::world::OccupiedRangeAcrossScenes> body = rs::sim::OccupiedRangesFromPath(
@@ -191,8 +199,10 @@ std::unordered_set<rs::world::Guid, rs::world::GuidHash> RunRouteReservationPhas
     const rs::world::ForwardScanSpan& forwardSpan, double seekAheadM,
     const rs::world::NodeSlotOverride* slotOverride,
     const std::unordered_set<rs::world::Guid, rs::world::GuidHash>& blocksOccupiedByOthers,
-    double trainLengthM, double nowAbsSeconds) {
+    double trainLengthM, double nowAbsSeconds, rs::world::SingleTrackSectionCache* sectionCache) {
     std::unordered_set<rs::world::Guid, rs::world::GuidHash> denied;
+    rs::world::SingleTrackSectionCache localSectionCache;
+    rs::world::SingleTrackSectionCache& sections = sectionCache != nullptr ? *sectionCache : localSectionCache;
     const ConstGraphForScene constGraphForScene = [&graphForScene](size_t sceneIndex) {
         return static_cast<const rs::world::TrackGraph*>(graphForScene(sceneIndex));
     };
@@ -202,10 +212,14 @@ std::unordered_set<rs::world::Guid, rs::world::GuidHash> RunRouteReservationPhas
     }
 
     // 範囲に入った信号が守る区間の終わりまで、進路が通るポイントを求める。
-    double claimRangeM = ClaimRangeM(constGraphForScene, warpTable, forwardSpan, seekAheadM);
+    // 信号の一覧は先読みの全 edge を引くので、範囲ごとに1回だけ集め、短い範囲は距離で切って使う。
+    const std::vector<rs::world::SpeedSignalAhead> forwardSignals = rs::world::CollectSignalsAhead(
+        constGraphForScene, forwardSpan, +1, rs::world::NilGuid(), seekAheadM);
+    double claimRangeM = ClaimRangeM(constGraphForScene, warpTable, forwardSignals, seekAheadM);
     // 単線区間は、入口の向きと出口のポイントを1回の予約で取れるよう、区間の終わりまで範囲を広げる。
     double sectionEndM = 0.0;
-    CollectSectionClaims(constGraphForScene, warpTable, forwardSpan, seekAheadM, sectionEndM);
+    CollectSectionClaims(constGraphForScene, warpTable, sections, forwardSpan, seekAheadM, forwardSignals,
+                         sectionEndM);
     claimRangeM = std::clamp(std::max(claimRangeM, sectionEndM), seekAheadM,
                              std::max(seekAheadM, rs::world::kSpeedSignalForwardSearchM));
     rs::world::ForwardScanSpan scanned;
@@ -215,8 +229,12 @@ std::unordered_set<rs::world::Guid, rs::world::GuidHash> RunRouteReservationPhas
                                                          claimRangeM, slotOverride);
     }
     const rs::world::ForwardScanSpan& wideSpan = claimRangeM > seekAheadM ? scanned : forwardSpan;
+    const std::vector<rs::world::SpeedSignalAhead> signals =
+        claimRangeM > seekAheadM
+            ? rs::world::CollectSignalsAhead(constGraphForScene, wideSpan, +1, rs::world::NilGuid(), claimRangeM)
+            : forwardSignals;
     // 信号が守る区間のポイントだけ。分岐で入るポイントは、開通先を決めた範囲の中だけ。
-    const ClaimWindow window = ComputeClaimWindow(constGraphForScene, warpTable, wideSpan, claimRangeM);
+    const ClaimWindow window = ComputeClaimWindow(constGraphForScene, warpTable, wideSpan, signals);
     std::vector<rs::world::PointClaim> reachable = rs::world::CollectPointClaims(
         constGraphForScene, wideSpan, std::min(claimRangeM, window.toM));
     reachable.erase(std::remove_if(reachable.begin(), reachable.end(),
@@ -226,8 +244,10 @@ std::unordered_set<rs::world::Guid, rs::world::GuidHash> RunRouteReservationPhas
                                    }),
                     reachable.end());
     double ignoredEndM = 0.0;
+    const double sectionToM = std::min(claimRangeM, window.toM);
     for (const rs::world::PointClaim& claim : CollectSectionClaims(
-             constGraphForScene, warpTable, wideSpan, std::min(claimRangeM, window.toM), ignoredEndM)) {
+             constGraphForScene, warpTable, sections, wideSpan, sectionToM, SignalsUpTo(signals, sectionToM),
+             ignoredEndM)) {
         if (claim.distanceM >= window.fromM) reachable.push_back(claim);
     }
     for (rs::world::PointClaim& claim : reachable) {
@@ -269,7 +289,7 @@ std::unordered_set<rs::world::Guid, rs::world::GuidHash> RunRouteReservationPhas
     for (const rs::world::PointClaim& claim : claims) keep.insert(rs::sim::KeyOf(claim));
     const rs::sim::TrainOccupiedPath* occupiedPath = runtime.GroupOccupiedPath(trainId);
     const std::unordered_set<rs::world::Guid, rs::world::GuidHash> bodySections =
-        BodySectionIds(constGraphForScene, warpTable, occupiedPath, trainLengthM);
+        BodySectionIds(constGraphForScene, warpTable, sections, occupiedPath, trainLengthM);
     for (const rs::sim::HeldFace& face : ledger.HeldFaces(trainId)) {
         const bool touchesBody = face.key.face == rs::world::kSectionClaimFace
                                      ? bodySections.contains(face.key.node)
@@ -279,8 +299,6 @@ std::unordered_set<rs::world::Guid, rs::world::GuidHash> RunRouteReservationPhas
     ledger.ReleaseExcept(trainId, keep);
 
     // まだ取れていないポイントを区間に持つ信号を、この編成には停止にする。
-    const std::vector<rs::world::SpeedSignalAhead> signals = rs::world::CollectSignalsAhead(
-        constGraphForScene, wideSpan, +1, rs::world::NilGuid(), claimRangeM);
     for (const rs::world::PointClaim& claim : reachable) {
         if (ledger.Holds(trainId, claim)) continue;
         const std::vector<rs::world::SpeedSignalAhead>::const_iterator after = std::find_if(

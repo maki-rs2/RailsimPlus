@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -26,6 +28,7 @@ public:
 
     // 音声ファイルをidへ読み込む。同じidは置き換える。
     bool LoadSound(const std::string& id, const std::wstring& wavPath);
+    bool LoadSound(const std::string& id, std::span<const std::uint8_t> bytes, const std::string& label);
 
     // 読み込み済みidを単発再生する。pitchは[-1, 1]、panは[-1(左), 1(右)]。
     void PlaySound(const std::string& id, float volume = 1.0f, float pitch = 0.0f,
@@ -61,7 +64,11 @@ public:
 
 private:
     // OpenAL側が失われたとき、音源とバッファの管理を削除せずに空にする。
-    void DiscardPlacedAndWheelResources();
+    // デバイスが無効になったとき、OpenAL の資源を削除せずに手放す。
+    void DiscardDeviceResources();
+    void DiscardPlacedResources();
+    void DiscardWheelResources();
+    void DiscardBufferCache();
 
     AudioDeviceContext deviceContext_;
     AudioSourceManager sourceManager_;

@@ -28,7 +28,7 @@
 #include "RmlUiLayingEditorView.h"
 #include "RmlUiLayoutFilesView.h"
 #include "RmlUiLoadingView.h"
-#include "RmlUiMissingPluginsView.h"
+#include "RmlUiLoadProblemsView.h"
 #include "RmlUiPluginBrowserView.h"
 #include "RmlUiPluginRootsView.h"
 #include "RmlUiPluginSettingsView.h"
@@ -85,6 +85,7 @@ public:
     // toolOperationPendingは編集ツール側が判断した「取り消せる操作の途中か」。
     // ワークスペース表示時だけ呼ばれる想定。
     rs::app::workspace::BackResult Back(bool toolOperationPending);
+    void SetUiHidden(bool hidden) { shell_.SetUiHidden(hidden); }
     // モード切替はアイコン操作と同じWorkspaceShell::SelectMode経路を通す。
     void SelectMode(rs::app::workspace::WorkMode mode);
     // 鑑賞へ戻し、結果をデータモデルへ即時反映する。
@@ -109,6 +110,7 @@ public:
     RmlUiLayoutFilesView& LayoutFiles() { return layoutFiles_; }
     // レイアウト読込中の表示(同じデータモデルへ変数を足している)。
     RmlUiLoadingView& Loading() { return loading_; }
+    const RmlUiLoadingView& Loading() const { return loading_; }
     // 異常終了のあとの復元の画面(同じデータモデルへ変数とイベントを足している)。
     RmlUiRecoveryView& Recovery() { return recovery_; }
     const rs::world::Guid& PluginSettingsTarget() const;
@@ -149,7 +151,7 @@ public:
     // ゲーム設定ウィンドウの描画タブ(同じデータモデルへ変数とイベントを足している)。
     RmlUiRenderSettingsView& RenderSettings() { return renderSettings_; }
     // 見つからないプラグインの警告バッジと一覧ウィンドウ(同じデータモデルへ変数とイベントを足している)。
-    RmlUiMissingPluginsView& MissingPlugins() { return missingPlugins_; }
+    RmlUiLoadProblemsView& LoadProblems() { return loadProblems_; }
     // プラグイン設定パネルのスイッチ一覧(同じデータモデルへ変数とイベントを足している)。
     RmlUiPluginSettingsView& PluginSettings() { return pluginSettings_; }
     // 情景配置の矢印キーの回転刻みの入力欄(ブラウザの情景配置の設定にある。同じデータモデルへ足している)。
@@ -173,7 +175,7 @@ public:
         templateSave_.RegisterPopups(menu, dialog);
         formationList_.RegisterPopups(menu, dialog, templateSave_);
         trainInfoCard_.RegisterPopups(dialog);
-        missingPlugins_.RegisterPopups(dialog);
+        loadProblems_.RegisterPopups(dialog);
         diaPanel_.RegisterPopups(dialog);
         scenePanel_.RegisterPopups(dialog);
         gameSettings_.InputSettings().RegisterPopups(dialog);
@@ -207,7 +209,7 @@ private:
     RmlUiLayingSetView layingSet_;
     RmlUiPluginBrowserView pluginBrowser_;
     RmlUiPluginRootsView pluginRoots_;
-    RmlUiMissingPluginsView missingPlugins_;
+    RmlUiLoadProblemsView loadProblems_;
     RmlUiGameSettingsView gameSettings_;
     RmlUiRenderSettingsView renderSettings_;
     RmlUiLayoutFilesView layoutFiles_;

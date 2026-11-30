@@ -34,6 +34,7 @@ struct EdgeEditModel {
     bool hasWarp = false;
     bool warpPending = false;
     bool mergeAllowed = false;
+    bool warpAllowed = false;
     bool sectionHasBoundary = false;
     bool splitMode = false;
     bool mixedCantAuto = false;
@@ -72,7 +73,7 @@ void RmlUiEdgeEditView::RegisterModel(Rml::DataModelConstructor& c) {
         MEMBER(visible); MEMBER(multi); MEMBER(mixedSpeed); MEMBER(speedEnabled); MEMBER(mixedCantAuto); MEMBER(mixedCantMax);
         MEMBER(hasCantMid); MEMBER(hasTransition);
         MEMBER(hasEdge); MEMBER(sectionHasBoundary); MEMBER(splitMode);
-        MEMBER(centerline); MEMBER(hasNode); MEMBER(hasWarp); MEMBER(warpPending); MEMBER(mergeAllowed);
+        MEMBER(centerline); MEMBER(hasNode); MEMBER(hasWarp); MEMBER(warpPending); MEMBER(mergeAllowed); MEMBER(warpAllowed);
         MEMBER(cantAuto); MEMBER(showCantAutoMax); MEMBER(cantAutoDisabled); MEMBER(heading); MEMBER(speed);
         MEMBER(cantMax); MEMBER(cantA); MEMBER(cantB); MEMBER(cantMid); MEMBER(cantRatio); MEMBER(count);
         MEMBER(transition); MEMBER(transitionLength); MEMBER(speedPlaceholder); MEMBER(cantMaxPlaceholder);
@@ -103,6 +104,7 @@ void RmlUiEdgeEditView::Refresh() {
     next.hasWarp = node.hasWarpLink;
     next.warpPending = node.hasWarpPending;
     next.mergeAllowed = node.mergeRefusal == rs::world::EdgeMergeRefusal::None;
+    next.warpAllowed = node.warpAllowed;
     next.multi = v.selectedCount > 1;
     next.mixedSpeed = v.speedLimitMixed;
     next.speedEnabled = v.speedLimitMixed || v.speedLimit >= 0.0f;
@@ -139,7 +141,7 @@ void RmlUiEdgeEditView::Refresh() {
     bool changed = false;
 #define UPDATE(name) if (!(model_->name == next.name)) { model_->name = next.name; changed = true; }
     UPDATE(visible); UPDATE(hasEdge); UPDATE(sectionHasBoundary); UPDATE(splitMode);
-    UPDATE(centerline); UPDATE(hasNode); UPDATE(hasWarp); UPDATE(warpPending); UPDATE(mergeAllowed);
+    UPDATE(centerline); UPDATE(hasNode); UPDATE(hasWarp); UPDATE(warpPending); UPDATE(mergeAllowed); UPDATE(warpAllowed);
     UPDATE(multi); UPDATE(mixedSpeed); UPDATE(speedEnabled); UPDATE(mixedCantAuto); UPDATE(mixedCantMax);
     UPDATE(cantAuto); UPDATE(showCantAutoMax); UPDATE(cantAutoDisabled); UPDATE(heading); UPDATE(speed);
     UPDATE(cantMax); UPDATE(cantA); UPDATE(cantB); UPDATE(cantMid); UPDATE(cantRatio); UPDATE(count);
@@ -186,10 +188,10 @@ void RmlUiEdgeEditView::OnAction(Rml::Event& event, const Rml::VariantList& args
             if (ParseFloatText(value(), parsed)) action.SetSpeedLimit(parsed);
         }
         else if (key == "speed_toggle") {
-            const bool enabled = element && element->HasAttribute("checked");
+            const bool enabled = IsChecked(element);
             action.SetSpeedLimit(enabled ? 0.0f : -1.0f);
         }
-        else if (key == "cant_auto") action.SetCantAuto(element && element->HasAttribute("checked"));
+        else if (key == "cant_auto") action.SetCantAuto(IsChecked(element));
         else if (key == "cant_max") {
             float parsed = 0.0f;
             if (ParseFloatText(value(), parsed)) action.SetCantAutoMax(static_cast<float>(initial.CantFromMm(parsed)));

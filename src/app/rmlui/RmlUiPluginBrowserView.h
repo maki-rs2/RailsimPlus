@@ -5,7 +5,7 @@
 // RmlUiLayingEditorViewと同じ形で、RmlUiWorkspaceViewが
 // メンバとして持ち、CreateDataModelの中でRegisterModelを呼んで同じデータモデルへ変数とイベントを足す。
 // 画面の状態(タブ・検索・絞り込み・窓の範囲の計算)はRmlUi非依存のPluginBrowserState側にあり、
-// ここは結線だけを受け持つ。操作はActionを通す(ImGui版と共用)。
+// ここは結線だけを受け持つ。操作はActionを通す。
 //
 // DOMについて: 変数の反映はデータバインディングで行い、DOMへは書き込まない。Refreshが
 // DOMから読むのは、グリッド(id="browser-grid")のスクロール位置・見えている高さと、描かれた
@@ -45,6 +45,7 @@ namespace rs::app {
 class PluginSelector;
 class SceneRenderer;
 class ToastQueue;
+class Localization;
 struct UserSettingsData;
 } // namespace rs::app
 
@@ -70,7 +71,7 @@ public:
     void Attach(plugin_browser::PluginBrowserService& service, rs::editor::Editor& editor,
                 PluginSelector& selector, UserSettingsData& userSettings, SceneRenderer& sceneRenderer,
                 rs::world::SceneRegistry& sceneRegistry, bool& sceneryContinuous, bool& scenerySnapToRail,
-                const rs::editor::PlacePreview& preview, ToastQueue& queue);
+                const rs::editor::PlacePreview& preview, ToastQueue& queue, const Localization& localization);
 
     // データモデルの構築中(RmlUiWorkspaceView::CreateDataModel)に呼び、変数とイベントを登録する。
     void RegisterModel(Rml::DataModelConstructor& constructor);
@@ -85,7 +86,8 @@ public:
     void ObserveTextureLoads(double totalMs, std::size_t count) { images_.ObserveTextureLoads(totalMs, count); }
 
 private:
-    void RefreshSortAndFilter(bool hasSetProfile);
+    void RefreshSort();
+    void RefreshFilter(bool hasSetProfile);
     void RefreshTabs();
     void RefreshCards(Rml::ElementDocument& document);
     void RefreshDetail();
@@ -93,7 +95,7 @@ private:
     void RefreshStatus();
 
     void OnSelectTab(const Rml::VariantList& arguments);
-    // 開いている種別に合わせて、配置物の追加/移動モードと架線の接続/切断モードを切り替える。
+    // 開いている種類に合わせて、配置物の追加/移動モードと架線の接続/切断モードを切り替える。
     void EnterTrackPlacementMode(std::optional<plugin_browser::BrowserKind> kind);
     void ApplyTabPlacementMode(const plugin_browser::BrowserTab& tab);
     void OnSearch(Rml::Event& event);
@@ -117,12 +119,13 @@ private:
     const rs::editor::PlacePreview* preview_ = nullptr;
     PluginSelector* selector_ = nullptr;
     UserSettingsData* userSettings_ = nullptr;
-    // 情景配置の連続配置の持ち主(ImGui版と同じSceneryPlacementUiState::continuousPlacement)。参照だけを持つ。
+    // 情景配置の連続配置の持ち主(SceneryPlacementUiState::continuousPlacement)。参照だけを持つ。
     bool* continuousPlacement_ = nullptr;
     bool* snapToRail_ = nullptr;
     SceneRenderer* sceneRenderer_ = nullptr; // 信号プラグインの速度表(station.json)の取得口
     rs::world::SceneRegistry* sceneRegistry_ = nullptr;
     ToastQueue* toastQueue_ = nullptr;
+    const Localization* localization_ = nullptr;
     Rml::DataModelHandle modelHandle_;
     std::unique_ptr<PluginBrowserModel> model_;
     // レールのセットに入っているかの覚え書き(カードごとに毎フレームSamePluginPathを呼ばないため)。

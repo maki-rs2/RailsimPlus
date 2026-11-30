@@ -197,7 +197,7 @@ void PlacedSoundSourcePool::Sync(const std::vector<PlacedSoundRequest>& requests
         ALuint source = 0;
         alGenSources(1, &source);
         if (alGetError() != AL_NO_ERROR) {
-            spdlog::error("[audio] OpenAL source creation failed for placed sound");
+            spdlog::error("[audio] 配置サウンドのOpenALソースの作成に失敗しました");
             continue;
         }
         alSourcei(source, AL_BUFFER, static_cast<ALint>(buffer));
@@ -224,7 +224,7 @@ void PlacedSoundSourcePool::Sync(const std::vector<PlacedSoundRequest>& requests
         if (offsetSeconds > 0.0) alSourcef(source, AL_SEC_OFFSET, static_cast<float>(offsetSeconds));
         alSourcePlay(source);
         if (alGetError() != AL_NO_ERROR) {
-            spdlog::error("[audio] placed sound playback failed");
+            spdlog::error("[audio] 配置サウンドの再生に失敗しました");
             alDeleteSources(1, &source);
             continue;
         }

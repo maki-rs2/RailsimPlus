@@ -158,20 +158,20 @@ bool UpdateChecker::Request(UserSettingsData& settings, bool manual) {
                                        ? UpdateCheckState::Available : UpdateCheckState::Current;
                 }
             } catch (const std::exception& error) {
-                spdlog::warn("[update] Check failed: {}", error.what());
+                spdlog::warn("[update] 更新の確認に失敗しました: {}", error.what());
             }
-            if (result.state == UpdateCheckState::Failed) spdlog::warn("[update] Could not check releases");
+            if (result.state == UpdateCheckState::Failed) spdlog::warn("[update] リリースの確認に失敗しました");
             const std::lock_guard<std::mutex> lock(mutex_);
             pending_ = std::move(result);
         });
     } catch (const std::exception& error) {
-        spdlog::warn("[update] Could not start check: {}", error.what());
+        spdlog::warn("[update] 更新の確認を開始できませんでした: {}", error.what());
         state_ = UpdateCheckState::Failed;
         return false;
     }
     state_ = UpdateCheckState::Checking;
     settings.lastUpdateCheckTime = now;
-    SaveUserSettingsOrWarn(settings, "Failed to save update check time.");
+    SaveUserSettingsOrWarn(settings, "ユーザー設定の保存に失敗しました(更新確認の時刻)");
     return true;
 #else
     return false;
@@ -194,7 +194,7 @@ std::string UpdateChecker::DownloadUrl() const {
 void UpdateChecker::OpenDownloadPage() const {
 #ifdef _WIN32
     if (state_ == UpdateCheckState::Available && !rs::platform_net::OpenHttpsUrl(DownloadUrl())) {
-        spdlog::warn("[update] Could not open download page");
+        spdlog::warn("[update] ダウンロードページを開けませんでした");
     }
 #endif
 }

@@ -29,10 +29,9 @@ body {
     min-width: 280dp;
 }
 
-/* システムスイッチが多いときは、高さに上限を付けて縦にスクロールする(スイッチ一覧と同じ上限)。 */
+/* システムスイッチが多いときは、小窓の高さの上限に合わせて縦にスクロールする。 */
 .viewer-settings-body {
     flex: 1 1 auto;
     min-height: 0dp;
-    max-height: var(--plugin-settings-body-max-height);
     overflow-y: auto;
 }

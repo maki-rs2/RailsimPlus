@@ -44,8 +44,11 @@ void RailLinkOverlay::SetEffectiveNode(const Guid& node, const TrackNode& effect
 }
 
 const TrackNode* FindLinkNode(const TrackGraph& graph, const Guid& node) {
-    const auto overlayIt = graph.railLinkOverlay.effectiveNodes.find(node);
-    if (overlayIt != graph.railLinkOverlay.effectiveNodes.end()) return &overlayIt->second;
+    // 上書きはふつう空なので、空なら引かない(走査の1歩ごとに呼ばれる)。
+    if (!graph.railLinkOverlay.effectiveNodes.empty()) {
+        const auto overlayIt = graph.railLinkOverlay.effectiveNodes.find(node);
+        if (overlayIt != graph.railLinkOverlay.effectiveNodes.end()) return &overlayIt->second;
+    }
     const auto it = graph.nodes.find(node);
     return it == graph.nodes.end() ? nullptr : &it->second;
 }
@@ -58,6 +61,7 @@ TrackNode* FindLinkNodeMutable(TrackGraph& graph, const Guid& node) {
 }
 
 Guid LinkNodeOfEnd(const TrackGraph& graph, const TrackEdge& edge, int end) {
+    if (graph.railLinkOverlay.linkNodeOverrides.empty()) return EdgeLinkNode(edge, end);
     const auto it = graph.railLinkOverlay.linkNodeOverrides.find(RailLinkEnd{edge.guid, end});
     return it == graph.railLinkOverlay.linkNodeOverrides.end() ? EdgeLinkNode(edge, end) : it->second;
 }

@@ -20,10 +20,18 @@ float SceneryYawAction::RotateYawDeg(float yawDeg, int steps, float stepDeg) {
 
 bool SceneryYawAction::UpdateKeys(bool active, bool leftHeld, bool rightHeld, double dtSeconds,
                                   float stepDeg, float& yawDeg) {
+    double yaw = yawDeg;
+    if (!UpdateKeys(active, leftHeld, rightHeld, dtSeconds, stepDeg, yaw)) return false;
+    yawDeg = RotateYawDeg(static_cast<float>(yaw), 0, stepDeg);
+    return true;
+}
+
+bool SceneryYawAction::UpdateKeys(bool active, bool leftHeld, bool rightHeld, double dtSeconds,
+                                  float stepDeg, double& yawDeg) {
     const int direction = (active && leftHeld != rightHeld) ? (rightHeld ? 1 : -1) : 0;
     const int steps = stepper_.Update(direction, dtSeconds);
     if (steps == 0 || stepDeg <= 0.0f) return false;
-    yawDeg = RotateYawDeg(yawDeg, steps, stepDeg);
+    yawDeg += static_cast<double>(steps) * stepDeg;
     return true;
 }
 

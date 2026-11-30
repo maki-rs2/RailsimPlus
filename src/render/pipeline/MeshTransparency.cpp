@@ -57,7 +57,7 @@ bool MeshTransparency::BuildFrameBuffers(UINT f) {
     if (!matDataBuf_[f]) return false;
     D3D12_RANGE noRead = {0, 0};
     if (FAILED(matDataBuf_[f]->Map(0, &noRead, reinterpret_cast<void**>(&matDataMapped_[f])))) {
-        spdlog::error("[mesh] 半透明材質バッファのMapに失敗しました frame={}", f);
+        spdlog::error("[mesh] 半透明材質バッファのMapに失敗しました(frame={})", f);
         ReleaseFrameBuffers(f);
         return false;
     }
@@ -69,7 +69,7 @@ bool MeshTransparency::BuildFrameBuffers(UINT f) {
     transIb_[f] = makeUploadBuf(transIbBytes);
     if (!transIb_[f]) return false;
     if (FAILED(transIb_[f]->Map(0, &noRead, reinterpret_cast<void**>(&transIbMapped_[f])))) {
-        spdlog::error("[mesh] 半透明索引バッファのMapに失敗しました frame={}", f);
+        spdlog::error("[mesh] 半透明索引バッファのMapに失敗しました(frame={})", f);
         ReleaseFrameBuffers(f);
         return false;
     }
@@ -80,7 +80,7 @@ bool MeshTransparency::BuildFrameBuffers(UINT f) {
     triMatBuf_[f] = makeUploadBuf(triMatBytes);
     if (!triMatBuf_[f]) return false;
     if (FAILED(triMatBuf_[f]->Map(0, &noRead, reinterpret_cast<void**>(&triMatMapped_[f])))) {
-        spdlog::error("[mesh] 三角形材質バッファのMapに失敗しました frame={}", f);
+        spdlog::error("[mesh] 三角形材質バッファのMapに失敗しました(frame={})", f);
         ReleaseFrameBuffers(f);
         return false;
     }
@@ -104,7 +104,7 @@ void MeshTransparency::ApplyPreservedFrame(UINT frame) {
     if (transparentTris_.empty()) return;
     if (!BuildFrameBuffers(frame)) {
         ReleaseFrameBuffers(frame); // 途中まで作ったものを残さない(FrameReadyがfalseになり描かれない)
-        spdlog::warn("[mesh] 半透明バッファを作れません frame={}", frame);
+        spdlog::warn("[mesh] 半透明バッファの作成に失敗しました(frame={})", frame);
         return;
     }
     transContentDirty_[frame] = true;

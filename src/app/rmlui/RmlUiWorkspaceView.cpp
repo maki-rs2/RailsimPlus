@@ -80,6 +80,7 @@ struct WorkspaceViewModel {
     bool modalVisible = false;
     bool bottomBarVisible = false;
     bool cabinView = false; // 運転台視点中(戻るボタンを出す)
+    bool spectating = false; // 鑑賞画面(不足プラグインのバッジを出す画面)
     Rml::String bannerTitle;
     Rml::String bannerIcon; // バナーのモード名の左に出すアイコン(下部バーのモードボタンと同じ素材)
     Rml::String operationHint; // 右下の操作説明(出さないときは空)
@@ -121,6 +122,7 @@ void FillFromSnapshot(const WorkspaceSnapshot& snapshot, const std::vector<rs::a
     vm.bottomBarVisible = snapshot.bottomBarVisible;
     vm.modalVisible = snapshot.modalVisible;
     vm.cabinView = snapshot.cabinView;
+    vm.spectating = snapshot.screen == rs::app::workspace::Screen::Spectate;
     vm.operationHint = rs::app::workspace::OperationHintFor(snapshot);
     vm.operationHintLabel = rs::app::workspace::OperationHintLabelFor(snapshot);
     vm.operationHintItems.clear();
@@ -197,7 +199,7 @@ void RegisterViewModelTypes(Rml::DataModelConstructor& constructor) {
 
 RmlUiWorkspaceView::RmlUiWorkspaceView()
     : toastQueue_(rs::app::ToastTuning::Embedded()), layingSet_(toastQueue_), gameSettings_(toastQueue_), renderSettings_(toastQueue_),
-      templateSave_(toastQueue_), trainTab_(toastQueue_), signalPanel_(toastQueue_), diaPanel_(toastQueue_), scenePanel_(toastQueue_), cameraScreen_(toastQueue_),
+      templateSave_(toastQueue_), signalPanel_(toastQueue_), diaPanel_(toastQueue_), scenePanel_(toastQueue_), cameraScreen_(toastQueue_),
       timeControl_(toastQueue_), helpWindow_(toastQueue_), snapshot_(shell_.Snapshot()),
       viewModel_(std::make_unique<WorkspaceViewModel>()) {}
 RmlUiWorkspaceView::~RmlUiWorkspaceView() = default;
@@ -210,6 +212,7 @@ bool RmlUiWorkspaceView::CreateDataModel(Rml::Context& context) {
     constructor.Bind("bannerVisible", &viewModel_->bannerVisible);
     constructor.Bind("bottomBarVisible", &viewModel_->bottomBarVisible);
     constructor.Bind("cabinView", &viewModel_->cabinView);
+    constructor.Bind("spectating", &viewModel_->spectating);
     constructor.Bind("modalVisible", &viewModel_->modalVisible);
     constructor.Bind("bannerTitle", &viewModel_->bannerTitle);
     constructor.Bind("bannerIcon", &viewModel_->bannerIcon);
@@ -230,7 +233,7 @@ bool RmlUiWorkspaceView::CreateDataModel(Rml::Context& context) {
     layingSet_.RegisterModel(constructor);
     pluginBrowser_.RegisterModel(constructor);
     pluginRoots_.RegisterModel(constructor);
-    missingPlugins_.RegisterModel(constructor);
+    loadProblems_.RegisterModel(constructor);
     gameSettings_.RegisterModel(constructor);
     renderSettings_.RegisterModel(constructor);
     layoutFiles_.RegisterModel(constructor);
@@ -264,7 +267,8 @@ void RmlUiWorkspaceView::Tick(double deltaSeconds) {
     scenePanel_.Refresh();
     cameraScreen_.Refresh(deltaSeconds);
     timeControl_.Refresh();
-    toastQueue_.Advance(deltaSeconds);
+    // 読み込み画面の間は通知を隠し(RML側)、表示時間も進めない。読み込み中に出た通知は、読み込みが終わってから見える。
+    if (!loading_.Visible()) toastQueue_.Advance(deltaSeconds);
     toastView_.Refresh(toastQueue_);
 }
 
@@ -341,8 +345,7 @@ void RmlUiWorkspaceView::RefreshViewModel() {
     snapshot_ = shell_.Snapshot();
     if (modelHandle_) diaPanel_.SetActive(snapshot_.InWorkMode() && snapshot_.workMode == WorkMode::Dia);
     if (modelHandle_) {
-        templateSave_.SetActive(snapshot_.InWorkMode() && snapshot_.workMode == WorkMode::Rail,
-                                snapshot_.InWorkMode() && snapshot_.workMode == WorkMode::Train);
+        templateSave_.SetActive(snapshot_.InWorkMode() ? std::optional<WorkMode>(snapshot_.workMode) : std::nullopt);
         scenePanel_.SetActive(workspace::GetScreenLayout(snapshot_.screen).hasScenePanel);
         cameraScreen_.SetActive(workspace::GetScreenLayout(snapshot_.screen).hasCameraScreen);
         timeControl_.SetVisible(snapshot_.bottomBarVisible);

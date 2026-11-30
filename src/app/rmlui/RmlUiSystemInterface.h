@@ -64,6 +64,7 @@ public:
     explicit RmlUiSystemInterface(HWND windowHandle);
 
     double GetElapsedTime() override;
+    void JoinPath(Rml::String& translatedPath, const Rml::String& documentPath, const Rml::String& path) override;
     void SetClipboardText(const Rml::String& text) override;
     void GetClipboardText(Rml::String& text) override;
     void ActivateKeyboard(Rml::Vector2f caretPosition, float lineHeight) override;

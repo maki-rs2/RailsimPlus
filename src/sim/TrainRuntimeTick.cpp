@@ -124,8 +124,7 @@ bool TrainRuntime::TickGroup(const std::function<rs::world::TrackGraph*(size_t)>
     return TickGroup(graphForScene, warpTable, currentSceneIndex, dt, trainId, leadPosition,
                      maxVelocityKmh, maxAccelerationKmhPerS, maxDecelerationKmhPerS, outHead,
                      outDsMeters, outSceneIndex, occupiedBlocks, kNoTags, rs::world::NilGuid(),
-                     0.0, kNoPreviousBlocks,
-                     nullptr);
+                     0.0, kNoPreviousBlocks);
 }
 
 bool TrainRuntime::TickGroup(const std::function<rs::world::TrackGraph*(size_t)>& graphForScene,
@@ -138,8 +137,7 @@ bool TrainRuntime::TickGroup(const std::function<rs::world::TrackGraph*(size_t)>
                                const std::vector<int>& trainTagIds,
                                const rs::world::Guid& formationId, double nowAbsSeconds,
                                const std::unordered_set<rs::world::Guid, rs::world::GuidHash>&
-                                   previousOccupiedBlocks,
-                               const rs::world::ForwardScanSpan* forwardSpan) {
+                                   previousOccupiedBlocks) {
     const std::map<TrainId, RunningTrain>::iterator runIt = runningGroups_.find(trainId);
     if (runIt == runningGroups_.end()) return false;
 
@@ -183,7 +181,7 @@ bool TrainRuntime::TickGroup(const std::function<rs::world::TrackGraph*(size_t)>
 
     // "_ACCEL"用の加減速度[m/h/s](RailSim II 仕様の単位)を、速度の絶対値のtick間差分から
     // 算出する(丸めなし。丸めは書き込み側=PluginSessionで行う)。
-    const double newSpeedKmh = rs::core::MetersPerSecondToKilometersPerHour(kin.speed);
+    const double newSpeedKmh = rs::core::MsToKmh(kin.speed);
     if (dt > 0.0) {
         running.accelMhPerS =
             (std::fabs(newSpeedKmh) - std::fabs(running.prevSpeedKmh)) * 1000.0 / dt;

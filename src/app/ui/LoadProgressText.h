@@ -1,5 +1,5 @@
 //
-// LoadProgressText.h - レイアウト読込の進捗表示に使う文言(ImGui版とRmlUi版で同じものを使う)
+// LoadProgressText.h - レイアウト読込の進捗表示に使う文言
 //
 #pragma once
 
@@ -15,6 +15,9 @@ namespace rs::app {
 
 // 読込の予約から、読込ジョブが始まるまでの間に出す文言。
 inline constexpr const char* kLoadPendingKey = "layout.loading.pending";
+
+// 起動時に開くプラグインを読み込んでいる間に出す文言。
+inline constexpr const char* kStartupPluginLoadingKey = "plugin.loading.startup";
 
 // 読込ジョブの段階ごとの文言。プリフェッチはワーカースレッドでのファイル読込、パス1は全個体の走査、
 // パス2とファイナライズはロードとアップロードそのものなので、後ろの2つは同じ文言にする。

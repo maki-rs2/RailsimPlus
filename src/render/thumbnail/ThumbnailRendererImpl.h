@@ -24,12 +24,15 @@ struct ThumbnailRenderer::Impl {
         if (fenceEvent) CloseHandle(fenceEvent);
     }
 
-    bool CreateQueueAndSync();
+    bool CreateQueue();
+    bool CreateCommandResources();
+    bool CreateSyncResources();
     bool CreateTargets();
     bool CreateHdrTarget();
     bool CreateBuffer(D3D12_HEAP_TYPE heapType, D3D12_RESOURCE_STATES state, UINT64 size,
                       ComPtr<ID3D12Resource>& out);
-    bool CreateSrvHeapAndPipeline(const MeshPipelineSharedState& shared);
+    bool CreateSrvHeap();
+    bool CreatePipeline(const MeshPipelineSharedState& shared);
     // 固定の環境光(大気LUT+IBL)を1回だけ作る。失敗しても撮影は続けられる(環境光なしで描く)。
     void GenerateEnvironment();
 

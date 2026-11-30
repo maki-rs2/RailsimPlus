@@ -13,7 +13,7 @@
 
 namespace rs::render {
 
-// 1ブロックの大きさ。D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT(64KB)と同じ値で、
+// 1ブロックの大きさ。リソース配置の既定アラインメント(64KB)と同じ値で、
 // 配置リソースのオフセットはこの倍数にする必要がある。
 constexpr uint64_t kUploadHeapBlockBytes = 65536;
 

@@ -29,7 +29,7 @@ void WarnEdgeEndMismatches(const TrackGraph& graph, const char* where) {
     const std::vector<rs::world::EdgeEndMismatch> mismatches =
         rs::world::FindEdgeEndMismatches(graph);
     for (const rs::world::EdgeEndMismatch& m : mismatches)
-        spdlog::warn("[edge-end] {}: edge端がノード姿勢と不一致 ({}側 位置{:.5f}m 向き{:.4f}度)",
+        spdlog::warn("[edge_end] {}: edge端がノード姿勢と一致しません({}側 位置{:.5f}m 向き{:.4f}度)",
                      where, m.atStart ? "始点" : "終点", m.positionErrorM, m.directionErrorDeg);
 }
 #else

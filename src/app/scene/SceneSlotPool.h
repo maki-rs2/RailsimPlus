@@ -22,6 +22,7 @@
 #include "StaticInstanceKey.h"
 #include "TrainPickBox.h"
 #include "../../plugins/load/TrainAssembly.h"
+#include "../../plugins/load/runtime/LabeledFrameResolver.h"
 #include "../../sim/TrainKinematics.h"
 #include "../../core/Math.h"
 #include "../../render/pipeline/MeshPipeline.h"
@@ -96,17 +97,16 @@ public:
         bool carGpuMeshUploadFailed = false;
     };
 
-    // category==Sceneryのみ有効。Tick()が最新のswitch/mover解決済みパーツワールドを
-    // session.plugin.assemblyMeshの「コピー」へBakeStaticPartWorldsで焼き込み、AABBを
-    // ここへ更新する。Tick()の配置・グラフ・可動部の不変スキップが成立する間は
-    // このキャッシュも使い回す。焼き込み前の生
-    // assemblyMeshはパーツがローカル原点付近に重なった状態のため、これに
-    // 直接computeAabb()するとパーツ多数のオブジェクトで実寸と大きくズレた
-    // AABBになる。Tick()側は
-    // assemblyMesh自体を実行時にgPartWorld適用して描画するため、コピー側
-    // にのみ焼き込み、slot.session.plugin.assemblyMesh本体は変更しない。
+    // category==Sceneryのみ有効。Tick()は最新のswitch/mover解決済みパーツ行列を覚え、
+    // 箱は使う側が EnsureSceneryPickAabb() でパーツ行列を焼き込んで作る(全頂点を走査して
+    // 重いので、選ぶ操作が無い間は作らない)。Tick()の配置・グラフ・可動部の不変スキップが
+    // 成立する間は作った箱を使い回す。焼き込み前の生assemblyMeshはパーツがローカル原点付近に
+    // 重なった状態のため、これに直接computeAabb()するとパーツ多数のオブジェクトで実寸と
+    // 大きくズレたAABBになる。slot.session.plugin.assemblyMesh本体は変更しない。
     struct SceneryPickBounds {
-        bool sceneryPickAabbCached = false;
+        bool sceneryPickAabbCached = false; // 箱が latestDynamicWorlds に合っているか
+        bool hasLatestPose = false;
+        std::vector<rs::core::Mat4> latestDynamicWorlds;
         bool sceneryPickHasAabb = false;
         float sceneryPickAabbMin[3] = {0.0f, 0.0f, 0.0f};
         float sceneryPickAabbMax[3] = {0.0f, 0.0f, 0.0f};
@@ -179,6 +179,8 @@ public:
         bool partWorldsDirty = true;
         // 直前にTick()が計算したentityWorld(比較用キャッシュ)。
         rs::core::Mat4 cachedEntityWorld = rs::core::Mat4::Identity();
+        // 直前にTick()がパーツ行列を計算したときの視点・光源の基準姿勢(ワールド座標)。
+        SystemJointFrames cachedViewFrames;
         uint64_t cachedPlacementRevision = UINT64_MAX;
         uint64_t cachedGraphRevision = UINT64_MAX;
         // 個別パイプラインへ材質を反映した世代。バッチの世代とは分けて、描画先の切替時にも

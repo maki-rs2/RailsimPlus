@@ -65,8 +65,7 @@ public:
     // 何もせずfalseを返す。
     bool AddManualPlacement(rs::world::ManualPlacementOverlay& overlay,
                             const rs::world::TrackGraph& graph, const rs::world::Guid& edge,
-                            double s, const std::string& folderUtf8, bool keepUpright,
-                            float verticalOffsetM);
+                            double s, const std::string& folderUtf8, float verticalOffsetM);
 
     // 配置物(oldEdge,oldS,folderUtf8)をnewEdge上のnewS・newLateralOffsetMへ移動する
     // (edge沿いのs方向だけでなく、lateralOffsetMで左右方向にも動かせる。
@@ -86,8 +85,7 @@ public:
     bool MovePlacementTo(rs::world::ManualPlacementOverlay& overlay,
                          const rs::world::TrackGraph& graph, const rs::world::Guid& oldEdge,
                          double oldS, const std::string& folderUtf8,
-                         const rs::world::Guid& newEdge, double newS, bool keepUpright,
-                         float verticalOffsetM, float oldLateralOffsetM = 0.0f,
+                         const rs::world::Guid& newEdge, double newS, float oldLateralOffsetM = 0.0f,
                          float newLateralOffsetM = 0.0f, std::optional<int> newDir = std::nullopt);
 
     // 接続点pointAとpointBを結ぶ径間を1本置く。同じ2点を結ぶ既存の径間は(架線プラグインが

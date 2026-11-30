@@ -37,6 +37,9 @@ struct DiaCardModel {
 
 struct DiaCardsModel {
     Rml::Vector<DiaCardModel> cards;
+    bool groupShown = false;
+    Rml::String groupLeft = "0px";
+    Rml::String groupTop = "0px";
 };
 
 namespace {
@@ -55,8 +58,6 @@ constexpr std::size_t kMaxCards = 64;
 // 未表示の1フレームだけ使う大きさの目安。寸法はworkspace.rcssの.dia-cardに合わせる。
 constexpr double kDefaultCardWidthDp = 96.0;
 constexpr double kDefaultCardHeightDp = 32.0;
-constexpr double kEdgeMarginDp = 8.0; // = --gap-x
-constexpr double kAnchorGapDp = 8.0;  // = --gap-x
 
 // 番線の中ほど(真ん中のレールの中点)。レールが解決できなければnullopt。
 std::optional<rs::core::Vec3> PlatformAnchorPoint(const rs::world::TrackGraph& graph,
@@ -75,9 +76,10 @@ RmlUiDiaCardView::RmlUiDiaCardView()
     : inlineRename_(kEditingIdKey, kEditingInputSelector), model_(std::make_unique<DiaCardsModel>()) {}
 RmlUiDiaCardView::~RmlUiDiaCardView() = default;
 
-void RmlUiDiaCardView::Attach(OpenCard open, RenameCard rename) {
+void RmlUiDiaCardView::Attach(OpenCard open, RenameCard rename, GroupCards group) {
     open_ = std::move(open);
     rename_ = std::move(rename);
+    group_ = std::move(group);
 }
 
 void RmlUiDiaCardView::RegisterModel(Rml::DataModelConstructor& constructor) {
@@ -91,6 +93,14 @@ void RmlUiDiaCardView::RegisterModel(Rml::DataModelConstructor& constructor) {
     }
     constructor.RegisterArray<Rml::Vector<DiaCardModel>>();
     constructor.Bind(kCardsKey, &model_->cards);
+    constructor.Bind("diaGroupShown", &model_->groupShown);
+    constructor.Bind("diaGroupLeft", &model_->groupLeft);
+    constructor.Bind("diaGroupTop", &model_->groupTop);
+    constructor.BindEventCallback("group_dia_cards",
+        [this](Rml::DataModelHandle, Rml::Event& event, const Rml::VariantList&) {
+            event.StopPropagation();
+            if (active_ && group_ && !selection_.platforms.empty()) group_(selection_.platforms);
+        });
     inlineRename_.RegisterModel(constructor);
     constructor.BindEventCallback("open_dia_card",
         [this](Rml::DataModelHandle, Rml::Event& event, const Rml::VariantList& arguments) {
@@ -153,17 +163,43 @@ bool RmlUiDiaCardView::TargetExists(const DiaCardKind& kind, const rs::world::Gu
 }
 
 void RmlUiDiaCardView::Refresh(bool active, const rs::editor::Editor& editor, Rml::ElementDocument* document) {
+    if (!active || sceneGeneration_ != editor.SceneGeneration()) {
+        selection_ = {};
+        shown_.clear();
+    }
+    sceneGeneration_ = editor.SceneGeneration();
+    std::erase_if(selection_.platforms, [&](const rs::world::Guid& id) {
+        return rs::world::FindPlatformById(editor.graph, id) == nullptr;
+    });
     active_ = active;
     editor_ = &editor;
     document_ = document;
+    MeasureCardRects();
     if (!active || (inlineRename_.Active() && !TargetExists(editingKind_, inlineRename_.Target()))) inlineRename_.End();
     inlineRename_.FocusPending(document);
     if (!active) {
+        UpdateVariable(modelHandle_, "diaGroupShown", model_->groupShown, false);
         shown_.clear();
         if (!model_->cards.empty() && modelHandle_) {
             model_->cards.clear();
             modelHandle_.DirtyVariable(kCardsKey);
         }
+    }
+}
+
+void RmlUiDiaCardView::MeasureCardRects() {
+    selection_.cards.clear();
+    if (!active_ || document_ == nullptr) return;
+    Rml::ElementList elements;
+    document_->QuerySelectorAll(elements, kCardSelector);
+    for (Rml::Element* element : elements) {
+        const DiaCardCandidate* const card = FindShown(element->GetAttribute<Rml::String>(kCardIdAttribute, Rml::String()));
+        if (card == nullptr || !element->IsVisible() || element->GetOffsetWidth() <= 0.0f ||
+            element->GetOffsetHeight() <= 0.0f) continue;
+        const double left = element->GetAbsoluteLeft();
+        const double top = element->GetAbsoluteTop();
+        selection_.cards.push_back({card->kind, card->id, left, top,
+            left + element->GetOffsetWidth(), top + element->GetOffsetHeight()});
     }
 }
 
@@ -179,7 +215,8 @@ void RmlUiDiaCardView::UpdatePositions(const rs::core::Mat4& viewProj, double sc
         if (!platform.stoppable) continue;
         const std::optional<rs::core::Vec3> point = PlatformAnchorPoint(graph, platform);
         if (point.has_value()) {
-            add(DiaCardKind::Platform, platform.id, platform.name, platform.id == editor_->selectedPlatform, *point);
+            add(DiaCardKind::Platform, platform.id, platform.name,
+                selection_.IsSelected(platform.id) || platform.id == editor_->selectedPlatform, *point);
         }
     }
     for (const auto& [id, node] : graph.nodes) {
@@ -206,11 +243,27 @@ void RmlUiDiaCardView::UpdatePositions(const rs::core::Mat4& viewProj, double sc
             {candidate.clip, screenWidth, screenHeight, area.left, area.top, area.right, area.bottom,
              found != measured.end() ? found->second.width : kDefaultCardWidthDp * dpRatio,
              found != measured.end() ? found->second.height : kDefaultCardHeightDp * dpRatio,
-             kEdgeMarginDp * dpRatio, kAnchorGapDp * dpRatio});
+             kAnchoredEdgeMarginDp * dpRatio, kAnchoredGapDp * dpRatio});
         PlaceAnchoredElementPosition(placement, card.left, card.top);
         cards.push_back(std::move(card));
     }
     UpdateVariable(modelHandle_, kCardsKey, model_->cards, cards);
+    UpdateGroupButton(screenWidth, screenHeight);
+}
+
+void RmlUiDiaCardView::UpdateGroupButton(double screenWidth, double screenHeight) {
+    const std::optional<workspace::DiaCardRect> bounds = selection_.SelectedBounds();
+    const bool shown = bounds.has_value() && screenWidth > 0.0 && screenHeight > 0.0;
+    UpdateVariable(modelHandle_, "diaGroupShown", model_->groupShown, shown);
+    if (!shown) return;
+    const workspace::ClipPoint anchor{
+        (bounds->left + bounds->right) / screenWidth - 1.0,
+        1.0 - (bounds->top + bounds->bottom) / screenHeight, 1.0};
+    Rml::String left = model_->groupLeft, top = model_->groupTop;
+    PlaceSelectionActionButton(document_, ".dia-group-button", "data-group-id", "station", anchor,
+                               screenWidth, screenHeight, left, top);
+    UpdateVariable(modelHandle_, "diaGroupLeft", model_->groupLeft, left);
+    UpdateVariable(modelHandle_, "diaGroupTop", model_->groupTop, top);
 }
 
 } // namespace rs::app::rmlui

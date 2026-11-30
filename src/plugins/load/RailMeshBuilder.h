@@ -11,6 +11,8 @@
 #include <string>
 #include <vector>
 
+#include "ExtrusionTransform.h"
+
 #include "../../render/mesh/Mesh.h"
 #include "runtime/TrackingMoveSolve.h"
 #include "../../core/Math.h"
@@ -47,17 +49,14 @@ rs::render::Mesh BuildRailMesh(const rs::legacy_pi::PluginDefinition& def,
 // カントが変化する。sample.up はカント適用済みだがピボット規約と競合するため
 // 使用せず、常に right=normalize(cross(worldUp, fwd)) / upH=cross(fwd, right)
 // で断面フレームを再構築する。samples.size() < 2 の場合は空メッシュを返す。
-// extraOffsetY: この断面全体を軌道基準(alignment Y)から下方向へ沈める量[m]
-// (Rail=0, Tie=上位Railの累積Height, Girder=上位Rail+Tieの累積Height。RailSim IIの
-// CProfilePlugin::AfterDumpの「Rail描画後にp1をHeight分下げ、その点を次のTie描画
-// 原点にする」逐次オフセット連鎖に相当。カント適用前のローカルy座標へ加算するため、
-// カントで断面が傾く際もこのオフセット自体が一緒にロールする)。既定0.0はRail用。
+// transform.extraOffsetY[m]はカント回転前のローカルYから引く。
+// cantPivotYがあれば回転軸を(0, cantPivotY)にする。角度と法線の回転は共通。
 rs::render::Mesh BuildRailMeshAlongSpline(
     const rs::legacy_pi::PluginDefinition& def,
     const std::wstring& baseDir,
     const std::vector<rs::world::TrackNodeSample>& samples,
     std::vector<std::string>& log, int& missing,
-    float extraOffsetY = 0.0f);
+    const ExtrusionTransform& transform = {});
 
 // Pier のシャフト断面(Profile)を Y 方向(高さ)へ height[m] 押し出して1メッシュ化。
 // 断面は X(左右)-Z(前後) 平面(Coord の第2成分をワールドZとして扱う)。Rail/Tie の
@@ -103,8 +102,7 @@ rs::render::Mesh BuildIntervalMesh(const rs::render::Mesh& src, float scale,
 // (offset が interval 以上でも単純に開始点をずらすだけで、複数 Interval ブロック
 // を組み合わせる場合の位相ずらしに使う想定)。frame(right/upH)・カント適用の規約は
 // BuildRailMeshAlongSpline と同じ(各配置位置で samples を線形補間して求める)。
-// samples.size() < 2 の場合は空メッシュを返す。extraOffsetYはBuildRailMeshAlongSpline
-// と同じ意味(軌道基準からの沈め量、カント適用前に加算しカントと一緒にロールする)。
+// samples.size() < 2 の場合は空メッシュを返す。transformはBuildRailMeshAlongSplineと共通。
 // Interval反復モデル1つ分の読込結果。intervalはdef.intervalsの要素を指す(defより長く使わない)。
 struct LoadedIntervalModel {
     const rs::legacy_pi::RailInterval* interval = nullptr;
@@ -116,16 +114,23 @@ struct LoadedIntervalModel {
 std::vector<LoadedIntervalModel> LoadIntervalModels(const rs::legacy_pi::PluginDefinition& def,
                                                     const std::wstring& baseDir);
 
+// BuildIntervalMeshAlongSpline が各反復を置く行列(拡大を済ませた頂点に掛ける。行ベクトル)。
+std::vector<rs::core::Mat4> ComputeIntervalPlacements(
+    float interval, float offset, const std::vector<rs::world::TrackNodeSample>& samples,
+    float gauge, bool ignoreCant, const ExtrusionTransform& transform = {});
+
 rs::render::Mesh BuildIntervalMeshAlongSpline(
     const rs::render::Mesh& src, float scale, float interval, float offset,
     const std::vector<rs::world::TrackNodeSample>& samples,
-    float gauge, bool ignoreCant, float extraOffsetY = 0.0f);
+    float gauge, bool ignoreCant, const ExtrusionTransform& transform = {});
 
 // 1つのモデルメッシュ(src)をワールド空間の任意の1点(pos)へ、fwd/upで定まる
 // 姿勢(カント無し)でscale倍して単発配置する(Lineのハンガー等、spline反復
 // ではなくラベル付き明示座標へ置く用途向け。BuildIntervalMeshAlongSplineの単一
 // インスタンス変換部分を切り出した独立実装)。fwd/upは直交でなくてもよい
 // (内部でright=cross(up,fwd)、upH=cross(fwd,right)へ再直交化する)。
+rs::core::Mat4 MeshInstanceWorld(const rs::core::Vec3& pos, const rs::core::Vec3& fwd, const rs::core::Vec3& up);
+// MeshInstanceWorld の行列で置く。
 rs::render::Mesh PlaceMeshInstance(const rs::render::Mesh& src, float scale,
                                    const rs::core::Vec3& pos, const rs::core::Vec3& fwd,
                                    const rs::core::Vec3& up);

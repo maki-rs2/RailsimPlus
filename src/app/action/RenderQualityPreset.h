@@ -28,11 +28,13 @@ struct RenderQualityValues {
     bool atmosphericPerspective = false;
     bool heightFog = false;
     int shadowQualityIndex = 0;    // kShadowQualityChoicesの添字
+    int cloudQualityIndex = 0;     // kCloudQualitiesの添字
     int shadowDistanceIndex = 0;   // kShadowDistanceChoicesの添字
     bool sunLensFlare = false;
     bool sunWhiteout = false;
     bool miscLensFlare = false;
     bool miscParticle = true;
+    bool localLights = true;
     bool bloom = false;
     bool volumetricFog = false;
     int antiAliasingIndex = 0;     // kAntiAliasingChoicesの添字

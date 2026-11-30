@@ -14,6 +14,7 @@
 #include "../../core/Math.h"
 #include "../../editor/tool/Editor.h"
 #include "../../world/scene/ScenePlacement.h"
+#include "OverlayLineTuning.h"
 #include "ViewportInput.h"
 #include "../scene/PlacementMaterialize.h"
 
@@ -47,7 +48,7 @@ void AppendNeighborCandidate(const rs::world::TrackGraph& graph, const rs::world
         if (link.edge == cameFromEdge || link.edge == rs::world::NilGuid()) continue;
         const auto edgeIt = graph.edges.find(link.edge);
         if (edgeIt == graph.edges.end()) continue;
-        if (edgeIt->second.centerlineOnly != wantCenterlineOnly) continue;
+        if (rs::world::IsCenterlineOnlyEdge(edgeIt->second) != wantCenterlineOnly) continue;
         if (edgeIt->second.spline.size() < 2) continue;
         const int dir = (link.end == 0 ? +1 : -1) * originDir;
         out.push_back({link.edge, dir});
@@ -62,7 +63,7 @@ std::vector<PlacementDragCandidate> BuildPlacementDragCandidates(
     out.push_back({currentEdge, currentDir});
     const auto edgeIt = graph.edges.find(currentEdge);
     if (edgeIt == graph.edges.end()) return out;
-    const bool wantDummy = edgeIt->second.centerlineOnly;
+    const bool wantDummy = rs::world::IsCenterlineOnlyEdge(edgeIt->second);
     AppendNeighborCandidate(graph, edgeIt->second.nodeA, currentEdge, wantDummy, originDir, out);
     AppendNeighborCandidate(graph, edgeIt->second.nodeB, currentEdge, wantDummy, originDir, out);
     return out;
@@ -95,7 +96,7 @@ void UpdatePlacementDrag(const EditorViewportContext& ctx, const rs::app::ViewPr
             // placementDragUi.verticalOffsetMは上書きしない=hop確定時のみ更新する)。
             const PlacementAttrs attrs = ResolvePlacementAttrs(
                 gEditor.placementDragUi.folder, cand.edge, gEditor.graph,
-                ctx.selector.TrackPluginEntries());
+                ctx.selector);
             const rs::editor::Editor::PlacementEdgeProjection proj =
                 gEditor.ProjectPlacementOffsetOnEdgeAtPoint(cand.edge, hit,
                                                               attrs.verticalOffsetM, cand.dir);
@@ -111,12 +112,12 @@ void UpdatePlacementDrag(const EditorViewportContext& ctx, const rs::app::ViewPr
         }
         if (found) {
             if (bestEdge != gEditor.placementDragUi.edge) {
-                // 隣接edgeへhopした: verticalOffsetM/keepUprightもhop先の
+                // 隣接edgeへhopした: verticalOffsetMもhop先の
                 // 実際の値へ更新する(ホップ前のedgeの値のままだとPoleの高さが
                 // 元edgeのLine構成に固定されたままになる)。
                 const PlacementAttrs attrs = ResolvePlacementAttrs(
                     gEditor.placementDragUi.folder, bestEdge, gEditor.graph,
-                    ctx.selector.TrackPluginEntries());
+                    ctx.selector);
                 gEditor.placementDragUi.verticalOffsetM = attrs.verticalOffsetM;
             }
             gEditor.placementDragUi.edge = bestEdge;
@@ -134,8 +135,6 @@ void UpdatePlacementDrag(const EditorViewportContext& ctx, const rs::app::ViewPr
         gEditor.MovePlacementTo(gEditor.placementDragUi.originEdge, gEditor.placementDragUi.originS,
                                  gEditor.placementDragUi.folder, gEditor.placementDragUi.edge,
                                  gEditor.placementDragUi.previewS,
-                                 gEditor.placementDragUi.keepUpright,
-                                 gEditor.placementDragUi.verticalOffsetM,
                                  gEditor.placementDragUi.originLateralOffsetM,
                                  gEditor.placementDragUi.previewLateralOffsetM,
                                  gEditor.placementDragUi.direction, snapshots);
@@ -189,15 +188,14 @@ void BeginPlacementDrag(const EditorViewportContext& ctx) {
 
 } // namespace
 
-bool HandlePlacementPickAndDrag(const EditorViewportContext& ctx, const rs::app::ViewProjResult& vpr,
-                                rs::app::input::PointerPos mouse, bool leftClickForEditor) {
+std::optional<bool> UpdatePlacementHover(const EditorViewportContext& ctx, const rs::app::ViewProjResult& vpr,
+                                        rs::app::input::PointerPos mouse) {
     rs::editor::Editor& gEditor = ctx.editor;
-    const rs::app::input::InputSource& input = ctx.input;
     const UINT gCurWidth = ctx.width;
     const UINT gCurHeight = ctx.height;
     rs::core::Ray pickRay;
     if (!rs::core::ScreenToRay(mouse.x, mouse.y, vpr.viewProj, gCurWidth, gCurHeight, pickRay)) {
-        return false;
+        return std::nullopt;
     }
 
     // 自動配置物(Pier/Pole)のホバー判定。node/edgeと違い専用ヘルパーが無いため
@@ -205,7 +203,7 @@ bool HandlePlacementPickAndDrag(const EditorViewportContext& ctx, const rs::app:
     // app層に置く)。
     size_t hoverIdx = 0;
     const bool hoverPlacement =
-        PickTrackPluginPlacement(ctx.placementCache, gEditor.graph, ctx.selector, ctx.sceneRenderer, ctx.log,
+        PickTrackPluginPlacement(ctx.placementCache, gEditor.graph, ctx.selector, ctx.sceneRenderer,
                                 pickRay, mouse.x, mouse.y, vpr.viewProj, gCurWidth, gCurHeight,
                                 10.0f, hoverIdx);
     if (hoverPlacement) {
@@ -218,6 +216,12 @@ bool HandlePlacementPickAndDrag(const EditorViewportContext& ctx, const rs::app:
         gEditor.hoveredPlacementFolder.clear();
     }
 
+    return hoverPlacement;
+}
+
+bool HandlePlacementDrag(const EditorViewportContext& ctx, const rs::app::ViewProjResult& vpr,
+                          rs::app::input::PointerPos mouse) {
+    rs::editor::Editor& gEditor = ctx.editor;
     // 配置物のedge沿い移動＋左右自由移動＋隣接edgeへのクロスエッジ移動。ドラッグ中は毎フレーム、起点edge上の水平面
     // (placementDragUi.planeY、hopしても再計算しない=既知の制限)へレイを射影し、
     // 現在のedge＋通過点で繋がる隣接edgeを候補として最短距離のものへプレビュー
@@ -225,9 +229,14 @@ bool HandlePlacementPickAndDrag(const EditorViewportContext& ctx, const rs::app:
     // overlayをmutateしない)。
     if (gEditor.placementDragUi.active) {
         UpdatePlacementDrag(ctx, vpr, mouse);
-        return false;
+        return true;
     }
+    return false;
+}
 
+bool HandlePlacementPick(const EditorViewportContext& ctx, bool leftClickForEditor, bool hoverPlacement) {
+    rs::editor::Editor& gEditor = ctx.editor;
+    const rs::app::input::InputSource& input = ctx.input;
     if (leftClickForEditor) {
         if (hoverPlacement) {
             // 配置物ヒット時は他の選択(node/edge、SceneEntity)より優先する
@@ -243,7 +252,7 @@ bool HandlePlacementPickAndDrag(const EditorViewportContext& ctx, const rs::app:
     }
 
     if (gEditor.HasSelectedPlacement() && !input.MatchesPointer(rs::app::input::PointerAction::CameraHeight) &&
-        input.ButtonDragging(input.ButtonFor(rs::app::input::PointerAction::Select), 4.0f)) {
+        input.ButtonDragging(input.ButtonFor(rs::app::input::PointerAction::Select), OverlayLineTuning::Embedded().dragStartDistancePx)) {
         // 選択中の配置物を(押下フレームで選択済みのまま)しきい値超過分動かした
         // 瞬間にドラッグへ移行する。押下がplacementでなかった場合は
         // HasSelectedPlacement()が偽(通常の他選択に落ちている)ためここには
@@ -251,6 +260,13 @@ bool HandlePlacementPickAndDrag(const EditorViewportContext& ctx, const rs::app:
         BeginPlacementDrag(ctx);
     }
     return false;
+}
+
+bool UpdatePlacementInteraction(const EditorViewportContext& ctx, const rs::app::ViewProjResult& vpr,
+                                rs::app::input::PointerPos mouse, bool leftClickForEditor) {
+    const std::optional<bool> hoverPlacement = UpdatePlacementHover(ctx, vpr, mouse);
+    if (!hoverPlacement.has_value() || HandlePlacementDrag(ctx, vpr, mouse)) return false;
+    return HandlePlacementPick(ctx, leftClickForEditor, *hoverPlacement);
 }
 
 } // namespace rs::app

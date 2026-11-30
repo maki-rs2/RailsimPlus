@@ -33,7 +33,7 @@ bool BuildBiarcSegment(const Vec3& chord, const Vec3& tangent, bool tangentIsSta
     Vec3 up(0, 1, 0);
     float chordLen = chord.Length();
     if (chordLen < rs::core::kGeometryLengthEpsM) {
-        rejectReason = "biarc: degenerate chord";
+        rejectReason = "弦の長さが0です";
         return false;
     }
     // 符号付き半旋回角: 始端接線→弦 (または 弦→終端接線) のなす角。
@@ -76,7 +76,7 @@ BiarcSolveResult SolveBiarc(const Vec3& p0, const Vec3& t0In, const Vec3& p1, co
     Vec3 t1h(t1In.x, 0.0f, t1In.z);
     float t1Len = t1h.Length();
     if (t0Len < rs::core::kDegenerateVectorEps || t1Len < rs::core::kDegenerateVectorEps) {
-        r.rejectReason = "biarc: degenerate tangent";
+        r.rejectReason = "接線の長さが0です";
         return r;
     }
     Vec3 t0 = t0h * (1.0f / t0Len);
@@ -85,7 +85,7 @@ BiarcSolveResult SolveBiarc(const Vec3& p0, const Vec3& t0In, const Vec3& p1, co
     Vec3 v(p1.x - p0.x, 0.0f, p1.z - p0.z);
     float vv = Vec3::Dot(v, v);
     if (vv < rs::core::kPlacementSegmentLengthSquaredEpsM2) {
-        r.rejectReason = "biarc: endpoints coincide";
+        r.rejectReason = "両端が同じ位置です";
         return r;
     }
 
@@ -103,13 +103,13 @@ BiarcSolveResult SolveBiarc(const Vec3& p0, const Vec3& t0In, const Vec3& p1, co
     } else {
         // 平行同方向。前方でなければ解なし。
         if (vt <= rs::core::kTrackPositionEpsM) {
-            r.rejectReason = "biarc: not forward";
+            r.rejectReason = "進行方向と逆向きです";
             return r;
         }
         d = vv / (2.0f * vt);
     }
     if (!(d > rs::core::kTrackPositionEpsM) || !std::isfinite(d)) {
-        r.rejectReason = "biarc: no positive solution";
+        r.rejectReason = "解が見つかりません";
         return r;
     }
 
@@ -141,17 +141,17 @@ BiarcSolveResult SolveBiarc(const Vec3& p0, const Vec3& t0In, const Vec3& p1, co
     for (const auto& seg : r.curve) {
         if (seg.kind != rs::world::AlignmentSegment::Kind::Arc) continue;
         if (std::fabs(seg.radius) < tuning.minArcRadiusMeters) {
-            r.rejectReason = "biarc: radius too small";
+            r.rejectReason = "半径が小さすぎます";
             return r;
         }
     }
     if (std::fabs(theta1) >= tuning.maxTurnAngleRadians ||
         std::fabs(theta2) >= tuning.maxTurnAngleRadians) {
-        r.rejectReason = "biarc: theta>=175deg";
+        r.rejectReason = "曲がる角度が175度以上です";
         return r;
     }
     if (seg1.length + seg2.length < tuning.minAcceptableLengthMeters) {
-        r.rejectReason = "biarc: length<0.5m";
+        r.rejectReason = "長さが0.5m未満です";
         return r;
     }
 

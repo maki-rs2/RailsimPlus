@@ -4,10 +4,6 @@
 
 namespace rs::world {
 
-namespace {
-constexpr double kSecondsPerDay = 86400.0;
-}
-
 void GameClock::Tick(double dtSeconds) {
     secondsOfDay_ += dtSeconds; // timeScale_は呼び出し側で適用済みの前提
     // secondsOfDay_ が負(逆行)にも86400超え(繰り上げ)にも対応する正規化。

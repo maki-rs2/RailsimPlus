@@ -4,6 +4,7 @@
 // (固定tick/GameClock/太陽位置/システムスイッチ/Sync/sceneTickループ)
 //
 #include "AppRuntimeFrameInternal.h"
+#include "../action/LayoutActionErrorText.h"
 #include "../../platform/EnvironmentVariable.h"
 #include "ViewerMode.h"
 
@@ -69,24 +70,84 @@ rs::world::MoonState ComputeFrameMoon(const AppRuntimeGlobals& globals, const Ac
 
 // 編成を描画へ提出し、このフレームで継目を跨いだ車軸の車輪音の要求を返す。
 // シミュレーション速度が1倍より大きいときは、距離だけ追って要求は出さない。
-std::vector<rs::sim::WheelSoundEvent> SubmitTrainsAndCollectWheelSounds(FrameLoopState& loopState,
-                                                                        const FrameScratch& scratch) {
+WheelSoundFrame BuildWheelSoundFrame(FrameLoopState& loopState) {
     AppRuntimeGlobals& globals = loopState.globals;
     AppRuntimeState& state = loopState.state;
     WheelSoundFrame wheelFrame;
     wheelFrame.findRail = [&state](const std::string& folderUtf8) -> const TrackPluginEntry* {
         return state.pluginSelector.FindTrackPluginEntry(folderUtf8);
     };
-    wheelFrame.frameMs = static_cast<double>(loopState.io.DeltaTime) * 1000.0;
+    wheelFrame.frameMs = static_cast<double>(loopState.deltaSeconds) * 1000.0;
     wheelFrame.audible = globals.gameClock.TimeScale() <= 1.0;
+    return wheelFrame;
+}
+
+std::vector<rs::sim::WheelSoundEvent> SubmitTrainSnapshot(FrameLoopState& loopState,
+                                                        const FrameScratch& scratch,
+                                                        const WheelSoundFrame& wheelFrame) {
+    AppRuntimeGlobals& globals = loopState.globals;
+    AppRuntimeState& state = loopState.state;
     std::vector<rs::sim::WheelSoundEvent> wheelEvents;
-    state.sceneRenderer.SubmitTrainRenderSnapshot(globals.app, globals.editor.graph, scratch.eye,
+    state.sceneRenderer.SubmitTrainRenderSnapshot(globals.app, globals.editor.graph, scratch.viewContext,
                                                   globals.gameClock, scratch.sunState,
                                                   scratch.solarLatitudeDeg,
                                                   state.activePreset->nightThresholdSin,
-                                                  scratch.fieldOfView, wheelFrame,
+                                                  wheelFrame,
                                                   wheelEvents);
     return wheelEvents;
+}
+
+// このフレームの固定tick回数ぶん、列車物理+可動部アニメ(sceneRenderer.Tick)を進め、所要時間と統計を集計する。
+void RunSceneTicks(FrameLoopState& loopState, FrameScratch& scratch, double clockDtPerTick) {
+    AppRuntimeGlobals& globals = loopState.globals;
+    AppRuntimeState& state = loopState.state;
+    for (int i = 0; i < scratch.sceneTicksThisFrame; ++i) {
+        // GameClockはこのフレームぶんを既に全tick進め終えているため、ダイヤの発車時刻
+        // 判定(rs::sim::DiaRuntime)へ渡す絶対ゲーム内秒は、このtickに対応する時刻まで
+        // 巻き戻して渡す。両ループはtick回数と1tickの進み量が同じなので厳密に一致する
+        // (gameTicksThisFrame==0の初回バッチtickではsceneDtPerTick==0で現在時刻になる)。
+        const double tickAbsSeconds =
+            globals.gameClock.AbsoluteSeconds() -
+            static_cast<double>(scratch.sceneTicksThisFrame - 1 - i) * clockDtPerTick;
+        state.sceneRenderer.Tick(globals.app, state.sceneRegistry, scratch.graphForScene,
+                                 state.layoutSession.warpLinks, state.layoutSession.activeIndex,
+                                 scratch.sceneDtPerTick, tickAbsSeconds, globals.editor.revision,
+                                 globals.gameClock, scratch.sunState, scratch.solarLatitudeDeg,
+                                 state.activePreset->nightThresholdSin,
+                                 globals.cabinCamera.active ? globals.cabinCamera.followedTrainId
+                                                             : rs::world::NilGuid(),
+                                 scratch.viewContext, i == scratch.sceneTicksThisFrame - 1);
+        scratch.profile.AddTick(state.sceneRenderer.LastTrainTickStats(), state.sceneRenderer.LastTrainTickMs(),
+                                state.sceneRenderer.LastSceneryTickStats(), state.sceneRenderer.LastSceneryTickMs());
+    }
+}
+
+// 灯具(レンズフレアと照らす光)と自己発光の面の照らす光を集めて描画側へ渡す。音源と同じく、読込ジョブ中は出さない(空の一覧)。
+// 「灯りの照らし返し」が切ってあれば、自己発光の面は集めない(灯具はレンズフレアに使うので集める)。
+void UpdateHeadlightLights(FrameLoopState& loopState, const FrameScratch& scratch, bool placedSoundsMuted,
+                           const rs::world::SceneSharedSwitchValues& sharedSwitches) {
+    AppRuntimeGlobals& globals = loopState.globals;
+    AppRuntimeState& state = loopState.state;
+    StaticHeadlightSource staticHeadlightSource;
+    staticHeadlightSource.roster = &state.sceneRenderer.StaticHeadlights();
+    staticHeadlightSource.graph = &globals.editor.graph;
+    staticHeadlightSource.trackLights = &state.sceneRenderer.TrackLightSources();
+    staticHeadlightSource.findEntity = [&state](const rs::world::Guid& entityId,
+                                                bool signalModel) -> const rs::world::SceneEntity* {
+        return signalModel ? state.sceneRenderer.SignalModels().FindEntity(entityId)
+                           : state.sceneRegistry.FindEntity(entityId);
+    };
+    // 静的配置の組を決め直した値(視点・視野角・共有状態)と同じものを渡す。
+    staticHeadlightSource.sharedState = sharedSwitches;
+    staticHeadlightSource.hasView = true;
+    std::copy(scratch.eye, scratch.eye + 3, staticHeadlightSource.eye);
+    staticHeadlightSource.fovYRadians = scratch.fieldOfView;
+    globals.app.SetLocalLightsEnabled(state.userSettings.localLights);
+    CollectedLights lights = placedSoundsMuted ? CollectedLights{} : state.headlightCollector.Collect(
+        state.sceneRenderer.Slots(), staticHeadlightSource, state.userSettings.localLights, state.flareTextureSlots,
+        globals.app.LensFlare());
+    globals.app.SetHeadlightLights(std::move(lights.headlights));
+    globals.app.SetEmissiveLights(std::move(lights.emissive));
 }
 
 } // namespace
@@ -94,7 +155,6 @@ std::vector<rs::sim::WheelSoundEvent> SubmitTrainsAndCollectWheelSounds(FrameLoo
 void AdvanceSimulation(FrameLoopState& loopState, FrameScratch& scratch) {
     AppRuntimeGlobals& globals = loopState.globals;
     AppRuntimeState& state = loopState.state;
-    ImGuiIO& io = loopState.io;
 
     constexpr int kMaxTicksPerFrame = 10; // フレームスパイク時の無限追いつき防止
 
@@ -112,11 +172,11 @@ void AdvanceSimulation(FrameLoopState& loopState, FrameScratch& scratch) {
     // GameClock::Tick自身はdtへtimeScale_を掛けないため、ここで1回だけ掛ける。
     scratch.gameDtPerTick = kFixedTimeStepSeconds * globals.gameClock.TimeScale();
     scratch.gameTicksThisFrame = 0;
-    // レイアウト読込・Scene切替のフレーム分割ジョブが進行中の間は、GameClock進行(信号・編成Tick・可動部アニメの駆動源)を
-    // 一時停止する。fixedTickAccumulator自体への加算も止めることで、ジョブ完了後に
+    // 読込が済むまで(読込ジョブと、続きの配置の反映の間)は、GameClock進行(信号・編成Tick・可動部アニメの駆動源)を
+    // 一時停止する。fixedTickAccumulator自体への加算も止めることで、読込後に
     // 溜め込んだ経過時間が一気に消化される急激な早送りを防ぐ。
-    if (!state.sceneRenderer.SyncJobActive()) {
-        loopState.fixedTickAccumulator += io.DeltaTime;
+    if (!state.sceneRenderer.LoadSettling()) {
+        loopState.fixedTickAccumulator += loopState.deltaSeconds;
         while (loopState.fixedTickAccumulator >= kFixedTimeStepSeconds &&
               scratch.gameTicksThisFrame < kMaxTicksPerFrame) {
             globals.gameClock.Tick(scratch.gameDtPerTick);
@@ -162,9 +222,10 @@ void AdvanceSimulation(FrameLoopState& loopState, FrameScratch& scratch) {
     // 昼夜係数(ComputeDayAlpha)を光源強度・空色描画へ渡す。
     const double dayAlpha = rs::world::ComputeDayAlpha(scratch.sunState.directionToSunY,
                                                         state.activePreset->nightThresholdSin);
-    globals.app.SetSunDirection(rs::render::ToGpuFloat(rs::core::DVec3{-scratch.sunState.directionToSunX,
-                                                                    -scratch.sunState.directionToSunY,
-                                                                    -scratch.sunState.directionToSunZ}),
+    const rs::core::DVec3 lightDir{-scratch.sunState.directionToSunX,
+                                  -scratch.sunState.directionToSunY,
+                                  -scratch.sunState.directionToSunZ};
+    globals.app.SetSunDirection(rs::render::ToGpuFloat(lightDir),
                                 rs::render::ToGpuFloat(dayAlpha));
     // 月(標準の空の月明かり)。double→floatの変換は太陽と同じくこの1箇所。月の光を使うかは描画側が決める。
     const rs::world::MoonState moonState = ComputeFrameMoon(globals, state.activeEnv, scratch.solarLatitudeDeg,
@@ -178,16 +239,22 @@ void AdvanceSimulation(FrameLoopState& loopState, FrameScratch& scratch) {
 
     // 実効カメラの視点(eye/forward)を決める。
     // この後のsceneRenderer.Tick(配置物・Train車両の_CAMDIST算出)・
-    // オーディオリスナー向き(SyncAndTickScene)に使い回す。カブ視点(運転台視点)が有効な間は俯瞰カメラ(FlyCamera)の
+    // オーディオリスナー向き(TickScene)に使い回す。カブ視点(運転台視点)が有効な間は俯瞰カメラ(FlyCamera)の
     // 更新自体が止まる(UpdateCameraAndEditorが意図的にスキップする)ため、俯瞰
     // カメラの値をそのまま使うと切替直前の位置に固定されてしまう。「現在の実効
     // カメラ視点」をCabinViewCamera側で1箇所に解決し、それが取れればそちらを
     // 優先する。
-    float cabinUpUnused[3];
-    if (!globals.cabinCamera.TryResolveEyeForward(scratch.eye, scratch.forward, cabinUpUnused)) {
+    float cameraUp[3];
+    if (!globals.cabinCamera.TryResolveEyeForward(scratch.eye, scratch.forward, cameraUp)) {
         globals.camera.fly.EyePos(scratch.eye);
         globals.camera.fly.Forward(scratch.forward);
+        globals.camera.fly.Up(cameraUp);
     }
+    std::copy(scratch.eye, scratch.eye + 3, scratch.viewContext.eye);
+    scratch.viewContext.worldFrames = MakeSystemJointFramesWorld(
+        {scratch.eye[0], scratch.eye[1], scratch.eye[2]},
+        {scratch.forward[0], scratch.forward[1], scratch.forward[2]},
+        {cameraUp[0], cameraUp[1], cameraUp[2]}, lightDir);
     // ビューアーモードは背景色もライトに合わせる(変わったフレームだけ描画先を作り直す)。
     if (state.viewerMode) globals.app.SetViewerBackground(state.viewer.lightOn);
 
@@ -202,9 +269,8 @@ void AdvanceSimulation(FrameLoopState& loopState, FrameScratch& scratch) {
         state.autoRecoverySchedule.lastAttemptSeconds = nowSeconds;
         const LayoutActionResult result = state.LayoutAction().WriteAutoRecoverySnapshot();
         if (!result.Ok()) {
-            spdlog::warn("[autorecover] snapshot failed: {} ({})", result.detail, result.diagnostic);
+            spdlog::warn("[autorecover] スナップショットの保存に失敗しました: {}({})", result.detail, result.diagnostic);
             const std::string message = LayoutActionErrorMessage(result, state.localization);
-            state.modePanels.SaveDataPanel().lastError = message;
             if (rmlui::RmlUiWorkspaceView* const workspace = state.rmlUiIntegration.WorkspaceView()) {
                 workspace->Toasts().Post(ToastSeverity::Error, message);
             }
@@ -212,13 +278,13 @@ void AdvanceSimulation(FrameLoopState& loopState, FrameScratch& scratch) {
     }
 }
 
-void SyncAndTickScene(FrameLoopState& loopState, FrameScratch& scratch) {
+void SyncScene(FrameLoopState& loopState) {
     AppRuntimeGlobals& globals = loopState.globals;
     AppRuntimeState& state = loopState.state;
 
     // --- シーン常駐土台: SceneRegistryとの差分反映+毎フレームの配置座標再計算 ---
     const std::chrono::steady_clock::time_point tSync0 = std::chrono::steady_clock::now();
-    state.sceneRenderer.Sync(globals.app, state.sceneRegistry, state.loadLog);
+    state.sceneRenderer.Sync(globals.app, state.sceneRegistry);
     // スイッチ変更を反映するSyncの所要時間(=ユーザーが体感する引っかかり)を、
     // 変更した次のフレームでだけ実測して出す。改善の可否を目視の体感ではなく
     // 数値で判定するため(切替は変更フレームのSyncの後に行うので反映は次フレーム)。
@@ -228,17 +294,29 @@ void SyncAndTickScene(FrameLoopState& loopState, FrameScratch& scratch) {
     loopState.sceneCycleSmoke.RecordSync(syncMs);
 
     // --- --switch-flip-smoke: スロット経路Sceneryのスイッチ値をGUI操作を模して変更する ---
-    loopState.switchFlipSmoke.MaybeFlip(loopState.frame, state.sceneRegistry, state.sceneRenderer,
-                                        state.loadLog);
+    loopState.switchFlipSmoke.MaybeFlip(loopState.frame, state.sceneRegistry, state.sceneRenderer);
 
     // --scene-cycle-smoke: Sceneを順に切り替えて、切替後のSyncの時間を測る。
     loopState.sceneCycleSmoke.MaybeSwitch(loopState.frame, state.LayoutAction(), state.layoutSession,
                                           state.sceneRenderer);
     if (loopState.sceneCycleSmoke.Finished()) PostQuitMessage(0);
 
+    // --frame-stats: 読込が落ち着いたら次のレイアウトを開く。全部終えたら終了する。
+    loopState.profileRun.Tick(state.startupLayoutPending, state.LayoutAction(), state.sceneRenderer,
+                              loopState.frameProfiler, [&state](workspace::WorkMode mode) {
+                                  if (rmlui::RmlUiWorkspaceView* const view = state.rmlUiIntegration.WorkspaceView())
+                                      view->SelectMode(mode);
+                              });
+    if (loopState.profileRun.Finished()) PostQuitMessage(0);
+
     // 開いたプラグイン(一時的な配置物)の取り付け。Syncで載ったスロットのスイッチ確定(Tick)より前に行う。
     TickOpenedPlugin(globals, state);
+}
 
+void TickScene(FrameLoopState& loopState, FrameScratch& scratch) {
+    scratch.viewContext.viewerFovYRadians = scratch.fieldOfView;
+    AppRuntimeGlobals& globals = loopState.globals;
+    AppRuntimeState& state = loopState.state;
     // Scene→graphアクセサ: アクティブSceneは
     // globals.editor.graphを返す。SwitchLayoutSceneはscenes[i].graphを切替時にのみ
     // 同期するため、切替後に加えた編集はeditor.graph側にしか無い。
@@ -264,55 +342,25 @@ void SyncAndTickScene(FrameLoopState& loopState, FrameScratch& scratch) {
     // 列車物理+可動部アニメは上で計算したgameTicksThisFrame回、GameClockと
     // 同じgameDtPerTickで進める(時間加速時に列車の走行と可動部アニメが
     // GameClockと揃って早送りされる)。
-    const std::chrono::steady_clock::time_point tSceneTick0 =
-        loopState.frameProfiler.Enabled() ? std::chrono::steady_clock::now()
-                                          : std::chrono::steady_clock::time_point();
-    for (int i = 0; i < scratch.sceneTicksThisFrame; ++i) {
-        // GameClockはこのフレームぶんを既に全tick進め終えているため、ダイヤの発車時刻
-        // 判定(rs::sim::DiaRuntime)へ渡す絶対ゲーム内秒は、このtickに対応する時刻まで
-        // 巻き戻して渡す。両ループはtick回数と1tickの進み量が同じなので厳密に一致する
-        // (gameTicksThisFrame==0の初回バッチtickではsceneDtPerTick==0で現在時刻になる)。
-        const double tickAbsSeconds =
-            globals.gameClock.AbsoluteSeconds() -
-            static_cast<double>(scratch.sceneTicksThisFrame - 1 - i) * clockDtPerTick;
-        state.sceneRenderer.Tick(globals.app, state.sceneRegistry, scratch.graphForScene,
-                                 state.layoutSession.warpLinks, state.layoutSession.activeIndex,
-                                 scratch.sceneDtPerTick, tickAbsSeconds, globals.editor.revision,
-                                 globals.gameClock, scratch.sunState, scratch.solarLatitudeDeg,
-                                 state.activePreset->nightThresholdSin,
-                                 globals.cabinCamera.active ? globals.cabinCamera.followedTrainId
-                                                             : rs::world::NilGuid(),
-                                 scratch.eye, scratch.fieldOfView);
-        scratch.recomputedSlotsThisFrame += state.sceneRenderer.LastTickRecomputedSlots();
-        scratch.trainTickMsThisFrame += state.sceneRenderer.LastTrainTickMs();
-        scratch.sceneryTickMsThisFrame += state.sceneRenderer.LastSceneryTickMs();
-        scratch.Accumulate(state.sceneRenderer.LastTrainTickStats());
-    }
+    const std::chrono::steady_clock::time_point tSceneTick0 = std::chrono::steady_clock::now();
+    RunSceneTicks(loopState, scratch, clockDtPerTick);
     // 時間駆動アニメの反映はtick回数に依らず描画フレームごとに1回でよい。
     state.sceneRenderer.UpdateSceneAnimations(globals.app);
+    const WheelSoundFrame wheelFrame = BuildWheelSoundFrame(loopState);
     const std::vector<rs::sim::WheelSoundEvent> wheelSoundEvents =
-        SubmitTrainsAndCollectWheelSounds(loopState, scratch);
+        SubmitTrainSnapshot(loopState, scratch, wheelFrame);
     // _CAMDISTや共有状態(_NIGHT/_SEASON/_SHADOW/_ENVMAP)を参照する静的配置は、スロット経路と同じ視点・視野角・
     // 共有状態の値(スロット経路のUpdateTimeSwitchesと同じ関数で求める)でバリアントを決め直す。
     const rs::world::SceneSharedSwitchValues sharedSwitches = rs::world::ComputeSceneSharedSwitchValues(
         globals.gameClock, scratch.sunState, scratch.solarLatitudeDeg, state.activePreset->nightThresholdSin,
         globals.app.ShadowsEnabled(), globals.app.EnvMapEnabled());
     state.sceneRenderer.UpdateBandedStaticInstances(globals.app, scratch.eye, scratch.fieldOfView,
-                                                    sharedSwitches);
-    const SceneTrainController::TickStats& renderSubmitStats =
-        state.sceneRenderer.LastTrainRenderSubmitStats();
-    scratch.trainSubmitMsThisFrame += renderSubmitStats.submitMs;
-    scratch.carBatchMsThisFrame += renderSubmitStats.batchMs;
-    scratch.carPartWorldMsThisFrame += renderSubmitStats.partWorldMs;
-    scratch.trainRuntimeMsThisFrame += renderSubmitStats.runtimeMs;
-    scratch.carFallbackMsThisFrame += renderSubmitStats.fallbackMs;
-    if (loopState.frameProfiler.Enabled()) {
-        scratch.sceneTickMs =
-            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tSceneTick0)
-                .count();
-    }
+                                                    sharedSwitches, scratch.viewContext.worldFrames);
+    scratch.profile.AddSubmit(state.sceneRenderer.LastTrainRenderSubmitStats());
+    scratch.profile[FrameMetric::SceneTickMs] =
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tSceneTick0).count();
     // AdvanceSimulationで既に解決済みの実効カメラ視線方向(カブ視点が有効なら運転台、
-    // でなければ俯瞰カメラ)をそのまま使う(AdvanceSimulationはSyncAndTickSceneより
+    // でなければ俯瞰カメラ)をそのまま使う(AdvanceSimulationはSyncSceneより
     // 前に呼ばれる、AppRuntime.cpp参照)。
     const float* listenerForward = scratch.forward;
     const float listenerUp[3] = {0.0f, 1.0f, 0.0f}; // FlyCameraはロール無しのため常にワールドUp
@@ -323,12 +371,9 @@ void SyncAndTickScene(FrameLoopState& loopState, FrameScratch& scratch) {
     // 分母が同じ区間を測るようフレーム単位で揃える。一時停止はTimeScale=0なので
     // 分母が0になり速度0として扱われる。
     // 速度平滑化の時定数は聴感上の調整値なので、TimeScaleを掛けない実フレーム秒で渡す。
-    // レイアウト読込・Scene切替のジョブ中は配置物のTickが止まり音源の位置が求まらないので、
-    // 配置物の音を鳴らさない(空の一覧を渡すと鳴っている音も止まる)。ジョブが終わったフレームも
-    // 鳴らさず、静的配置のインスタンスバッチの作り直しが済んだ次のフレームから鳴らす
-    // (FrameLoopState::syncJobActiveLastFrame)。
-    const bool placedSoundsMuted =
-        state.sceneRenderer.SyncJobActive() || loopState.syncJobActiveLastFrame;
+    // 読込が済むまで(読込ジョブと、続きの配置の反映の間)は、配置物の音を鳴らさない
+    // (空の一覧を渡すと鳴っている音も止まる)。
+    const bool placedSoundsMuted = state.sceneRenderer.LoadSettling();
     UpdateFrameParticles(loopState, placedSoundsMuted);
     if (loopState.placedSoundSceneGeneration != globals.editor.SceneGeneration()) {
         loopState.placedSoundDumpFrame = 0;
@@ -337,34 +382,14 @@ void SyncAndTickScene(FrameLoopState& loopState, FrameScratch& scratch) {
     const std::vector<rs::sim::PlacedSoundRequest> placedSoundRequests =
         placedSoundsMuted ? std::vector<rs::sim::PlacedSoundRequest>()
                           : CollectPlacedSoundRequests(state.sceneRenderer.Slots(), loopState.placedSoundDumpFrame);
-    // 灯具のレンズフレア。音源と同じく、読込ジョブ中は出さない(空の一覧)。
-    StaticHeadlightSource staticHeadlightSource;
-    staticHeadlightSource.roster = &state.sceneRenderer.StaticHeadlights();
-    staticHeadlightSource.graph = &globals.editor.graph;
-    staticHeadlightSource.findEntity = [&state](const rs::world::Guid& entityId,
-                                                bool signalModel) -> const rs::world::SceneEntity* {
-        return signalModel ? state.sceneRenderer.SignalModels().FindEntity(entityId)
-                           : state.sceneRegistry.FindEntity(entityId);
-    };
-    // 上で静的配置の組を決め直した値(視点・視野角・共有状態)と同じものを渡す。
-    staticHeadlightSource.sharedState = sharedSwitches;
-    staticHeadlightSource.hasView = true;
-    std::copy(scratch.eye, scratch.eye + 3, staticHeadlightSource.eye);
-    staticHeadlightSource.fovYRadians = scratch.fieldOfView;
-    globals.app.SetHeadlightLights(
-        placedSoundsMuted
-            ? std::vector<rs::render::HeadlightLight>()
-            : state.headlightCollector.Collect(
-                  state.sceneRenderer.Slots(),
-                  staticHeadlightSource,
-                  state.flareTextureSlots, globals.app.LensFlare()));
+    UpdateHeadlightLights(loopState, scratch, placedSoundsMuted, sharedSwitches);
     UploadPendingParticleTextures(state.particleTextureSlots, globals.app.Particles());
     state.audioEngine.SyncPlacedSounds(placedSoundRequests,
                                        scratch.eye, listenerForward, listenerUp,
-                                       static_cast<double>(loopState.io.DeltaTime) *
+                                       static_cast<double>(loopState.deltaSeconds) *
                                            globals.gameClock.TimeScale(),
-                                       static_cast<double>(loopState.io.DeltaTime));
-    // 車輪音は配置物の音と同じく、読込ジョブ中は鳴らさない。リスナー位置はSyncPlacedSoundsで更新済み。
+                                       static_cast<double>(loopState.deltaSeconds));
+    // 車輪音は配置物の音と同じく、読込中は鳴らさない。リスナー位置はSyncPlacedSoundsで更新済み。
     if (!placedSoundsMuted) state.audioEngine.PlayWheelSounds(wheelSoundEvents);
 }
 

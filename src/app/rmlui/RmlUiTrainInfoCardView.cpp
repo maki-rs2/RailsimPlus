@@ -1,7 +1,10 @@
 #include "RmlUiTrainInfoCardView.h"
 
+#include <algorithm>
 #include <cmath>
 #include <string>
+#include <tuple>
+#include <unordered_map>
 #include <utility>
 
 #include <RmlUi/Core/Context.h>
@@ -18,7 +21,6 @@
 #include "RmlUiFormationImages.h"
 #include "RmlUiAnchoredArea.h"
 #include "RmlUiAnchoredElementPlacement.h"
-#include "RmlUiUpdateVariable.h"
 #include "../../world/alignment/GuidJson.h"
 #include "../action/FormationAction.h"
 #include "../ui/FormationPanel.h"
@@ -31,8 +33,6 @@ namespace rs::app::rmlui {
 // カード1枚。idは列車のguid(16進)で、ボタンの対象に使う。left/topはカードの左上(コンテキストのpx)。
 struct TrainCardModel {
     Rml::String id;
-    // 画面に出すか。UpdatePositionsが、先頭車の位置が引けて距離の上限内のときだけ立てる。
-    bool shown = false;
     // 折りたたんでいるか。広げているのは1本だけで、ほかは折りたたむ(アイコンと編成名だけを残す)。
     bool collapsed = false;
     Rml::String trainType;
@@ -52,11 +52,11 @@ struct TrainCardModel {
     Rml::String speedClass;
     Rml::String left = "0px";
     Rml::String top = "0px";
-    bool operator==(const TrainCardModel&) const = default;
 };
 
 struct TrainInfoCardsModel {
     Rml::Vector<TrainCardModel> cards;
+    Rml::Vector<TrainCardModel> allCards;
 };
 
 namespace {
@@ -75,8 +75,6 @@ constexpr double kStepRepeatIntervalSeconds = 0.1;
 constexpr KeyRepeatTiming kStepRepeatTiming{kStepRepeatDelaySeconds, 1.0 / kStepRepeatIntervalSeconds};
 
 // カードの余白・大きさ(dp)。値の出どころはworkspace.rcssの寸法トークン(C++からRCSSの変数は読めないため合わせて書く)。
-constexpr float kEdgeMarginDp = 8.0f;       // = --gap-x。動かせる範囲の端からカードまで
-constexpr float kAnchorGapDp = 8.0f;        // = --gap-x。先頭車の上面からカードの下端まで
 constexpr float kDefaultCardWidthDp = 240.0f;  // = --train-card-width。カードがまだ描かれていない最初の1フレームだけ使う
 constexpr float kDefaultCardHeightDp = 190.0f; // カードの高さの目安。同上
 
@@ -87,7 +85,6 @@ std::optional<rs::world::Guid> ParseId(const std::string& id) {
 void RegisterModelTypes(Rml::DataModelConstructor& constructor) {
     if (Rml::StructHandle<TrainCardModel> handle = constructor.RegisterStruct<TrainCardModel>()) {
         handle.RegisterMember("id", &TrainCardModel::id);
-        handle.RegisterMember("shown", &TrainCardModel::shown);
         handle.RegisterMember("collapsed", &TrainCardModel::collapsed);
         handle.RegisterMember("trainType", &TrainCardModel::trainType);
         handle.RegisterMember("destination", &TrainCardModel::destination);
@@ -136,6 +133,37 @@ TrainCardModel BuildCard(const PlacedGroupViewModel& group, const FormationViewM
     return out;
 }
 
+bool SameCardContent(const TrainCardModel& left, const TrainCardModel& right) {
+    return std::tie(left.id, left.collapsed, left.trainType, left.destination, left.trainNumber,
+                    left.name, left.carCount, left.icon, left.speedDirection, left.targetKmh,
+                    left.speedKmh, left.speedClass) ==
+           std::tie(right.id, right.collapsed, right.trainType, right.destination, right.trainNumber,
+                    right.name, right.carCount, right.icon, right.speedDirection, right.targetKmh,
+                    right.speedKmh, right.speedClass);
+}
+
+void PublishCards(Rml::Vector<TrainCardModel>& current, Rml::Vector<TrainCardModel> cards,
+                   Rml::DataModelHandle modelHandle, const AnchoredElements& elements) {
+    if (current.size() != cards.size() ||
+        !std::equal(current.begin(), current.end(), cards.begin(), SameCardContent)) {
+        current = std::move(cards);
+        modelHandle.DirtyVariable(kCardsKey);
+        return;
+    }
+    for (std::size_t i = 0; i < cards.size(); ++i) {
+        TrainCardModel& previous = current[i];
+        const TrainCardModel& card = cards[i];
+        if (previous.left == card.left && previous.top == card.top) continue;
+        const auto found = elements.find(card.id);
+        if (found != elements.end()) {
+            if (previous.left != card.left) found->second->SetProperty("left", card.left);
+            if (previous.top != card.top) found->second->SetProperty("top", card.top);
+        }
+        previous.left = card.left;
+        previous.top = card.top;
+    }
+}
+
 } // namespace
 
 RmlUiTrainInfoCardView::RmlUiTrainInfoCardView() : model_(std::make_unique<TrainInfoCardsModel>()) {}
@@ -156,7 +184,7 @@ void RmlUiTrainInfoCardView::RegisterModel(Rml::DataModelConstructor& constructo
             const Rml::String key = EventArgumentAt<Rml::String>(arguments, 1, Rml::String());
             if (!trainId.has_value()) return;
             for (const workspace::SpeedPreset& preset : workspace::kSpeedPresets) {
-                if (key == preset.key) FormationAction(*refs_).SetGroupTargetSpeedKmh(*trainId, preset.targetKmh);
+                if (key == preset.key) FormationAction(*refs_).SetGroupSpeedPreset(*trainId, preset);
             }
         });
     constructor.BindEventCallback(
@@ -263,6 +291,8 @@ void RmlUiTrainInfoCardView::Refresh(bool active, std::size_t activeSceneIndex, 
 
     Rml::Vector<TrainCardModel> cards;
     std::vector<rs::world::Guid> trainIds;
+    std::unordered_map<Rml::String, const TrainCardModel*> previousCards;
+    for (const TrainCardModel& card : model_->allCards) previousCards.emplace(card.id, &card);
     const Rml::String focusedId = rs::world::GuidToHex(refs_->uiState.focusedTrainId);
     // 列車モードの間だけ編成の値を読む。運転台視点の間は全カードを消し、アクティブSceneにいない列車も出さない。
     const FormationViewModel viewModel = active ? FormationAction(*refs_).ViewModel() : FormationViewModel();
@@ -271,61 +301,59 @@ void RmlUiTrainInfoCardView::Refresh(bool active, std::size_t activeSceneIndex, 
             if (!group.sceneIndex.has_value() || *group.sceneIndex != activeSceneIndex) continue;
             TrainCardModel card = BuildCard(group, viewModel, images);
             card.collapsed = card.id != focusedId;
-            // 位置と表示の有無は前回のUpdatePositionsの結果を引き継ぐ。
-            for (const TrainCardModel& previous : model_->cards) {
-                if (previous.id != card.id) continue;
-                card.shown = previous.shown;
-                card.left = previous.left;
-                card.top = previous.top;
-                break;
+            const auto previous = previousCards.find(card.id);
+            if (previous != previousCards.end()) {
+                card.left = previous->second->left;
+                card.top = previous->second->top;
             }
             cards.push_back(std::move(card));
             trainIds.push_back(group.trainId);
         }
     }
     trainIds_ = std::move(trainIds);
-    UpdateVariable(modelHandle_, kCardsKey, model_->cards, cards);
+    model_->allCards = std::move(cards);
 }
 
 void RmlUiTrainInfoCardView::UpdatePositions(const rs::core::Mat4& viewProj, const rs::core::Vec3& eye,
                                              float screenWidth, float screenHeight) {
-    if (!refs_ || !modelHandle_ || model_->cards.empty()) return;
+    if (!refs_ || !modelHandle_) return;
+    if (model_->allCards.empty() && model_->cards.empty()) return;
     const float dpRatio = (document_ != nullptr && document_->GetContext() != nullptr)
                               ? document_->GetContext()->GetDensityIndependentPixelRatio()
                               : 1.0f;
     const AnchoredElementSize defaultSize{kDefaultCardWidthDp * dpRatio, kDefaultCardHeightDp * dpRatio};
 
     // 描かれているカードの大きさ(前のフレームのレイアウト)。まだ描かれていないカードは目安の大きさで置く。
-    const AnchoredElementSizes measured = MeasureAnchoredElementSizes(document_, kCardSelector, kTrainIdAttribute);
+    AnchoredElements elements;
+    const AnchoredElementSizes measured = MeasureAnchoredElementSizes(document_, kCardSelector, kTrainIdAttribute, &elements);
 
     // 左右のタブ・上のバナー・下のバーに重ならない範囲。
     const AnchoredArea area = MeasureAnchoredArea(document_, screenWidth, screenHeight);
     const float maxDistanceM = static_cast<float>(workspace::TrainInfoCardTuning::Embedded().maxDistanceM);
     const FormationAction action(*refs_);
-    bool changed = false;
-    for (std::size_t i = 0; i < model_->cards.size() && i < trainIds_.size(); ++i) {
-        TrainCardModel& card = model_->cards[i];
-        bool shown = false;
-        Rml::String left = card.left;
-        Rml::String top = card.top;
-
+    Rml::Vector<TrainCardModel> cards;
+    std::unordered_map<Rml::String, const TrainCardModel*> currentCards;
+    for (std::size_t i = 0; i < model_->allCards.size(); ++i) {
+        TrainCardModel& card = model_->allCards[i];
         rs::core::Vec3 anchor;
         if (action.ResolveLeadCarAnchor(trainIds_[i], anchor) &&
             workspace::IsWithinCardDistance((anchor - eye).Length(), maxDistanceM)) {
             PlaceMeasuredAnchoredElement(measured, card.id,
                 {ProjectAnchoredPoint(anchor, viewProj), screenWidth, screenHeight, area.left, area.top, area.right, area.bottom,
                  defaultSize.width, defaultSize.height,
-                 kEdgeMarginDp * dpRatio, kAnchorGapDp * dpRatio}, left, top);
-            shown = true;
+                 kAnchoredEdgeMarginDp * dpRatio, kAnchoredGapDp * dpRatio}, card.left, card.top);
+            if (!held_) cards.push_back(card);
         }
-        if (card.shown != shown || card.left != left || card.top != top) {
-            card.shown = shown;
-            card.left = std::move(left);
-            card.top = std::move(top);
-            changed = true;
+        if (held_) currentCards.emplace(card.id, &card);
+    }
+    // data-forは添字で要素を使い回すため、押下中は別の列車へボタンを付け替えない。
+    if (held_) {
+        for (const TrainCardModel& previous : model_->cards) {
+            const auto found = currentCards.find(previous.id);
+            cards.push_back(found != currentCards.end() ? *found->second : previous);
         }
     }
-    if (changed) modelHandle_.DirtyVariable(kCardsKey);
+    PublishCards(model_->cards, std::move(cards), modelHandle_, elements);
 }
 
 } // namespace rs::app::rmlui
