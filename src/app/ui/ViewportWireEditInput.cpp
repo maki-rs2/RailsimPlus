@@ -26,9 +26,9 @@ namespace rs::app {
 
 namespace {
 
-constexpr const char* kNoLineMessage = "接続できません: この柱の区間に架線プラグインがありません";
+constexpr const char* kNoLineMessage = "editor.wire.no_line";
 constexpr const char* kBothLinePointsMessage =
-    "接続できません: Structの接続点どうしは結べません(柱の側の架線プラグインが必要です)";
+    "editor.wire.both_struct";
 
 // クリック位置から半径内で最も近い接続点の添字。excludeの点は候補にしない。
 std::optional<std::size_t> PickWirePoint(const std::vector<WireConnectPoint>& points,

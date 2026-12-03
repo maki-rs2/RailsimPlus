@@ -36,6 +36,12 @@ std::wstring ResolvePath(const std::wstring& baseDir, const std::string& relUtf8
 // 無ければ(拡張子が無い場合も)空文字列を返す。法線(_n)・ORM(_orm)の自動探索に使う。
 std::string FindPairedTexture(const std::wstring& resolvedBase, const wchar_t* suffix);
 
+// 画像の隣に置く補完画像の接尾辞(法線・ORM)。FindPairedTextureに渡す値と、フォルダ内の
+// ファイル名から組を探す側(ModelFolderPbrScan)が同じ一覧を使う。
+inline constexpr const wchar_t* kPairedTextureSuffixes[] = {L"_n", L"_orm"};
+// フォルダ内の組を探すときに画像とみなす拡張子(小文字)。モデルなど画像でない組を数えない。
+inline constexpr const wchar_t* kTextureExtensions[] = {L".png", L".bmp", L".jpg", L".jpeg", L".tga", L".dds"};
+
 // path のディレクトリ部分（末尾の区切り手前まで）を返す。区切りが無ければ空。
 std::wstring DirOf(const std::wstring& path);
 

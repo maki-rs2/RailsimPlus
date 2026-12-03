@@ -20,7 +20,7 @@ struct ScreenLayout {
     Screen screen;
     bool bannerVisible;    // 上部バナー(作業モード名)を出すか
     bool bottomBarVisible; // 下部バーを出すか
-    // 環境画面・カメラ画面の見出しの題名。見出しを出さない画面はnullptr。
+    // 環境画面・カメラ画面の見出しの翻訳キー。見出しを出さない画面はnullptr。
     const char* backHeaderTitle;
     // この画面から作業モード・環境画面・カメラ画面へ直接移れるか(falseなら鑑賞を経由する)。
     bool allowsDirectTransition;
@@ -40,8 +40,8 @@ struct ScreenLayout {
 inline constexpr ScreenLayout kScreenCatalog[] = {
     {Screen::Spectate, false, true, nullptr, true, false, true},
     {Screen::Work, true, true, nullptr, true, false, false}, // 作業モードでは作業モードの表の列を使う
-    {Screen::Environment, false, true, "シーン", true, true, false, {TabContent::None, TabContent::None}, true},
-    {Screen::Camera, false, false, "カメラ", false, true, false, {}, false, true},
+    {Screen::Environment, false, true, "workspace.screen.scene", true, true, false, {TabContent::None, TabContent::None}, true},
+    {Screen::Camera, false, false, "workspace.screen.camera", false, true, false, {}, false, true},
 };
 
 // 列挙と表の件数・順番が食い違ったらコンパイルエラーにする。

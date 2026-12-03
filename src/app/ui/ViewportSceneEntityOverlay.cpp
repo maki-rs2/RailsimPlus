@@ -76,7 +76,7 @@ void DrawSceneEntityOverlay(const EditorViewportContext& ctx, const ViewProjResu
                 editor.highlightUploadedKey[slot].clear();
                 return false;
             }
-            SlowSectionLog slow("HighlightUpload(配置物の輪郭の切り替え)", 30.0);
+            SlowSectionLog slow("HighlightUpload(placement_outline_toggle)", 30.0);
             ctx.app.UploadHighlightMesh(slot, *mesh);
             editor.highlightUploadedKey[slot] = key;
         }

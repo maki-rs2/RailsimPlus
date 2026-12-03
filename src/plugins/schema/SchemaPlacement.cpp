@@ -52,7 +52,7 @@ bool FindFrameMatrix(const std::string& name, const std::vector<ModelPart>& part
         return true;
     }
     // 未知の名前: 警告して恒等扱い（呼び出し側で1回だけ出す想定は難しいため簡潔に）。
-    warnings.push_back({"部品の位置の基準が見つかりません", name, true});
+    warnings.push_back({"layout.warning.part.missing_reference", name, true});
     outMat = rs::core::Mat4::Identity();
     return true;
 }
@@ -146,8 +146,8 @@ void ResolvePlacements(std::vector<ModelPart>& parts) {
                 ++n;
             }
             if (allReady && n > 0) {
-                p.offsetZ = sumZ / n;
-                p.offsetY = sumY / n;
+                p.offsetZ = sumZ / static_cast<float>(n);
+                p.offsetY = sumY / static_cast<float>(n);
                 p.placeResolved = true;
                 progressed = true;
             }
@@ -249,7 +249,7 @@ void ResolveJoint3D(std::vector<ModelPart>& parts, std::vector<rs::core::LayoutW
     // 循環参照等で解決できなかったパーツは警告して恒等行列のまま確定する。
     for (auto& p : parts) {
         if (!p.placeResolved3d) {
-            warnings.push_back({"位置がわからない部品があります(原点に表示)", p.label, true});
+            warnings.push_back({"layout.warning.part.unresolved_position", p.label, true});
             p.placeResolved3d = true;
         }
     }

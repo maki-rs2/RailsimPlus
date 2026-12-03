@@ -56,7 +56,7 @@ void EvaluateSessionMaterial(PluginSession& session, uint64_t appliedGeneration,
                 session.materialRuntimes[static_cast<size_t>(placement.partDefIndex)];
             if (material.Empty()) continue;
             for (const rs::legacy_plugin::MaterialApplyResult& result :
-                 material.Apply(resolve, session.SwitchGeneration(), session.DayAlpha())) {
+                 material.ApplyCached(resolve, session.SwitchGeneration(), session.DayAlpha())) {
                 if (result.materialId < 0) continue;
                 const uint32_t index = placement.matBase + static_cast<uint32_t>(result.materialId);
                 if (index < session.plugin.assemblyMesh.materials.size()) sink.material(index, result);

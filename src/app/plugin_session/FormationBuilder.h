@@ -40,7 +40,7 @@ void ApplyFormationCarSpec(PluginSelector& selector, size_t defIndex, size_t car
 // 戻り値はfalseにする(Train種別でない場合は編成に足さずfalse)。
 // 戻り値は、プラグインを読めて車両を足せたか。
 // TrainPluginが空の車両を飛ばすときに warnings へ入れる文言。
-inline constexpr const char* kEmptyTrainPluginWarning = "プラグインが指定されていない車両があります";
+inline constexpr const char* kEmptyTrainPluginWarning = "layout.warning.train.unspecified_plugin";
 
 bool AddFormationCar(PluginSelector& selector, size_t defIndex, const std::string& folder,
                      bool reverse, const std::vector<int32_t>& switchOptions,

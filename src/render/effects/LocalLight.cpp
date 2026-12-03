@@ -24,10 +24,10 @@ float DegToCos(float degrees) { return std::cos(degrees * std::numbers::pi_v<flo
 
 // 光の色。レンズフレアの最初の要素(光源の位置に置く要素)の内側の色を線形にして、明るい成分を1にそろえる
 // (明るさは強さで決めるので、色は色味だけを使う)。要素が無い・黒のときは白。
-void HeadlightColor(const HeadlightLight& headlight, float out[3]) {
+void HeadlightColor(const FlareStyle* style, float out[3]) {
     out[0] = out[1] = out[2] = 1.0f;
-    if (!headlight.style || headlight.style->elements.empty()) return;
-    const FlareColor& c = headlight.style->elements.front().innerColor;
+    if (!style || style->elements.empty()) return;
+    const FlareColor& c = style->elements.front().innerColor;
     const float linear[3] = {SrgbToLinear(std::clamp(c.r, 0.0f, 1.0f)), SrgbToLinear(std::clamp(c.g, 0.0f, 1.0f)),
                              SrgbToLinear(std::clamp(c.b, 0.0f, 1.0f))};
     const float peak = std::max({linear[0], linear[1], linear[2]});
@@ -36,8 +36,8 @@ void HeadlightColor(const HeadlightLight& headlight, float out[3]) {
 }
 
 // 照らす円錐の半角[ラジアン]。レンズフレアが見える角度(StartAngle)を使う。
-float HeadlightConeHalfAngle(const HeadlightLight& headlight, const LocalLightTuning& tuning) {
-    const float startCos = headlight.style ? headlight.style->startCos : 1.0f;
+float HeadlightConeHalfAngle(const FlareStyle* style, const LocalLightTuning& tuning) {
+    const float startCos = style ? style->startCos : 1.0f;
     if (startCos >= kDegenerateConeCos) return tuning.defaultConeDeg * std::numbers::pi_v<float> / 180.0f;
     return std::acos(std::clamp(startCos, -1.0f, 1.0f)) * tuning.headlightConeScale;
 }
@@ -55,6 +55,14 @@ double LightReach(const LocalLight& light) {
     const rs::core::DVec3 u{light.halfU.x, light.halfU.y, light.halfU.z};
     const rs::core::DVec3 v{light.halfV.x, light.halfV.y, light.halfV.z};
     return light.range + rs::core::Length(u) + rs::core::Length(v);
+}
+
+// GPU の早期判定の半径。中心から長方形の隅までの距離を足す(長方形の点のうち中心からいちばん遠いのは隅なので、
+// 半径の外の画素は、長方形のいちばん近い点からも届く距離の外)。円錐の点の光源は届く距離のまま。
+double LightGpuReach(const LocalLight& light) {
+    const rs::core::DVec3 u{light.halfU.x, light.halfU.y, light.halfU.z};
+    const rs::core::DVec3 v{light.halfV.x, light.halfV.y, light.halfV.z};
+    return light.range + std::max(rs::core::Length(rs::core::Add(u, v)), rs::core::Length(rs::core::Sub(u, v)));
 }
 
 // 光源が、自分の平面の表側(direction の向き)だけを照らすか。形ごとの表で持つ。長方形は常に表側だけ。
@@ -132,18 +140,8 @@ void VisitLightCells(const LocalLight& light, const LocalLightGridGeometry& grid
 
 // マスの中で光を並べる順の鍵。重要度の高い順、同点はキーの小さい順になるように、整数の比較だけで並べられる形にする
 // (重要度は正の float なので、ビット列を反転すると昇順が重要度の降順になる)。
-struct CellCandidate {
-    std::uint32_t rank;
-    std::uint32_t light;
-    std::uint64_t key;
-};
-
 std::uint32_t ImportanceRank(double importance) {
     return ~std::bit_cast<std::uint32_t>(static_cast<float>(std::max(importance, 0.0)));
-}
-
-bool RanksBefore(const CellCandidate& a, const CellCandidate& b) {
-    return a.rank != b.rank ? a.rank < b.rank : a.key < b.key;
 }
 
 } // namespace
@@ -172,7 +170,21 @@ LocalLightTuning LocalLightTuningFrom(const RenderTuning& tuning) {
     return out;
 }
 
+HeadlightLightLook MakeHeadlightLightLook(const FlareStyle* style, const LocalLightTuning& tuning) {
+    HeadlightLightLook look;
+    HeadlightColor(style, look.color);
+    const float halfAngle = HeadlightConeHalfAngle(style, tuning);
+    look.cosOuter = std::cos(halfAngle);
+    look.cosInner = std::cos(halfAngle * std::clamp(tuning.coneInnerRatio, 0.0f, 1.0f));
+    return look;
+}
+
 LocalLight MakeHeadlightLocalLight(const HeadlightLight& headlight, const LocalLightTuning& tuning) {
+    return MakeHeadlightLocalLight(headlight, tuning, MakeHeadlightLightLook(headlight.style.get(), tuning));
+}
+
+LocalLight MakeHeadlightLocalLight(const HeadlightLight& headlight, const LocalLightTuning& tuning,
+                                   const HeadlightLightLook& look) {
     LocalLight light;
     light.key = headlight.key;
     light.position = headlight.position;
@@ -182,12 +194,10 @@ LocalLight MakeHeadlightLocalLight(const HeadlightLight& headlight, const LocalL
     const float intensity = tuning.headlightIntensity * tuning.headlightScale;
     if (headlight.maxDistance <= 0.0f || intensity <= 0.0f || tuning.illuminanceAtRange <= 0.0f) return light;
     light.range = std::min(std::sqrt(intensity / tuning.illuminanceAtRange), tuning.maxRange);
-    HeadlightColor(headlight, light.color);
-    for (float& c : light.color) c *= intensity;
+    for (int i = 0; i < 3; ++i) light.color[i] = look.color[i] * intensity;
     light.intensity = MaxComponent(light.color);
-    const float halfAngle = HeadlightConeHalfAngle(headlight, tuning);
-    light.cosOuter = std::cos(halfAngle);
-    light.cosInner = std::cos(halfAngle * std::clamp(tuning.coneInnerRatio, 0.0f, 1.0f));
+    light.cosOuter = look.cosOuter;
+    light.cosInner = look.cosInner;
     return light;
 }
 
@@ -212,6 +222,10 @@ LocalLight MakeEmissiveLocalLight(std::uint64_t key, const Vec3& position, const
     light.range = std::min(std::sqrt(light.intensity / (std::numbers::pi_v<float> * tuning.illuminanceAtRange)),
                            tuning.emissiveMaxRange);
     return light;
+}
+
+bool LocalLightWithinCullDistance(const Vec3& position, const Vec3& cameraPos, double cullDistance) {
+    return DistanceSquared(position, cameraPos) < cullDistance * cullDistance;
 }
 
 double LocalLightImportance(const LocalLight& light, const Vec3& cameraPos, double minDistance) {
@@ -245,65 +259,87 @@ double LocalLightDistanceFade(double distance, double cullDistance, double fadeR
 
 LocalLightGrid BuildLocalLightGrid(const std::vector<LocalLight>& candidates, const Vec3& cameraPos,
                                    const LocalLightTuning& tuning) {
-    LocalLightGrid grid;
-    grid.geometry = MakeLocalLightGridGeometry(cameraPos, tuning.emissiveCullDistance);
-    grid.cells.resize(kLocalLightCellCount);
-    if (!tuning.enabled || grid.geometry.cellSize <= 0.0) return grid;
-    struct Ranked {
-        const LocalLight* light;
-        double importance;
-    };
-    std::vector<Ranked> ranked;
-    ranked.reserve(candidates.size());
-    const double cullDistance = tuning.emissiveCullDistance;
-    for (const LocalLight& light : candidates) {
-        if (light.range <= 0.0f || DistanceSquared(light.position, cameraPos) >= cullDistance * cullDistance) continue;
-        ranked.push_back({&light, LocalLightImportance(light, cameraPos, tuning.minDistance)});
-    }
-    std::stable_sort(ranked.begin(), ranked.end(), [](const Ranked& a, const Ranked& b) {
-        return a.importance > b.importance;
-    });
-    const std::size_t count = std::min<std::size_t>(ranked.size(), kLocalLightLimit);
-    grid.droppedCount = static_cast<std::uint32_t>(ranked.size() - count);
-    grid.lights.reserve(count);
-    for (std::size_t i = 0; i < count; ++i) grid.lights.push_back(*ranked[i].light);
+    LocalLightGridBuilder builder;
+    return builder.Build({std::span<const LocalLight>(candidates)}, cameraPos, tuning);
+}
 
-    // マスごとの候補を数えてから、マスごとに連続する位置へ書き込む。光の入るマスはごく一部なので、入ったマスの
-    // 一覧(touched)だけをたどる。書き込む間は cells[c].start を書き込み位置に使う。
-    std::vector<std::uint32_t> touched;
-    for (const LocalLight& light : grid.lights) {
-        VisitLightCells(light, grid.geometry, [&](std::uint32_t cellIndex, double) {
-            if (grid.cells[cellIndex].count++ == 0) touched.push_back(cellIndex);
-        });
+const LocalLightGrid& LocalLightGridBuilder::Build(std::initializer_list<std::span<const LocalLight>> candidates,
+                                                   const Vec3& cameraPos, const LocalLightTuning& tuning) {
+    LocalLightGrid& grid = grid_;
+    // 前のフレームで光の入ったマスだけを0件へ戻す(ほかのマスは0件のまま)。
+    grid.cells.resize(kLocalLightCellCount);
+    for (const std::uint32_t c : grid.touched) grid.cells[c] = {};
+    grid.touched.clear();
+    grid.lights.clear();
+    grid.indices.clear();
+    grid.droppedCount = 0;
+    grid.maxCellCount = 0;
+    grid.overflowCount = 0;
+    grid.geometry = MakeLocalLightGridGeometry(cameraPos, tuning.emissiveCullDistance);
+    if (!tuning.enabled || grid.geometry.cellSize <= 0.0) return grid;
+
+    ranked_.clear();
+    const double cullDistance = tuning.emissiveCullDistance;
+    std::uint32_t order = 0;
+    for (const std::span<const LocalLight> list : candidates) {
+        for (const LocalLight& light : list) {
+            const std::uint32_t position = order++;
+            if (light.range <= 0.0f || !LocalLightWithinCullDistance(light.position, cameraPos, cullDistance)) continue;
+            ranked_.push_back({&light, LocalLightImportance(light, cameraPos, tuning.minDistance), position});
+        }
     }
-    std::uint32_t offset = 0;
-    for (const std::uint32_t c : touched) {
-        grid.cells[c].start = offset;
-        offset += grid.cells[c].count;
+    // 重要度の高い順、同点は候補の並びの順(安定な並べ替えと同じ順)。上限を超えるぶんは、並べる前に選り分けて捨てる。
+    const auto rankedBefore = [](const Ranked& a, const Ranked& b) {
+        return a.importance != b.importance ? a.importance > b.importance : a.order < b.order;
+    };
+    const std::size_t count = std::min<std::size_t>(ranked_.size(), kLocalLightLimit);
+    grid.droppedCount = static_cast<std::uint32_t>(ranked_.size() - count);
+    if (ranked_.size() > count) {
+        std::nth_element(ranked_.begin(), ranked_.begin() + static_cast<std::ptrdiff_t>(count), ranked_.end(), rankedBefore);
+        ranked_.resize(count);
     }
-    std::vector<CellCandidate> byCell(offset);
+    std::sort(ranked_.begin(), ranked_.end(), rankedBefore);
+    grid.lights.reserve(count);
+    for (const Ranked& r : ranked_) grid.lights.push_back(*r.light);
+
+    // 光とマスの組を1回たどって集め、マスごとの件数を数える。そのあと、マスごとに連続する位置へ並べ直す
+    // (マスの中の並びは光の番号の順)。光の入るマスはごく一部なので、入ったマスの一覧(touched)だけをたどる。
+    pairs_.clear();
     const double minDistanceSq = static_cast<double>(tuning.minDistance) * tuning.minDistance;
     for (std::uint32_t i = 0; i < grid.lights.size(); ++i) {
         const LocalLight& light = grid.lights[i];
         VisitLightCells(light, grid.geometry, [&](std::uint32_t cellIndex, double distanceSq) {
-            byCell[grid.cells[cellIndex].start++] = {
-                ImportanceRank(light.intensity / std::max(distanceSq, minDistanceSq)), i, light.key};
+            if (grid.cells[cellIndex].count++ == 0) grid.touched.push_back(cellIndex);
+            pairs_.push_back({cellIndex, i, ImportanceRank(light.intensity / std::max(distanceSq, minDistanceSq))});
         });
+    }
+    std::uint32_t offset = 0;
+    for (const std::uint32_t c : grid.touched) {
+        grid.cells[c].start = offset;
+        offset += grid.cells[c].count;
+    }
+    // 書き込む間は cells[c].start を書き込み位置に使う。
+    byCell_.resize(offset);
+    for (const CellPair& pair : pairs_) {
+        byCell_[grid.cells[pair.cell].start++] = {pair.rank, pair.light, grid.lights[pair.light].key};
     }
     // マスに残すのは、そのマスに届く明るさの上限(強さ ÷ マスまでの距離²)の高い光。照らす計算はマスの全件を足すので
     // 並びによらず、霧と遮蔽は先頭から決まった件数だけを使うので、先頭の orderedPerCell 件だけを重要度の順に並べる。
     // マスの中にある光はどれも距離が最小距離に丸まって同点になるので、同点はフレームをまたいで変わらないキーで決める
     // (カメラからの距離で決めると、カメラが動くたびに残る光が入れ替わってちらつく)。
+    const auto ranksBefore = [](const CellCandidate& a, const CellCandidate& b) {
+        return a.rank != b.rank ? a.rank < b.rank : a.key < b.key;
+    };
     const std::uint32_t ordered = std::min(tuning.orderedPerCell, kLocalLightCellLimit);
     grid.indices.reserve(std::min<std::size_t>(offset, std::size_t{kLocalLightCellCount} * kLocalLightCellLimit));
-    for (const std::uint32_t c : touched) {
+    for (const std::uint32_t c : grid.touched) {
         LocalLightCell& cell = grid.cells[c];
         const std::uint32_t total = cell.count;
-        const std::vector<CellCandidate>::iterator end = byCell.begin() + cell.start;  // 書き込み位置は、そのマスの終わりまで進んでいる
+        const std::vector<CellCandidate>::iterator end = byCell_.begin() + cell.start;  // 書き込み位置は、そのマスの終わりまで進んでいる
         const std::vector<CellCandidate>::iterator begin = end - total;
         const std::uint32_t kept = std::min(total, kLocalLightCellLimit);
-        if (total > kept) std::nth_element(begin, begin + kept, end, RanksBefore);
-        std::partial_sort(begin, begin + std::min(ordered, kept), begin + kept, RanksBefore);
+        if (total > kept) std::nth_element(begin, begin + kept, end, ranksBefore);
+        std::partial_sort(begin, begin + std::min(ordered, kept), begin + kept, ranksBefore);
         cell.start = static_cast<std::uint32_t>(grid.indices.size());
         cell.count = kept;
         for (auto it = begin; it != begin + kept; ++it) grid.indices.push_back(it->light);
@@ -324,7 +360,7 @@ std::vector<LocalLightGpu> PackLocalLights(const std::vector<LocalLight>& lights
         gpu.positionRange[0] = l.position.x;
         gpu.positionRange[1] = l.position.y;
         gpu.positionRange[2] = l.position.z;
-        gpu.positionRange[3] = static_cast<float>(LightReach(l));
+        gpu.positionRange[3] = static_cast<float>(LightGpuReach(l));
         gpu.directionCosOuter[0] = l.direction.x;
         gpu.directionCosOuter[1] = l.direction.y;
         gpu.directionCosOuter[2] = l.direction.z;
@@ -340,6 +376,14 @@ std::vector<LocalLightGpu> PackLocalLights(const std::vector<LocalLight>& lights
         gpu.halfV[0] = l.halfV.x;
         gpu.halfV[1] = l.halfV.y;
         gpu.halfV[2] = l.halfV.z;
+        // 長方形の大きさは、画素ごとに求め直さないよう CPU で求めて詰める(円錐の点の光源は0)。
+        const float uLength = l.halfU.Length();
+        const float vLength = l.halfV.Length();
+        const float area = 4.0f * uLength * vLength;
+        gpu.halfU[3] = uLength;
+        gpu.halfV[3] = vLength;
+        gpu.params[1] = area;
+        gpu.params[3] = std::sqrt(area / std::numbers::pi_v<float>);
         out.push_back(gpu);
     }
     return out;

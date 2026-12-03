@@ -8,12 +8,16 @@
 
 namespace rs::platform_text {
 
-std::string Cp932ToUtf8(const std::string& sjis) {
-    return WideToUtf8(Cp932ToWide(sjis));
+std::string Cp932ToUtf8(const std::string& sjis, EncodingFailure* failure) {
+    const std::wstring wide = Cp932ToWide(sjis, failure);
+    if (failure != nullptr && failure->code != 0) return {};
+    return WideToUtf8(wide, failure);
 }
 
-std::string Utf8ToCp932(const std::string& utf8) {
-    return WideToCp932(Utf8ToWide(utf8));
+std::string Utf8ToCp932(const std::string& utf8, EncodingFailure* failure) {
+    const std::wstring wide = Utf8ToWide(utf8, failure);
+    if (failure != nullptr && failure->code != 0) return {};
+    return WideToCp932(wide, failure);
 }
 
 bool HasUtf8Bom(const std::string& bytes) {

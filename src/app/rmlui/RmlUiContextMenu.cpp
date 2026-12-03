@@ -13,6 +13,7 @@
 
 #include "RmlUiEnumKey.h"
 #include "RmlUiIntegration.h"
+#include "../locale/Localization.h"
 
 namespace rs::app::rmlui {
 
@@ -84,6 +85,7 @@ bool RmlUiContextMenu::HandleKeyDown(ContextMenuKey key) {
 
 void RmlUiContextMenu::Sync(const Rml::Context& context) {
     if (!open_) return;
+    if (localization_ != nullptr && shownLanguage_ != static_cast<int>(localization_->CurrentLanguage())) RefreshLabels();
     const workspace::IContextMenuProvider* const provider = providers_[workspace::EnumIndex(kind_)];
     if (provider == nullptr || !provider->TargetExists(kind_, targetId_)) {
         Close();
@@ -140,11 +142,11 @@ void RmlUiContextMenu::Open(ContextMenuKind kind, const std::string& targetId, w
         item->SetClass("context-menu-item", true);
         item->SetClass("danger", def.danger);
         item->SetClass("separator-before", def.separatorBefore);
-        item->AppendChild(document_.CreateTextNode(def.label));
         itemElements_.push_back(menu_->AppendChild(std::move(item)));
     }
 
     kind_ = kind;
+    RefreshLabels();
     targetId_ = targetId;
     cursor_ = cursor;
     highlight_ = -1;
@@ -209,6 +211,18 @@ void RmlUiContextMenu::RefreshEnabled() {
     for (std::size_t i = 0; i < itemElements_.size() && i < flags.size(); ++i) {
         itemElements_[i]->SetClass("disabled", !flags[i]);
     }
+}
+
+void RmlUiContextMenu::RefreshLabels() {
+    const std::span<const ContextMenuItemDef> definitions = workspace::GetContextMenuItems(kind_);
+    for (std::size_t index = 0; index < itemElements_.size(); ++index) {
+        Rml::Element* const item = itemElements_[index];
+        while (item->GetFirstChild() != nullptr) item->RemoveChild(item->GetFirstChild());
+        const char* const key = definitions[index].label;
+        item->AppendChild(document_.CreateTextNode(localization_ != nullptr ? localization_->Text(key) : key));
+    }
+    shownLanguage_ = localization_ != nullptr ? static_cast<int>(localization_->CurrentLanguage()) : -1;
+    placed_ = false;
 }
 
 } // namespace rs::app::rmlui

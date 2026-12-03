@@ -146,6 +146,11 @@ std::vector<MaterialApplyResult> PartMaterialRuntime::ResolveTextureOverridesExc
 
 std::vector<MaterialApplyResult> PartMaterialRuntime::Apply(
     const rs::legacy_pi::SwitchResolver& resolve, uint64_t generation, float dayAlpha) const {
+    return ApplyCached(resolve, generation, dayAlpha);
+}
+
+const std::vector<MaterialApplyResult>& PartMaterialRuntime::ApplyCached(
+    const rs::legacy_pi::SwitchResolver& resolve, uint64_t generation, float dayAlpha) const {
     if (generation == cachedGeneration_) return cachedResults_;
 
     std::vector<MaterialApplyResult> out(baseMaterials_.size());
@@ -240,9 +245,9 @@ std::vector<MaterialApplyResult> PartMaterialRuntime::Apply(
         out[e.materialId].color.diffuse[3] = resolvedAlpha;
     }
 
-    cachedResults_ = out;
+    cachedResults_ = std::move(out);
     cachedGeneration_ = generation;
-    return out;
+    return cachedResults_;
 }
 
 } // namespace rs::legacy_plugin

@@ -14,21 +14,22 @@ namespace rs::app {
 
 enum class ViewOperationMode : std::uint8_t {
     Wasd, // WASDで注目点を動かす(今の操作)
-    Drag, // RailSim II と同じく、ドラッグで注目点を動かす(WASDも使える)
+    Drag, // RailSim II と同じく、ドラッグで注目点を動かす(WASDでは動かさない)
     Count,
 };
 
-// keyは保存する文字列、labelKeyは画面の文言の翻訳キー。
+// keyは保存する文字列、labelKeyは画面の文言の翻訳キー。moveKeysは移動キー(WASD)を操作として受け付けるか。
 struct ViewOperationChoice {
     ViewOperationMode mode;
     const char* key;
     const char* labelKey;
+    bool moveKeys;
 };
 
 inline constexpr std::array<ViewOperationChoice, static_cast<std::size_t>(ViewOperationMode::Count)>
     kViewOperationChoices = {{
-        {ViewOperationMode::Wasd, "wasd", "game_settings.mouse_operation.wasd"},
-        {ViewOperationMode::Drag, "drag", "game_settings.mouse_operation.drag"},
+        {ViewOperationMode::Wasd, "wasd", "game_settings.mouse_operation.wasd", true},
+        {ViewOperationMode::Drag, "drag", "game_settings.mouse_operation.drag", false},
     }};
 
 inline constexpr ViewOperationMode kDefaultViewOperationMode = ViewOperationMode::Wasd;
@@ -43,6 +44,11 @@ constexpr ViewOperationMode ViewOperationModeFromKey(std::string_view key) {
 
 constexpr const char* ViewOperationModeKey(ViewOperationMode mode) {
     return kViewOperationChoices[static_cast<std::size_t>(mode)].key;
+}
+
+// 移動キー(WASD)を操作として受け付けるか。入力の有効・無効と、入力設定の画面の行の無効表示がこれに従う。
+constexpr bool ViewOperationUsesMoveKeys(ViewOperationMode mode) {
+    return kViewOperationChoices[static_cast<std::size_t>(mode)].moveKeys;
 }
 
 } // namespace rs::app

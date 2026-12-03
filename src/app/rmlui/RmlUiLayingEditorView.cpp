@@ -1,4 +1,5 @@
 #include "RmlUiLayingEditorView.h"
+#include "../locale/Localization.h"
 
 #include <string>
 #include <utility>
@@ -70,10 +71,6 @@ void RmlUiLayingEditorView::Attach(rs::editor::Editor& editor, const rs::editor:
 void RmlUiLayingEditorView::RegisterModel(Rml::DataModelConstructor& constructor) {
     RegisterModelTypes(constructor);
 
-    // 固定の値(コンボの選択肢)は、ここで1回だけ入れる。
-    for (const TransitionChoice& choice : kTransitionChoices) {
-        model_->transitionLabels.push_back(choice.label);
-    }
     constructor.Bind("layingTransitionLabels", &model_->transitionLabels);
 
     // 入力欄の変数は表から結ぶ(文字を持つ欄は表のメンバ、トグルは下の2つ)。
@@ -134,6 +131,13 @@ void RmlUiLayingEditorView::ResetInputFocus() {
 
 void RmlUiLayingEditorView::RefreshSettings(const TrackLayingViewModel& viewModel) {
     LayingEditorModel& model = *model_;
+    if (localization_ != nullptr) {
+        Rml::Vector<Rml::String> labels;
+        for (const TransitionChoice& choice : kTransitionChoices) {
+            labels.push_back(localization_->Text(choice.label));
+        }
+        UpdateVariable(modelHandle_, "layingTransitionLabels", model.transitionLabels, labels);
+    }
     for (const LayingField& field : LayingFields()) {
         if (field.text == nullptr || focusedField_ == field.key) continue; // フォーカス中の欄は上書きしない
         UpdateVariable(modelHandle_, field.key, model.*field.text, field.format(viewModel));
@@ -147,12 +151,13 @@ void RmlUiLayingEditorView::RefreshSettings(const TrackLayingViewModel& viewMode
 }
 
 void RmlUiLayingEditorView::RefreshStatus(const TrackLayingViewModel& viewModel) {
+    if (localization_ == nullptr) return;
     LayingEditorModel& model = *model_;
     UpdateVariable(modelHandle_, kNoticeLinesKey, model.noticeLines,
-                   ToLineModels(TransitionNoticeLines(viewModel)));
+                   ToLineModels(TransitionNoticeLines(*localization_, viewModel)));
     // プレビューの解を先に、そのあとに複線・開始ノード・終点選択の状態を並べる。
-    std::vector<TextLine> statusLines = ArcPreviewLines(viewModel.preview);
-    for (TextLine& line : LayingStatusLines(viewModel)) statusLines.push_back(std::move(line));
+    std::vector<TextLine> statusLines = ArcPreviewLines(*localization_, viewModel.preview);
+    for (TextLine& line : LayingStatusLines(*localization_, viewModel)) statusLines.push_back(std::move(line));
     UpdateVariable(modelHandle_, kStatusLinesKey, model.statusLines, ToLineModels(statusLines));
 }
 

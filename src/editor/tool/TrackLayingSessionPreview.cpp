@@ -291,7 +291,7 @@ PlacePreview TrackLayingSession::BuildPreviewAt(const Editor& ed, const Vec3& hi
             pv.sidePolylineKinds.push_back(std::move(sideKinds));
         }
         // 確定と同じ判定。1本でも作れなければ確定も全体拒否される。
-        pv.sideRejectReason = LaidTracksRejection(plan);
+        pv.sideRejectReason = LaidTracksRejection(plan, &pv.sideRejectTrackNumber);
         pv.sideRejected = !pv.sideRejectReason.empty();
     }
     // 確定と同じ判定で敷設できる状態に戻ったら、前回の確定拒否の理由は消す

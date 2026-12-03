@@ -5,6 +5,12 @@
 #include <fstream>
 #include <string>
 #include <system_error>
+#include <cerrno>
+#include <cstdio>
+#include <algorithm>
+#include <limits>
+
+#include "ErrorCode.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -37,46 +43,90 @@ std::wstring TemporarySuffixForThisCall() {
 
 }  // namespace
 
-bool WriteFileAtomically(const std::filesystem::path& path, std::string_view content,
-                         std::string& outError) {
-    const std::filesystem::path temporaryPath = path.wstring() + TemporarySuffixForThisCall();
-    std::error_code removeError;
-    {
-        std::ofstream stream(temporaryPath, std::ios::binary | std::ios::trunc);
-        if (!stream.is_open()) {
-            outError = "一時ファイルを書き込み用に開けませんでした";
-            return false;
-        }
-        stream.write(content.data(), static_cast<std::streamsize>(content.size()));
-        // closeまで見てから置換する。デストラクタ任せだとフラッシュ失敗を取りこぼし、
-        // 壊れた一時ファイルで既存ファイルを置き換えてしまう。
-        stream.close();
-        if (!stream) {
-            outError = "一時ファイルへの書き込みに失敗しました";
-            std::filesystem::remove(temporaryPath, removeError);
-            return false;
-        }
-    }
+std::string AtomicFileWriteResult::Diagnostic() const {
+    return std::format("operation={}, category={}, code={}, bytes={}", static_cast<int>(operation),
+                       error.category().name(), FormatHResult(HResultFromErrorCode(error)), bytes);
+}
 
+AtomicFileWriteResult WriteFileAtomically(const std::filesystem::path& path, std::string_view content) {
+    const std::filesystem::path temporaryPath = path.wstring() + TemporarySuffixForThisCall();
+    AtomicFileWriteResult result{false, FileWriteOperation::Open, path, temporaryPath, {}, content.size()};
+    std::error_code removeError;
 #ifdef _WIN32
+    const HANDLE file = ::CreateFileW(temporaryPath.c_str(), GENERIC_WRITE, 0, nullptr,
+                                       CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+        result.error = std::error_code(static_cast<int>(::GetLastError()), std::system_category());
+        return result;
+    }
+    result.operation = FileWriteOperation::Write;
+    std::size_t offset = 0;
+    while (offset < content.size()) {
+        const DWORD requested = static_cast<DWORD>(std::min(content.size() - offset,
+            static_cast<std::size_t>((std::numeric_limits<DWORD>::max)())));
+        DWORD written = 0;
+        if (!::WriteFile(file, content.data() + offset, requested, &written, nullptr)) {
+            result.error = std::error_code(static_cast<int>(::GetLastError()), std::system_category());
+            break;
+        }
+        if (written == 0) {
+            result.error = std::error_code(ERROR_WRITE_FAULT, std::system_category());
+            break;
+        }
+        offset += written;
+    }
+    const BOOL closed = ::CloseHandle(file);
+    const DWORD closeError = closed ? ERROR_SUCCESS : ::GetLastError();
+    if (!result.error && !closed) {
+        result.operation = FileWriteOperation::Close;
+        result.error = std::error_code(static_cast<int>(closeError), std::system_category());
+    }
+    if (result.error) {
+        std::filesystem::remove(temporaryPath, removeError);
+        return result;
+    }
+    result.operation = FileWriteOperation::Replace;
     if (::MoveFileExW(temporaryPath.c_str(), path.c_str(),
                       MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == 0) {
-        outError = "保存先のファイルを置き換えられませんでした(Win32エラー " +
-                   std::to_string(::GetLastError()) + ")";
+        result.error = std::error_code(static_cast<int>(::GetLastError()), std::system_category());
         std::filesystem::remove(temporaryPath, removeError);
-        return false;
+        return result;
     }
 #else
-    // POSIXのrenameは宛先があっても原子的に置き換える。
-    std::error_code renameError;
-    std::filesystem::rename(temporaryPath, path, renameError);
-    if (renameError) {
-        outError = "保存先のファイルを置き換えられませんでした(" + renameError.message() + ")";
+    std::FILE* file = std::fopen(temporaryPath.c_str(), "wb");
+    if (file == nullptr) {
+        result.error = std::error_code(errno, std::generic_category());
+        return result;
+    }
+    result.operation = FileWriteOperation::Write;
+    if (std::fwrite(content.data(), 1, content.size(), file) != content.size())
+        result.error = std::error_code(errno, std::generic_category());
+    const int closed = std::fclose(file);
+    if (!result.error && closed != 0) {
+        result.operation = FileWriteOperation::Close;
+        result.error = std::error_code(errno, std::generic_category());
+    }
+    if (result.error) {
         std::filesystem::remove(temporaryPath, removeError);
-        return false;
+        return result;
+    }
+    // POSIXのrenameは宛先があっても原子的に置き換える。
+    result.operation = FileWriteOperation::Replace;
+    std::filesystem::rename(temporaryPath, path, result.error);
+    if (result.error) {
+        std::filesystem::remove(temporaryPath, removeError);
+        return result;
     }
 #endif
-    return true;
+    result.ok = true;
+    result.operation = FileWriteOperation::None;
+    return result;
+}
+
+bool WriteFileAtomically(const std::filesystem::path& path, std::string_view content, std::string& outError) {
+    const AtomicFileWriteResult result = WriteFileAtomically(path, content);
+    if (!result.ok) outError = result.Diagnostic();
+    return result.ok;
 }
 
 }  // namespace rs::platform_file

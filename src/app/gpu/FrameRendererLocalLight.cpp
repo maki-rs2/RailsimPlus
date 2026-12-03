@@ -15,20 +15,33 @@ void FrameRenderer::ApplyLocalLightConstants(rs::render::MeshConstants& constant
 
     const rs::render::LocalLightTuning tuning = rs::render::LocalLightTuningFrom(rs::render::RenderTuning::Embedded());
 
-    std::vector<rs::render::LocalLight> candidates;
-    if (tuning.enabled && localLightsEnabled_) {
-        candidates.reserve(headlights_.size() + emissiveLights_.size());
-        for (const rs::render::HeadlightLight& headlight : headlights_) {
-            candidates.push_back(rs::render::MakeHeadlightLocalLight(headlight, tuning));
-        }
-        if (tuning.emissiveEnabled) candidates.insert(candidates.end(), emissiveLights_.begin(), emissiveLights_.end());
-    }
+    std::vector<rs::render::LocalLight>& headlightCandidates = localLightHeadlightCandidates_;
+    headlightCandidates.clear();
+    const bool active = tuning.enabled && localLightsEnabled_;
     const rs::core::Vec3 eye(frame_.cam.eye[0], frame_.cam.eye[1], frame_.cam.eye[2]);
-    rs::render::LocalLightGrid grid;
+    if (active) {
+        // 灯具の一覧はレンズフレアと共用なので、送る距離の外の灯具はここで外す(格子へ入れる候補と同じ条件)。
+        // 色と円錐はスタイルだけで決まるので、このフレームの中でスタイルごとに1回だけ求める。
+        std::unordered_map<const rs::render::FlareStyle*, rs::render::HeadlightLightLook>& looks = localLightLooks_;
+        looks.clear();
+        for (const rs::render::HeadlightLight& headlight : headlights_) {
+            if (!rs::render::LocalLightWithinCullDistance(headlight.position, eye, tuning.emissiveCullDistance)) continue;
+            const rs::render::FlareStyle* style = headlight.style.get();
+            auto found = looks.find(style);
+            if (found == looks.end()) found = looks.emplace(style, rs::render::MakeHeadlightLightLook(style, tuning)).first;
+            headlightCandidates.push_back(rs::render::MakeHeadlightLocalLight(headlight, tuning, found->second));
+        }
+    }
+    const std::span<const rs::render::LocalLight> emissiveCandidates =
+        active && tuning.emissiveEnabled ? std::span<const rs::render::LocalLight>(emissiveLights_)
+                                         : std::span<const rs::render::LocalLight>();
+    const rs::render::LocalLightGrid* built = nullptr;
     {
         const ScopedAccumulate gridScope(cpuBreakdown_.localLightGridMs);
-        grid = rs::render::BuildLocalLightGrid(candidates, eye, tuning);
+        built = &localLightGrid_.Build({std::span<const rs::render::LocalLight>(headlightCandidates), emissiveCandidates},
+                                       eye, tuning);
     }
+    const rs::render::LocalLightGrid& grid = *built;
     cpuBreakdown_.localLightCount = static_cast<double>(grid.lights.size());
     cpuBreakdown_.localLightDropped = grid.droppedCount;
     cpuBreakdown_.localLightMaxCellCount = grid.maxCellCount;

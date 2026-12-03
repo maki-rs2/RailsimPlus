@@ -13,9 +13,13 @@ constexpr char kSeparator = '/';
 
 std::string MakeImageSourceName(const PluginImageSource& source) {
     std::string name = std::string(kPrefix) + std::to_string(source.generation) + kSeparator + std::to_string(source.key.id);
-    if (source.surface == ImageSurface::FormationCard) {
+    if (source.surface == ImageSurface::FormationCard || GetThumbnailView(source.key.view).iconOnly) {
         name += kSeparator;
         name += GetThumbnailView(source.key.view).sourceTag;
+        if (source.key.switchHash != 0) {
+            name += kSeparator;
+            name += std::to_string(source.key.switchHash);
+        }
     }
     return name;
 }
@@ -32,8 +36,16 @@ std::optional<PluginImageSource> ParseImageSourceName(const std::string& name) {
     std::string_view idText = rest.substr(separator + 1);
     const std::size_t tagSeparator = idText.find(kSeparator);
     if (tagSeparator != std::string_view::npos) {
-        const std::string_view tagText = idText.substr(tagSeparator + 1);
+        std::string_view tagText = idText.substr(tagSeparator + 1);
         idText = idText.substr(0, tagSeparator);
+        const std::size_t hashSeparator = tagText.find(kSeparator);
+        if (hashSeparator != std::string_view::npos) {
+            const std::string_view hashText = tagText.substr(hashSeparator + 1);
+            const std::from_chars_result hashResult = std::from_chars(
+                hashText.data(), hashText.data() + hashText.size(), source.key.switchHash);
+            if (hashResult.ec != std::errc() || hashResult.ptr != hashText.data() + hashText.size()) return std::nullopt;
+            tagText = tagText.substr(0, hashSeparator);
+        }
         bool found = false;
         for (const ThumbnailViewTraits& traits : kThumbnailViews) {
             if (tagText.size() == 1 && tagText[0] == traits.sourceTag) {
@@ -42,7 +54,7 @@ std::optional<PluginImageSource> ParseImageSourceName(const std::string& name) {
             }
         }
         if (!found) return std::nullopt;
-        source.surface = ImageSurface::FormationCard;
+        source.surface = GetThumbnailView(source.key.view).iconOnly ? ImageSurface::BrowserGrid : ImageSurface::FormationCard;
     }
     unsigned long long id = 0;
     const std::from_chars_result generationResult =

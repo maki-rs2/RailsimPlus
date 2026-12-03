@@ -1,10 +1,18 @@
 #pragma once
 
+#include <cstdint>
+
 namespace rs::app {
 
 // ビューポートの注記の線の太さと点の大きさ。assets/config/overlay_line_tuning.json から読む。
 // 細いと見づらいという実機の声から、線は最低でもminWidthPx以上にそろえる。
 struct OverlayLineTuning {
+    // 駅の番線カードを広げる時間[秒]と、未計測のカードの寸法[dp]。
+    double stationExpandSeconds = 0.15;
+    double diaCardWidthDp = 96.0;
+    double diaCardHeightDp = 32.0;
+    // 駅の線路の強調の不透明度(0〜255)。色はUIテーマのアクセントを使う。
+    std::uint32_t stationHighlightAlpha = 80;
     // 注記の線の最低の太さ[px]。
     float minWidthPx = 3.0f;
     // 選択中のエッジ・中心線の太さ[px]。minWidthPx以上にして、未選択との差を残す。

@@ -63,7 +63,9 @@ void TrackLayingSession::CommitArc(Editor& ed, const Vec3& p1, const Guid& snapp
     // (プレビューが不成立を示すのと同じ入力・同じ関数で事前確認する)。
     const LaidTracksPlan plan =
         PlanLaidTracks(ed.graph, BuildLaidTracksInput(ed, sln, startTangentUsed, snappedNode, splitNode));
-    RejectOperation(LaidTracksRejection(plan).c_str(), true);
+    int trackNumber = 0;
+    const std::string reason = LaidTracksRejection(plan, &trackNumber);
+    RejectOperation(reason.c_str(), true, trackNumber);
     if (!commitRejectReason_.empty()) return;  // 1本でも作れなければ全体拒否・敷設状態維持
     std::vector<Guid> trackEdges; // 中心線edge が平均元にする実レールedge群
     std::vector<Guid> newEndNodes;

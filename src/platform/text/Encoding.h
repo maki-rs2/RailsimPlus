@@ -8,20 +8,28 @@
 #pragma once
 
 #include <string>
+#include <cstdint>
 
 namespace rs::platform_text {
 
+struct EncodingFailure {
+    std::string api;
+    unsigned int codePage = 0;
+    std::string stage;
+    std::uint32_t code = 0;
+};
+
 // CP932 (Shift-JIS) バイト列 -> UTF-8
-std::string Cp932ToUtf8(const std::string& sjis);
+std::string Cp932ToUtf8(const std::string& sjis, EncodingFailure* failure = nullptr);
 
 // UTF-8 -> CP932 (書き出し用。Cp932ToUtf8と対称に用意)
-std::string Utf8ToCp932(const std::string& utf8);
+std::string Utf8ToCp932(const std::string& utf8, EncodingFailure* failure = nullptr);
 
 // UTF-8 -> ワイド文字列 (Win32 API 呼び出し直前でのみ使用)
-std::wstring Utf8ToWide(const std::string& utf8);
+std::wstring Utf8ToWide(const std::string& utf8, EncodingFailure* failure = nullptr);
 
 // ワイド文字列 -> UTF-8
-std::string WideToUtf8(const std::wstring& wide);
+std::string WideToUtf8(const std::wstring& wide, EncodingFailure* failure = nullptr);
 
 // BOM を検出して先頭を進める。UTF-8 BOM があれば true。
 bool HasUtf8Bom(const std::string& bytes);

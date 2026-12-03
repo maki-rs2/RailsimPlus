@@ -41,7 +41,7 @@ void CollectLayoutPluginWarnings(const LayoutApplyRefs& refs, std::vector<rs::co
         const rs::legacy_pi::ParsedDefinitionResult parsed = rs::legacy_plugin::LoadPluginDefinition(slot.folder);
         if (!parsed.ok) {
             if (slot.site == PluginReferenceSite::SceneryEntity || slot.site == PluginReferenceSite::Environment) {
-                warnings.push_back(PluginLoadFailedWarning("読み込めないプラグインがあります", slot.folder, slot.folder));
+                warnings.push_back(PluginLoadFailedWarning("layout.warning.plugin.load_failed", slot.folder, slot.folder));
             }
             return false;
         }
@@ -70,7 +70,7 @@ void ApplyFormationsFromJson(const nlohmann::json& defs, const nlohmann::json& s
                              std::vector<rs::core::LayoutWarning>& reportedWarnings, PluginSelector& selector,
                              rs::world::TrainTagRegistry& tagRegistry) {
     if (!defs.is_array()) {
-        reportedWarnings.push_back({"編成一覧の書式が正しくありません",
+        reportedWarnings.push_back({"layout.warning.rsl.invalid_formation_list",
                                     "formations", true});
         return;
     }
@@ -86,7 +86,7 @@ void ApplyFormationsFromJson(const nlohmann::json& defs, const nlohmann::json& s
         const size_t defIndex = selector.AddFormation(name, guid);
         const nlohmann::json cars = defJson.value("cars", nlohmann::json::array());
         if (!cars.is_array()) {
-            reportedWarnings.push_back({"編成の車両一覧の書式が正しくありません",
+            reportedWarnings.push_back({"layout.warning.rsl.invalid_formation_car_list",
                                         name, true});
             continue;
         }
@@ -207,7 +207,7 @@ LayoutActionResult ApplyNormalizedLayout(NormalizedLayout&& layout, const Layout
             if (registered) {
                 loadedFamilies.insert(*registered);
             } else {
-                result.warnings.push_back({"線路のプラグインを読み込めません",
+                result.warnings.push_back({"layout.warning.plugin.track_load_failed",
                                            folder + "(" + error + ")", true});
             }
         }
@@ -251,8 +251,12 @@ LayoutActionResult ApplyNormalizedLayout(NormalizedLayout&& layout, const Layout
                           refs.camera, refs.importedWireSpans != nullptr ? *refs.importedWireSpans : discardedWireSpans);
     for (const rs::world::TrainRunInfoAssignment& assignment : layout.trainRunInfo.assignments) refs.sceneRenderer.SetTrainRunInfo(assignment.trainId, assignment.info);
     refs.sceneRenderer.TrainRuntime().Restore(layout.runtime.trains);
+    refs.sceneRenderer.TrainRuntime().RestorePointRoutine(layout.runtime.pointRoutine);
     refs.sceneRenderer.DiaRuntime().Restore(layout.runtime.dia);
     for (const TrainSpeedSeed& seed : layout.trainSpeedSeeds) { refs.sceneRenderer.SetGroupTargetSpeed(seed.trainId, seed.targetKmh); refs.sceneRenderer.SetGroupCurrentSpeed(seed.trainId, seed.currentKmh); }
+    for (TrainPointSeekSeed& seed : layout.trainPointSeekSeeds) {
+        refs.sceneRenderer.TrainRuntime().SeedPointSeekDecisions(seed.trainId, std::move(seed.decisions));
+    }
     refs.gameClock = layout.gameClock;
     refs.solarOverrides = layout.solarOverrides;
     ApplyFormationsFromJson(layout.formationDefsJson, layout.selectedFormationJson, result.warnings, refs.selector,

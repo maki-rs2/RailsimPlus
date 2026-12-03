@@ -8,6 +8,7 @@
 #include <limits>
 #include <utility>
 
+#include "../locale/Localization.h"
 #include "../workspace/DiaPanelFormat.h"
 #include "../workspace/RailLabelPresentation.h"
 #include "../../world/alignment/PointHandLinks.h"
@@ -21,28 +22,34 @@ using namespace workspace;
 using rs::world::PointCondition;
 using rs::world::PointRoutineElement;
 
-DiaPanelElement MakeBranchElement(const PointRoutineElement& source, bool next) {
+DiaPanelElement MakeBranchElement(const Localization& localization, const PointRoutineElement& source, bool next) {
     DiaPanelElement element;
-    element.hand_ = FormatPointHand(source.hand, source.random);
-    element.summary_ = element.hand_ + (source.enabled ? "" : " (無効)");
+    element.hand_ = PointHandValue(source.hand, source.random);
+    element.summary_ = FormatPointHand(localization, source.hand, source.random);
+    if (!source.enabled) element.summary_ = ExpandLocalizedText(localization.Text("workspace.dia.disabled_summary"),
+        {{"{summary}", element.summary_}});
     element.disabled_ = !source.enabled;
     element.next_ = next;
     return element;
 }
 
-std::string ConditionSummary(const PointCondition& condition) {
-    const std::string hand = FormatPointHand(condition.hand);
+std::string ConditionSummary(const Localization& localization, const PointCondition& condition) {
+    const std::string hand = FormatPointHand(localization, condition.hand);
     if (condition.kind == PointCondition::Kind::TimeRange) {
-        return FormatDiaTime(condition.startTime) + "-" + FormatDiaTime(condition.endTime) + " → " + hand;
+        return ExpandLocalizedText(localization.Text("workspace.dia.time_condition_summary"),
+            {{"{start}", FormatDiaTime(condition.startTime)}, {"{end}", FormatDiaTime(condition.endTime)}, {"{hand}", hand}});
     }
     const std::string count =
-        condition.blocks.empty() ? "閉塞なし" : "閉塞" + std::to_string(condition.blocks.size()) + "つ";
-    return count + " " + (condition.requireAllOccupied ? "すべて" : "いずれか") + " → " + hand;
+        condition.blocks.empty() ? localization.Text("workspace.dia.no_blocks") :
+        ExpandLocalizedText(localization.Text("workspace.dia.block_count"), {{"{count}", std::to_string(condition.blocks.size())}});
+    return ExpandLocalizedText(localization.Text("workspace.dia.block_condition_summary"),
+        {{"{blocks}", count}, {"{match}", localization.Text(condition.requireAllOccupied ? "workspace.dia.match_all" : "workspace.dia.match_any")},
+         {"{hand}", hand}});
 }
 
 // 閉塞の候補。全閉塞を、分岐に最も近いレールのスプライン点までの距離が近い順に並べる。
 std::vector<DiaPanelChoice> BlockChoicesNearestFirst(const rs::world::TrackGraph& graph,
-                                                     const rs::world::TrackNode& node) {
+                                                     const rs::world::TrackNode& node, const Localization& localization) {
     struct Entry {
         float distanceSquared;
         std::size_t index;
@@ -67,17 +74,18 @@ std::vector<DiaPanelChoice> BlockChoicesNearestFirst(const rs::world::TrackGraph
     std::vector<DiaPanelChoice> choices;
     for (const Entry& entry : entries) {
         const rs::world::Block& block = graph.blocks[entry.index];
-        choices.push_back({BlockDisplayName(block, entry.index), false, 0, block.guid});
+        choices.push_back({BlockDisplayName(block, entry.index, localization), false, 0, block.guid});
     }
     return choices;
 }
 
-DiaPanelCondition MakeCondition(const PointCondition& source, const std::vector<DiaPanelChoice>& blockChoices) {
+DiaPanelCondition MakeCondition(const Localization& localization, const PointCondition& source,
+                                const std::vector<DiaPanelChoice>& blockChoices) {
     DiaPanelCondition condition;
     condition.kind_ = source.kind == PointCondition::Kind::TimeRange ? "time" : "block";
-    condition.summary_ = ConditionSummary(source);
+    condition.summary_ = ConditionSummary(localization, source);
     condition.disabled_ = !source.enabled;
-    condition.hand_ = FormatPointHand(source.hand);
+    condition.hand_ = PointHandValue(source.hand);
     condition.all_ = source.requireAllOccupied;
     if (source.kind == PointCondition::Kind::TimeRange) {
         condition.start_ = FormatDiaTime(source.startTime);
@@ -100,32 +108,34 @@ struct LayerSource {
 struct BlockChoiceCache {
     const rs::world::TrackGraph& graph;
     const rs::world::TrackNode& node;
+    const Localization& localization;
     std::vector<DiaPanelChoice> choices;
     bool built = false;
 
     const std::vector<DiaPanelChoice>& Get() {
         if (!built) {
-            choices = BlockChoicesNearestFirst(graph, node);
+            choices = BlockChoicesNearestFirst(graph, node, localization);
             built = true;
         }
         return choices;
     }
 };
 
-DiaPanelLayer MakeBranchLayer(DiaPanelLayer base, const LayerSource& source, BlockChoiceCache& cache) {
+DiaPanelLayer MakeBranchLayer(const Localization& localization, DiaPanelLayer base,
+                              const LayerSource& source, BlockChoiceCache& cache) {
     bool nextFound = false;
     if (source.routine != nullptr) {
         for (const PointRoutineElement& element : *source.routine) {
             const bool next = element.enabled && !nextFound;
             nextFound = nextFound || next;
-            base.elements_.push_back(MakeBranchElement(element, next));
+            base.elements_.push_back(MakeBranchElement(localization, element, next));
         }
     }
     if (source.conditions != nullptr) {
         static const std::vector<DiaPanelChoice> kNoChoices;
         for (const PointCondition& condition : *source.conditions) {
             const bool needsBlocks = condition.kind == PointCondition::Kind::BlockOccupancy;
-            base.conditions_.push_back(MakeCondition(condition, needsBlocks ? cache.Get() : kNoChoices));
+            base.conditions_.push_back(MakeCondition(localization, condition, needsBlocks ? cache.Get() : kNoChoices));
         }
     }
     return base;
@@ -156,8 +166,8 @@ std::vector<PointEntry> SortedPoints(const rs::world::TrackGraph& graph) {
     return points;
 }
 
-std::string PointDisplayName(const rs::world::TrackNode& node) {
-    return node.pointName.empty() ? "分岐" : node.pointName;
+std::string PointDisplayName(const rs::world::TrackNode& node, const Localization& localization) {
+    return node.pointName.empty() ? localization.Text("workspace.dia.branch") : node.pointName;
 }
 
 bool PointIsUnset(const rs::world::TrackNode& node) {
@@ -177,7 +187,7 @@ DiaPanelTarget MakeBranchTarget(const DiaPanelBuildInput& input, const rs::world
     target.branch_ = true;
     target.nodeId_ = point.id;
     target.sceneIndex_ = sceneIndex;
-    BlockChoiceCache cache{graph, node, {}, false};
+    BlockChoiceCache cache{graph, node, input.localization, {}, false};
     // 層は、ルーチンか条件のどちらかがあれば出す(ルーチンの並びが先、条件だけの層はその後ろ)。
     std::vector<rs::world::Guid> formations;
     for (const auto& entry : node.pointFormationRoutines) formations.push_back(entry.formationId);
@@ -189,7 +199,7 @@ DiaPanelTarget MakeBranchTarget(const DiaPanelBuildInput& input, const rs::world
     for (const rs::world::Guid& formationId : formations) {
         DiaPanelLayer base;
         base.name_ = FormationName(input, formationId);
-        base.kind_ = "編成";
+        base.kind_ = "formation";
         base.deletable_ = true;
         base.routineKey_ = kDiaFormationLayerKey;
         base.formationId_ = formationId;
@@ -198,7 +208,7 @@ DiaPanelTarget MakeBranchTarget(const DiaPanelBuildInput& input, const rs::world
         const rs::world::PointFormationCondition* conditions =
             routine_list_edit::FindByKey(node.pointFormationConditions, &rs::world::PointFormationCondition::formationId, formationId);
         target.layers_.push_back(MakeBranchLayer(
-            std::move(base), SourceOf(routine, conditions == nullptr ? nullptr : &conditions->conditions), cache));
+            input.localization, std::move(base), SourceOf(routine, conditions == nullptr ? nullptr : &conditions->conditions), cache));
     }
     std::vector<int> tags;
     for (const auto& entry : node.pointTagRoutines) tags.push_back(entry.tagId);
@@ -208,7 +218,7 @@ DiaPanelTarget MakeBranchTarget(const DiaPanelBuildInput& input, const rs::world
     for (const int tagId : tags) {
         DiaPanelLayer base;
         base.name_ = TagLabel(input, tagId);
-        base.kind_ = "タグ";
+        base.kind_ = "tag";
         base.deletable_ = true;
         base.reorderable_ = true;
         base.routineKey_ = rs::world::TagRoutineLayerKey(tagId);
@@ -216,13 +226,13 @@ DiaPanelTarget MakeBranchTarget(const DiaPanelBuildInput& input, const rs::world
         const rs::world::PointTagCondition* conditions =
             routine_list_edit::FindByKey(node.pointTagConditions, &rs::world::PointTagCondition::tagId, tagId);
         target.layers_.push_back(MakeBranchLayer(
-            std::move(base), SourceOf(routine, conditions == nullptr ? nullptr : &conditions->conditions), cache));
+            input.localization, std::move(base), SourceOf(routine, conditions == nullptr ? nullptr : &conditions->conditions), cache));
     }
     DiaPanelLayer common;
-    common.name_ = "全列車共通";
-    common.kind_ = "全列車共通";
+    common.name_ = input.localization.Text("workspace.dia.common_layer");
+    common.kind_ = "common";
     common.routineKey_ = rs::world::kCommonRoutineLayerKey;
-    target.layers_.push_back(MakeBranchLayer(std::move(common), {&node.pointRoutine, &node.pointConditions}, cache));
+    target.layers_.push_back(MakeBranchLayer(input.localization, std::move(common), {&node.pointRoutine, &node.pointConditions}, cache));
     return target;
 }
 

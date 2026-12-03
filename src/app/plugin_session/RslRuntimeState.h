@@ -18,6 +18,7 @@ namespace rs::app {
 struct RslRuntimeState {
     std::vector<rs::sim::TrainRuntimeSnapshot> trains;
     rs::sim::DiaRuntimeSnapshot dia;
+    rs::world::PointRoutineCursorsSnapshot pointRoutine;
 };
 
 // 列車の先頭の位置と所属 Scene。保存しない値で、同じ列車の車両のうち order が最小のもの(先頭車)から求める。

@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-#include "../workspace/WorkspaceShell.h"
+#include "../workspace/StartupScreen.h"
 
 namespace rs::app {
 
@@ -23,8 +23,8 @@ class SceneRenderer;
 struct ProfileRunOptions {
     int frames = 0;          // 1本ごとに記録するフレーム数(0なら進行役は動かない)
     bool fromLoad = false;   // 読込の開始から記録する
-    // 読込が落ち着いたら入る作業モード。助走の前に入るので、モードに入った直後の重さは区間に入らない。
-    std::optional<workspace::WorkMode> mode;
+    // 読込が落ち着いたら入る画面。助走の前に入るので、画面に入った直後の重さは区間に入らない。
+    std::optional<workspace::StartupScreen> screen;
 };
 
 class ProfileRunDriver {
@@ -36,9 +36,9 @@ public:
     bool Finished() const { return phase_ == Phase::Done; }
 
     // 毎フレーム、Syncの後に呼ぶ。startupPending: 起動時に指定した読込がまだ終わっていない。
-    // enterMode: 作業モードを指定したとき、読込が落ち着いたフレームで1回呼ぶ。
+    // enterScreen: 画面を指定したとき、読込が落ち着いたフレームで1回呼ぶ。
     void Tick(bool startupPending, LayoutPersistenceAction& action, const SceneRenderer& renderer,
-              FrameProfiler& profiler, const std::function<void(workspace::WorkMode)>& enterMode);
+              FrameProfiler& profiler, const std::function<void(const workspace::StartupScreen&)>& enterScreen);
 
 private:
     enum class Phase { Loading, Warmup, Recording, Done };

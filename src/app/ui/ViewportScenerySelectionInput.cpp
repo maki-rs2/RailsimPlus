@@ -49,7 +49,8 @@ void HandleSceneEntitySelectionInput(const EditorViewportContext& ctx, const rs:
     editor.hoveredSceneEntityId = hoverScenery ? hoverEntityId : rs::world::NilGuid();
 
     rs::editor::BoxSelectUiState& box = editor.boxSelectUi;
-    if (leftClicked && !hoverScenery) {
+    // Shift+ドラッグはカメラ操作に使うので、範囲選択を始めない。
+    if (leftClicked && !hoverScenery && !shift) {
         box.Arm(mouse.x, mouse.y);
     } else if (leftClicked && hoverScenery) {
         if (shift) editor.ToggleSceneEntitySelection(hoverEntityId);
@@ -73,14 +74,8 @@ void HandleSceneEntitySelectionInput(const EditorViewportContext& ctx, const rs:
                                       vpr.viewProj, ctx.width, ctx.height, minX, minY, maxX, maxY) &&
                 maxX >= x0 && minX <= x1 && maxY >= y0 && minY <= y1) hits.push_back(item.entityId);
         }
-        if (shift) {
-            for (const rs::world::Guid& id : hits) {
-                if (!editor.IsSceneEntitySelected(id)) editor.ToggleSceneEntitySelection(id);
-            }
-        } else {
-            editor.SelectSceneEntities(hits);
-        }
-    } else if (!shift && !placing) {
+        editor.SelectSceneEntities(hits);
+    } else if (!placing) {
         editor.ClearSelectedSceneEntity();
     }
     box.Clear();

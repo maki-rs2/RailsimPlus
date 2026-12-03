@@ -5,8 +5,10 @@
 #include <string>
 
 #include <RmlUi/Core/DataModelHandle.h>
+#include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/DataStructHandle.h>
 #include <RmlUi/Core/Element.h>
+#include <RmlUi/Core/ElementUtilities.h>
 #include <RmlUi/Core/Types.h>
 
 #include "RmlUiDataEventArgs.h"
@@ -38,8 +40,7 @@ constexpr const char* kEffectsVolumePercentKey = "gsEffectsVolumePercent";
 constexpr const char* kAudioDeviceKey = "gsAudioDevice";
 constexpr const char* kAudioDeviceLabelsKey = "gsAudioDeviceLabels";
 constexpr const char* kPluginRootsKey = "gsPluginRoots";
-constexpr const char* kLayoutSaveDirectoryKey = "gsLayoutSaveDirectory";
-constexpr const char* kLayoutSaveDirectoryIsDefaultKey = "gsLayoutSaveDirectoryIsDefault";
+constexpr const char* kSaveDirectoriesKey = "gsSaveDirectories";
 constexpr const char* kPickingKey = "gsPicking";
 constexpr const char* kFramerateKey = "gsFramerate";
 
@@ -60,10 +61,13 @@ void RmlUiGameSettingsView::Attach(const GameSettingsRefs& refs, void* ownerWind
     ownerWindow_ = ownerWindow;
     themeSet_ = &themeSet;
     defaultRootFolder_ = FolderToUtf8(UserSettings::ExecutableDirectory());
-    defaultLayoutFolder_ = FolderToUtf8(UserSettings::DefaultLayoutSaveDirectory());
+    for (const SaveDirectorySetting& setting : kSaveDirectories) {
+        defaultSaveFolders_[workspace::EnumIndex(setting.kind)] = FolderToUtf8(setting.defaultDirectory());
+    }
 }
 
-void RmlUiGameSettingsView::RegisterModel(Rml::DataModelConstructor& constructor) {
+void RmlUiGameSettingsView::RegisterModel(Rml::DataModelConstructor& constructor, Rml::Context& context) {
+    context_ = &context;
     constructor.Bind(kFullscreenKey, &presentation_.fullscreen_);
     constructor.Bind("gsFullscreenLabel", &presentation_.label_);
     constructor.Bind("gsFullscreenNote", &presentation_.note_);
@@ -85,7 +89,6 @@ void RmlUiGameSettingsView::RegisterModel(Rml::DataModelConstructor& constructor
         handle.RegisterMember("refreshDevices", &GameSettingsTexts::refreshDevices);
         handle.RegisterMember("pluginRoots", &GameSettingsTexts::pluginRoots);
         handle.RegisterMember("manageRoots", &GameSettingsTexts::manageRoots);
-        handle.RegisterMember("layoutSaveDirectory", &GameSettingsTexts::layoutSaveDirectory);
         handle.RegisterMember("browse", &GameSettingsTexts::browse);
         handle.RegisterMember("resetToDefault", &GameSettingsTexts::resetToDefault);
         handle.RegisterMember("fpsDisplay", &GameSettingsTexts::fpsDisplay);
@@ -120,8 +123,15 @@ void RmlUiGameSettingsView::RegisterModel(Rml::DataModelConstructor& constructor
     constructor.Bind(kAudioDeviceKey, &model_->audioDevice);
     constructor.Bind(kAudioDeviceLabelsKey, &model_->audioDeviceLabels);
     constructor.Bind(kPluginRootsKey, &model_->pluginRoots);
-    constructor.Bind(kLayoutSaveDirectoryKey, &model_->layoutSaveDirectory);
-    constructor.Bind(kLayoutSaveDirectoryIsDefaultKey, &model_->layoutSaveDirectoryIsDefault);
+    if (Rml::StructHandle<workspace::GameSettingsDirectory> handle = constructor.RegisterStruct<workspace::GameSettingsDirectory>()) {
+        handle.RegisterMember("key", &workspace::GameSettingsDirectory::key);
+        handle.RegisterMember("label", &workspace::GameSettingsDirectory::label);
+        handle.RegisterMember("directory", &workspace::GameSettingsDirectory::directory);
+        handle.RegisterMember("tailDirectory", &workspace::GameSettingsDirectory::tailDirectory);
+        handle.RegisterMember("isDefault", &workspace::GameSettingsDirectory::isDefault);
+    }
+    constructor.RegisterArray<Rml::Vector<workspace::GameSettingsDirectory>>();
+    constructor.Bind(kSaveDirectoriesKey, &model_->saveDirectories);
     constructor.Bind(kPickingKey, &model_->picking);
     constructor.Bind(kFramerateKey, &model_->framerate);
 
@@ -179,13 +189,13 @@ void RmlUiGameSettingsView::RegisterModel(Rml::DataModelConstructor& constructor
                                   [this](Rml::DataModelHandle, Rml::Event&, const Rml::VariantList&) {
                                       devicesFetched_ = false;
                                   });
-    constructor.BindEventCallback("gs_browse_layout_directory",
-                                  [this](Rml::DataModelHandle, Rml::Event&, const Rml::VariantList&) {
-                                      OnBrowseLayoutDirectory();
+    constructor.BindEventCallback("gs_browse_save_directory",
+                                  [this](Rml::DataModelHandle, Rml::Event&, const Rml::VariantList& arguments) {
+                                      OnBrowseSaveDirectory(arguments);
                                   });
-    constructor.BindEventCallback("gs_reset_layout_directory",
-                                  [this](Rml::DataModelHandle, Rml::Event&, const Rml::VariantList&) {
-                                      if (refs_.has_value()) GameSettingsAction(*refs_).SetLayoutSaveDirectory("");
+    constructor.BindEventCallback("gs_reset_save_directory",
+                                  [this](Rml::DataModelHandle, Rml::Event&, const Rml::VariantList& arguments) {
+                                      OnResetSaveDirectory(arguments);
                                   });
 
     modelHandle_ = constructor.GetModelHandle();
@@ -198,7 +208,7 @@ void RmlUiGameSettingsView::Tick(bool windowVisible, float framesPerSecond) {
 
     // ダイアログが終わっていれば、選ばれたフォルダを保存先にする(キャンセルは何もしない)。
     std::optional<std::string> picked;
-    if (picker_.TryTake(picked) && picked.has_value()) action.SetLayoutSaveDirectory(*picked);
+    if (picker_.TryTake(picked) && picked.has_value()) action.SetSaveDirectory(pickingDirectory_, *picked);
     UpdateVariable(modelHandle_, kPickingKey, model_->picking, picker_.Open());
 
     const GameSettingsViewModel viewModel = action.ViewModel();
@@ -208,6 +218,17 @@ void RmlUiGameSettingsView::Tick(bool windowVisible, float framesPerSecond) {
         shownLanguage_ = language;
         RefreshTexts();
     }
+
+    Rml::Element* const path = context_->GetRootElement()->GetElementById("camera-save-directory-photo");
+    std::function<bool(const std::string&)> fits;
+    if (path != nullptr && path->IsVisible(true) && path->GetClientWidth() > 0.0f) {
+        const double width = path->GetClientWidth();
+        fits = [path, width](const std::string& text) {
+            return Rml::ElementUtilities::GetStringWidth(path, text) <= width;
+        };
+    }
+    UpdateVariable(modelHandle_, kSaveDirectoriesKey, model_->saveDirectories,
+                   BuildSaveDirectoryRows(viewModel.saveDirectories, defaultSaveFolders_, localization, fits));
 
     if (!windowVisible) {
         // 離したイベントを受けずに閉じた場合も、反映済みの音量は保存する。
@@ -240,12 +261,6 @@ void RmlUiGameSettingsView::Tick(bool windowVisible, float framesPerSecond) {
 
     UpdateVariable(modelHandle_, kPluginRootsKey, model_->pluginRoots,
                    Rml::String(FormatPluginRootsSummary(viewModel.pluginRoots, defaultRootFolder_, localization)));
-    const LayoutSaveDirectoryDisplay layoutDirectory =
-        FormatLayoutSaveDirectory(viewModel.layoutSaveDirectory, defaultLayoutFolder_, localization);
-    UpdateVariable(modelHandle_, kLayoutSaveDirectoryKey, model_->layoutSaveDirectory, Rml::String(layoutDirectory.text));
-    UpdateVariable(modelHandle_, kLayoutSaveDirectoryIsDefaultKey, model_->layoutSaveDirectoryIsDefault,
-                   layoutDirectory.isDefault);
-
     UpdateVariable(modelHandle_, kFramerateKey, model_->framerate, Rml::String(FormatFramerate(framesPerSecond)));
 }
 

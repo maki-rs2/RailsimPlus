@@ -41,18 +41,18 @@ bool SplitIntegers(std::string_view text, char separator, std::array<int, N>& va
 
 DateTimeParseResult ParseDateTimeInput(std::string_view date, std::string_view time) {
     std::array<int, 3> ymd{};
-    if (!SplitIntegers(date, '/', ymd)) return {std::nullopt, "日付は「年/月/日」の形で入力してください"};
+    if (!SplitIntegers(date, '/', ymd)) return {std::nullopt, "time.input.date_format"};
     std::array<int, 2> hm{};
-    if (!SplitIntegers(time, ':', hm)) return {std::nullopt, "時刻は「時:分」の形で入力してください"};
-    if (ymd[0] < kMinYear || ymd[0] > kMaxYear) return {std::nullopt, "年は1〜9999で入力してください"};
+    if (!SplitIntegers(time, ':', hm)) return {std::nullopt, "time.input.time_format"};
+    if (ymd[0] < kMinYear || ymd[0] > kMaxYear) return {std::nullopt, "time.input.year_range"};
     const rs::world::DateParts parts{ymd[0], ymd[1], ymd[2]};
     // 月や日が範囲外のときは、通日に直して戻すと別の日付になる。
     const rs::world::DateParts roundTrip = rs::world::ToDateParts(rs::world::FromDateParts(parts));
     if (roundTrip.year != parts.year || roundTrip.month != parts.month || roundTrip.day != parts.day) {
-        return {std::nullopt, "存在しない日付です"};
+        return {std::nullopt, "time.input.invalid_date"};
     }
     if (hm[0] < 0 || hm[0] > kMaxHour || hm[1] < 0 || hm[1] > kMaxMinute) {
-        return {std::nullopt, "時刻は0:00〜23:59で入力してください"};
+        return {std::nullopt, "time.input.time_range"};
     }
     return {DateTimeInput{parts, hm[0], hm[1]}, {}};
 }

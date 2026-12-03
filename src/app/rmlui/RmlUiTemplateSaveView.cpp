@@ -1,4 +1,5 @@
 #include "RmlUiTemplateSaveView.h"
+#include "../locale/Localization.h"
 
 #include <string>
 #include <vector>
@@ -15,6 +16,11 @@
 #include "RmlUiConfirmDialog.h"
 #include "RmlUiContextMenu.h"
 #include "RmlUiDataEventArgs.h"
+#include "RmlUiPluginBrowserView.h"
+#include "RmlUiTrainTabView.h"
+#include "../plugin_browser/PluginBrowserService.h"
+#include "../../plugins/load/PluginDefinitionLookup.h"
+#include "../../world/scene/SceneRegistry.h"
 #include "../action/TemplateAction.h"
 #include "../plugin_session/TemplateSaver.h"
 #include "../../editor/tool/Editor.h"
@@ -45,8 +51,10 @@ void RmlUiTemplateSaveView::Attach(rs::editor::Editor& editor, PluginSelector& s
     sceneRegistry_ = &registry;
 }
 
-void RmlUiTemplateSaveView::RegisterModel(Rml::DataModelConstructor& constructor, Rml::Context& context) {
+void RmlUiTemplateSaveView::RegisterModel(Rml::DataModelConstructor& constructor, Rml::Context& context,
+                                         std::function<void()> showBrowser) {
     context_ = &context;
+    showBrowser_ = std::move(showBrowser);
     Rml::StructHandle<RmlUiTemplateSaveView> model = constructor.RegisterStruct<RmlUiTemplateSaveView>();
     model.RegisterMember("target", &RmlUiTemplateSaveView::EditingTargetKey);
     model.RegisterMember("targetId", &RmlUiTemplateSaveView::EditingTargetId);
@@ -69,12 +77,40 @@ void RmlUiTemplateSaveView::RegisterModel(Rml::DataModelConstructor& constructor
 
 void RmlUiTemplateSaveView::RegisterPopups(RmlUiContextMenu& menu, RmlUiConfirmDialog& dialog) {
     for (const TemplateSaveTargetTraits& row : kTemplateSaveTargets) {
-        if (row.contextMenu && !row.sharesNameInput) menu.RegisterProvider(*row.contextMenu, this);
+        if (row.contextMenu) menu.RegisterProvider(*row.contextMenu, this);
     }
     dialog_ = &dialog;
 }
 
+void RmlUiTemplateSaveView::AttachBrowser(plugin_browser::PluginBrowserService& service,
+    RmlUiPluginBrowserView& browser, RmlUiTrainTabView& trainTab) {
+    browserService_ = &service;
+    browser_ = &browser;
+    trainTab_ = &trainTab;
+}
+
 void RmlUiTemplateSaveView::Begin(TemplateSaveTarget target, const std::string& targetId) {
+    if (browserService_ == nullptr || browser_ == nullptr) return;
+    const TemplateSaveTargetTraits& row = GetTemplateSaveTarget(target);
+    plugin_browser::BrowserKind kind = row.browserKinds.front();
+    // 複数の保存先がある場合は、選択中の個体を含むページへ移す。混在時は表の順を優先する。
+    for (const plugin_browser::BrowserKind candidate : row.browserKinds) {
+        bool found = false;
+        if (row.browserKinds.size() > 1 && editor_ != nullptr && sceneRegistry_ != nullptr) {
+            for (const rs::world::Guid& id : editor_->SelectedSceneEntities()) {
+                const rs::world::SceneEntity* entity = sceneRegistry_->FindEntity(id);
+                if (entity == nullptr) continue;
+                const rs::legacy_pi::ParsedDefinitionResult parsed = rs::legacy_plugin::LoadPluginDefinition(entity->folderUtf8);
+                found = parsed.ok && parsed.def.header.type == plugin_browser::GetBrowserKind(candidate).pluginType;
+                if (found) break;
+            }
+        }
+        if (found) { kind = candidate; break; }
+    }
+    browserService_->State().SetProfile(row.browserProfile);
+    browser_->BeginTemplateDraft(kind);
+    if (row.openTrainBrowser && trainTab_ != nullptr) trainTab_->OpenBrowser();
+    if (showBrowser_) showBrowser_();
     // 名前入力を始める時点の保存先の一覧。保存先のルートが無いときは空(保存の側が通知する)。
     const std::string root = pluginRoots_ != nullptr && !pluginRoots_->empty() ? pluginRoots_->front() : std::string();
     presentation_.Begin(target, targetId, {{}, ListTemplateSaveNames(root, target)});
@@ -106,12 +142,6 @@ void RmlUiTemplateSaveView::SetActive(std::optional<WorkMode> mode) {
     if (presentation_.IsEditing() && GetTemplateSaveTarget(*presentation_.Target()).mode != mode) CloseTransient();
 }
 
-bool RmlUiTemplateSaveView::IsUsingNameInput(ContextMenuKind kind) const {
-    if (!presentation_.IsEditing()) return false;
-    const TemplateSaveTargetTraits& row = GetTemplateSaveTarget(*presentation_.Target());
-    return row.sharesNameInput && row.contextMenu == kind;
-}
-
 std::string RmlUiTemplateSaveView::EditingTargetKey() {
     return presentation_.IsEditing() ? GetTemplateSaveTarget(*presentation_.Target()).key : "";
 }
@@ -127,6 +157,7 @@ std::string RmlUiTemplateSaveView::EditingDraft() {
 bool RmlUiTemplateSaveView::CloseTransient() {
     if (!presentation_.IsEditing()) return false;
     presentation_.Cancel();
+    if (browser_ != nullptr) browser_->EndTemplateDraft();
     pendingFocus_ = false;
     modelHandle_.DirtyVariable("templateSave");
     return true;
@@ -135,6 +166,10 @@ bool RmlUiTemplateSaveView::CloseTransient() {
 void RmlUiTemplateSaveView::OnEdit(Rml::Event& event) {
     if (!presentation_.IsEditing()) return;
     event.StopPropagation();
+    if (event.GetId() == Rml::EventId::Blur) {
+        CloseTransient();
+        return;
+    }
     if (event.GetId() == Rml::EventId::Keydown) {
         if (event.GetParameter<int>("key_identifier", 0) == static_cast<int>(Rml::Input::KI_ESCAPE)) {
             CloseTransient();
@@ -146,10 +181,11 @@ void RmlUiTemplateSaveView::OnEdit(Rml::Event& event) {
         rmlui_dynamic_cast<Rml::ElementFormControlInput*>(event.GetCurrentElement());
     if (input == nullptr) return;
     presentation_.SetDraft(input->GetValue());
-    if (event.GetId() != Rml::EventId::Blur && !event.GetParameter<bool>("linebreak", false)) return;
+    if (!event.GetParameter<bool>("linebreak", false)) return;
     const std::optional<TemplateSaveRequest> request = presentation_.Commit();
     if (presentation_.IsEditing()) return;
     pendingFocus_ = false;
+    if (browser_ != nullptr) browser_->EndTemplateDraft();
     // 確認を開く前に入力を終え、blurで同じ操作が確定されるのを防ぐ。
     input->Blur();
     modelHandle_.DirtyVariable("templateSave");
@@ -160,8 +196,8 @@ void RmlUiTemplateSaveView::OnEdit(Rml::Event& event) {
 void RmlUiTemplateSaveView::OpenOverwrite() {
     if (dialog_ == nullptr) return;
     ConfirmDialogContent content;
-    content.message = presentation_.OverwriteMessage();
-    content.confirmLabel = "上書き";
+    content.message = presentation_.OverwriteMessage(*localization_);
+    content.confirmLabel = localization_->Text("layout.document.overwrite");
     content.onConfirm = [this]() {
         const std::optional<TemplateSaveRequest> request = presentation_.ConfirmOverwrite();
         if (request) Run(*request);
@@ -172,8 +208,10 @@ void RmlUiTemplateSaveView::OpenOverwrite() {
 
 void RmlUiTemplateSaveView::Run(const TemplateSaveRequest& request) {
     if (editor_ == nullptr || selector_ == nullptr || pluginRoots_ == nullptr) return;
-    const template_action::TemplateSaveRefs refs{*editor_, *selector_, *pluginRoots_, sceneRegistry_};
+    const template_action::TemplateSaveRefs refs{*editor_, *selector_, *pluginRoots_, sceneRegistry_, *localization_};
     kSaveFunctions[EnumIndex(request.target_)](queue_, refs, request.targetId_, request.name_);
+    if (browser_ != nullptr) browser_->ShowSavedTemplate(request.name_);
+    if (browserService_ != nullptr) browserService_->Templates().Reload();
 }
 
 bool RmlUiTemplateSaveView::TargetExists(ContextMenuKind kind, const std::string& targetId) const {

@@ -37,28 +37,43 @@ float LocalLightOcclusionNoise(float3 wpos) {
     return frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
 }
 
-// 受け側の点 wpos(頂点法線 vertexNormal)から光源の位置 lightPosition までの見える割合(0=遮られた、1=遮られない)。
+// たどり始めの点(受け側の点を法線へずらした点)と、それを射影した値。光源によらないので、画素で1回だけ求める。
+struct LocalLightOcclusionOrigin {
+    float3 start;
+    float4 clipStart;
+};
+
+// wpos は受け側の点、vertexNormal は正規化した頂点法線。
+LocalLightOcclusionOrigin MakeLocalLightOcclusionOrigin(float3 wpos, float3 vertexNormal) {
+    const float depthOfReceiver = mul(float4(wpos, 1.0), gViewProj).w;
+    LocalLightOcclusionOrigin origin;
+    origin.start = wpos + vertexNormal * max(kOcclusionMinNormalBias, depthOfReceiver * kOcclusionNormalBiasPerMeter);
+    origin.clipStart = mul(float4(origin.start, 1.0), gViewProj);
+    return origin;
+}
+
+// たどり始めの点 origin から光源の位置 lightPosition までの見える割合(0=遮られた、1=遮られない)。
 // noise は LocalLightOcclusionNoise の値。光源に近い位置の遮蔽ほど弱める(光源のすぐそばの物は、その光源の光を遮りにくい)。
-float LocalLightVisibility(float3 wpos, float3 vertexNormal, float3 lightPosition, float noise) {
+// 射影は同次座標の上で一次式なので、歩の点の射影は、始点と終点の射影を同じ割合で補間した値と同じ。
+float LocalLightVisibility(LocalLightOcclusionOrigin origin, float3 lightPosition, float noise) {
     Texture2D<float> depthTexture = gBindlessTex2DR[gLocalLightOcclusion.x];
     const float2 size = float2(gLocalLightOcclusion.y & 0xFFFFu, gLocalLightOcclusion.y >> 16u);
     const uint steps = gLocalLightOcclusion.z & 0xFFu;
     const float thickness = gLocalLightOcclusionParams.y;
     const float2 depthLin = gLocalLightOcclusionParams.zw;
 
-    const float depthOfReceiver = mul(float4(wpos, 1.0), gViewProj).w;
-    const float3 start = wpos + vertexNormal * max(kOcclusionMinNormalBias, depthOfReceiver * kOcclusionNormalBiasPerMeter);
-    const float3 toLight = lightPosition - start;
+    const float3 toLight = lightPosition - origin.start;
     const float lightDistance = length(toLight);
     const float3 direction = toLight / max(lightDistance, 1e-4);
     // 光源の手前で止める(灯具や発光面そのものが深度に入っているので、そこまでたどると自分に当たる)。
     const float travel = max(lightDistance - thickness, 0.0);
     const float soft = max(thickness * kOcclusionSoftEdgeRatio, 1e-4);
+    const float4 clipEnd = mul(float4(origin.start + direction * travel, 1.0), gViewProj);
 
     float blocked = 0.0;
     [loop] for (uint i = 0u; i < steps; ++i) {
         const float along = (float(i) + noise) / float(steps);
-        const float4 clip = mul(float4(start + direction * (travel * along), 1.0), gViewProj);
+        const float4 clip = lerp(origin.clipStart, clipEnd, along);
         if (clip.w <= kOcclusionMinClipW) break;
         const float2 ndc = clip.xy / clip.w;
         if (any(abs(ndc) > 1.0)) break;  // 画面の外へ出たら、そこから先は遮らない

@@ -32,7 +32,7 @@ public:
 };
 
 // 信号プラグインが未選択のときの文言(置く操作の前提)。
-inline constexpr const char* kSignalPluginNotSelectedText = "信号プラグインを選んでください";
+inline constexpr const char* kSignalPluginNotSelectedText = "signal.plugin.not_selected";
 
 // 速度表から選べる速度[km/h]の一覧。負の段は除かれ、0を含む整数の昇順。表が無ければ空。
 std::vector<int> SignalSpeedChoices(const rs::legacy_pi::sidecar::StationSidecar& sidecar);
@@ -79,7 +79,7 @@ std::vector<bool> SignalEngineControlledFlags(const rs::legacy_pi::sidecar::Stat
                                               const std::vector<rs::legacy_pi::SwitchDef>& switchDefs);
 
 // スイッチ行に出す、エンジン制御で編集できない行の文言。
-inline constexpr const char* kSignalSwitchLinkedToBlockText = "閉塞に連動中";
+inline constexpr const char* kSignalSwitchLinkedToBlockText = "signal.switch.linked_to_block";
 
 // フォルダの末尾の名前(表示用)。空なら空。
 std::string SignalPluginDisplayName(const std::string& folderUtf8);

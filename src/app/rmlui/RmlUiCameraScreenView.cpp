@@ -2,6 +2,7 @@
 #include "../settings/UserSettings.h"
 #include "../camera/CameraControl.h"
 #include "../../core/Math.h"
+#include "../../platform/file/ErrorCode.h"
 
 #include <optional>
 
@@ -19,6 +20,8 @@
 #include "../camera/CameraTuning.h"
 #include "../camera/PhotoCamera.h"
 #include "../action/ToastQueue.h"
+#include "../action/ErrorDetail.h"
+#include <spdlog/spdlog.h>
 #include "../locale/Localization.h"
 #include "../workspace/CameraScreenPlaceholder.h"
 
@@ -63,6 +66,7 @@ void RmlUiCameraScreenView::RegisterModel(Rml::DataModelConstructor& constructor
     screen.RegisterMember("resolutions", &CameraScreenPresentation::resolutions_);
     screen.RegisterMember("resolution", &CameraScreenPresentation::resolution_);
     screen.RegisterMember("finder", &CameraScreenPresentation::finder_);
+    screen.RegisterMember("readoutTop", &CameraScreenPresentation::readoutTop_);
     screen.RegisterMember("masks", &CameraScreenPresentation::masks_);
     screen.RegisterMember("focusShown", &CameraScreenPresentation::focusShown_);
     screen.RegisterMember("finderGrid", &CameraScreenPresentation::finderGrid_);
@@ -165,17 +169,24 @@ bool RmlUiCameraScreenView::TakePhotoByKey() {
     return true;
 }
 
-std::optional<CameraFinderRect> RmlUiCameraScreenView::BeginPhotoCapture(bool otherCaptureRequested) {
+std::optional<CameraPhotoRequest> RmlUiCameraScreenView::BeginPhotoCapture(bool otherCaptureRequested) {
     if (context_ == nullptr || !presentation_.BeginPhotoCapture(otherCaptureRequested)) return std::nullopt;
     photoPreview_.Clear();
-    photoFinder_ = ActiveFinder().value_or(CameraFinderRect{});
+    photoFinder_ = presentation_.finder_;
     const Rml::Vector2i dimensions = context_->GetDimensions();
-    return NormalizeCameraFinder(photoFinder_, dimensions.x, dimensions.y);
+    return PrepareCameraPhotoCapture(presentation_.active_, photoFinder_, dimensions.x, dimensions.y);
 }
 
-void RmlUiCameraScreenView::CompletePhoto(const std::string& path, const std::string& errorKey, const Localization& localization) {
+void RmlUiCameraScreenView::CompletePhoto(const std::string& path, const std::string& errorKey,
+                                        const ErrorDetail& detail, const Localization& localization) {
     presentation_.CompletePhoto();
-    if (!errorKey.empty()) queue_.Post(ToastSeverity::Error, localization.Text(errorKey));
+    if (!errorKey.empty()) {
+        ToastPostOptions options;
+        options.detail = FormatErrorDetail(detail, localization);
+        spdlog::error("[camera] 写真の撮影・保存に失敗しました: {}", options.detail);
+        if (rs::platform_file::ErrorReasonKey(detail.code) == "error.reason.device_lost") return;
+        queue_.PostWithOptions(ToastSeverity::Error, localization.Text(errorKey), std::move(options));
+    }
     else if (presentation_.active_) photoPreview_.Show(path, photoFinder_);
 }
 
@@ -204,6 +215,25 @@ bool RmlUiCameraScreenView::CloseTransient() {
     return closed;
 }
 
+// 数字の行を、枠の下端と操作説明の上端の真ん中へ置く。行の高さはDOMの測定値。測れない間(まだ配置前)は動かさない。
+bool RmlUiCameraScreenView::RefreshReadoutTop(double screenHeight) {
+    Rml::Element* const root = context_->GetRootElement();
+    Rml::Element* const stage = root->QuerySelector(".camera-stage");
+    Rml::Element* const readout = root->QuerySelector(".camera-readout");
+    if (stage == nullptr || readout == nullptr) return false;
+    const double readoutHeight = readout->GetBox().GetSize(Rml::BoxArea::Border).y;
+    if (readoutHeight <= 0.0) return false;
+    Rml::Element* const hint = root->QuerySelector(".operation-hint");
+    const double hintTop = hint != nullptr && hint->IsVisible(true) ? hint->GetAbsoluteOffset(Rml::BoxArea::Border).y
+                                                                      : screenHeight;
+    const CameraFinderRect& finder = presentation_.finder_;
+    const double top = CenterCameraReadoutTop(finder.top_ + finder.height_, hintTop, readoutHeight) -
+                       stage->GetAbsoluteOffset(Rml::BoxArea::Border).y;
+    if (top == presentation_.readoutTop_) return false;
+    presentation_.readoutTop_ = top;
+    return true;
+}
+
 void RmlUiCameraScreenView::RefreshLayout() {
     Rml::Element* const space = context_->GetRootElement()->QuerySelector(".camera-finder-space");
     if (space == nullptr || !space->IsVisible(true)) return;
@@ -212,7 +242,9 @@ void RmlUiCameraScreenView::RefreshLayout() {
     const Rml::Vector2i screen = context_->GetDimensions();
     const CameraFinderRect previous = presentation_.finder_;
     presentation_.Layout(screen.x, screen.y, {offset.x, offset.y, size.x, size.y});
-    if (previous != presentation_.finder_) modelHandle_.DirtyVariable("camera");
+    bool changed = previous != presentation_.finder_;
+    changed = RefreshReadoutTop(screen.y) || changed;
+    if (changed) modelHandle_.DirtyVariable("camera");
 }
 
 void RmlUiCameraScreenView::Refresh(double deltaSeconds) {
@@ -275,7 +307,7 @@ void RmlUiCameraScreenView::OnAction(Rml::Event& event, const Rml::VariantList& 
         value = !value;
         presentation_.finderGrid_ = settings_->cameraFinderGrid;
         presentation_.finderHorizon_ = settings_->cameraFinderHorizon;
-        SaveUserSettingsOrWarn(*settings_, "ユーザー設定の保存に失敗しました(カメラファインダーのガイド)");
+        SaveUserSettingsOrWarn(*settings_, "camera_finder_guides");
     }
     modelHandle_.DirtyVariable("camera");
 }

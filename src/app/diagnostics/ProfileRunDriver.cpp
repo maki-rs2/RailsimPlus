@@ -37,7 +37,7 @@ void ProfileRunDriver::BeginLayout(FrameProfiler& profiler) {
 }
 
 void ProfileRunDriver::Tick(bool startupPending, LayoutPersistenceAction& action, const SceneRenderer& renderer,
-                            FrameProfiler& profiler, const std::function<void(workspace::WorkMode)>& enterMode) {
+                            FrameProfiler& profiler, const std::function<void(const workspace::StartupScreen&)>& enterScreen) {
     if (!Active() || phase_ == Phase::Done) return;
     if (!started_) {
         started_ = true;
@@ -49,7 +49,7 @@ void ProfileRunDriver::Tick(bool startupPending, LayoutPersistenceAction& action
         // 読込ジョブのあとの配置の反映が終わるまで(画面が「読込中」の間)は、読込のうちとして扱う。
         const bool busy = startupPending || action.HasPendingLoad() || action.IsLoading() || renderer.LoadSettling();
         if (busy || framesSinceLoad_ < kMinLoadFrames) return;
-        if (options_.mode.has_value() && enterMode) enterMode(*options_.mode);
+        if (options_.screen.has_value() && enterScreen) enterScreen(*options_.screen);
         // 読込から記録するときは、落ち着いた直後の重さも区間に入れる(助走を待たない)。
         phase_ = options_.fromLoad ? Phase::Recording : Phase::Warmup;
         return;

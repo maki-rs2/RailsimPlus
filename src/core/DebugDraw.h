@@ -21,7 +21,7 @@ enum class DebugDepthMode { Test, AlwaysOnTop };
 struct DebugStyle {
     // 下位バイトから R, G, B, A の並び。
     uint32_t color = 0xFFFFFFFFu;
-    float widthPx = 1.0f;
+    float widthPx = 1.5f;
     DebugDashStyle dash = DebugDashStyle::Solid;
     float dashPeriodPx = 12.0f;
     bool distanceAttenuation = true;

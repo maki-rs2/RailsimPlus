@@ -50,6 +50,10 @@ bool AudioEngine::Update() {
     return true;
 }
 
+std::optional<AudioDeviceFailure> AudioEngine::ConsumeDeviceFailure() {
+    return deviceContext_.ConsumeFailure();
+}
+
 bool AudioEngine::LoadSound(const std::string& id, const std::wstring& wavPath) {
     if (!deviceContext_.IsValid()) return false;
     return sourceManager_.LoadSound(id, wavPath);

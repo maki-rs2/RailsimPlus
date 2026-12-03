@@ -116,6 +116,12 @@
     gear: 0px 0px 32px 32px;
 }
 
+@spritesheet icon-branch {
+    src: ../icons/branch.png;
+    resolution: 2x;
+    branch: 0px 0px 32px 32px;
+}
+
 @spritesheet icon-funnel {
     src: ../icons/funnel.png;
     resolution: 2x;
@@ -292,6 +298,10 @@
 
 .ic-gear {
     decorator: image(gear none scale-none center center);
+}
+
+.ic-branch {
+    decorator: image(branch none scale-none center center);
 }
 
 .ic-funnel {

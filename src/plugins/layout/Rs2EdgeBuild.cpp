@@ -202,7 +202,7 @@ void AppendImportedPluginLinks(std::vector<ImportedPluginLink>& out, const Track
             continue;  // 他edgeが代表として選ばれている(重複紐付け回避)
         const auto instIt = placedByAddress.find(link.address);
         if (instIt == placedByAddress.end()) {
-            warnings.push_back({"線路に付く橋脚・架線柱が見つかりません", "RailWay " + wayAddress + ": " + link.address, true});
+            warnings.push_back({"layout.warning.rs2.missing_track_attachment", rs::core::LayoutWarningSubject("track", wayAddress) + ": " + link.address, true});
             continue;
         }
         const Rs2PlacedInstance& inst = *instIt->second;
@@ -210,7 +210,7 @@ void AppendImportedPluginLinks(std::vector<ImportedPluginLink>& out, const Track
         if (!inst.pluginName.empty()) {
             folderUtf8 = ResolveTrackPluginFolder(installRootUtf8, kindDir, inst.pluginName);
             if (folderUtf8.empty()) {
-                warnings.push_back({"橋脚・架線柱のプラグインが見つかりません", "RailWay " + wayAddress + ": " + link.address + " / " + inst.pluginName, true});
+                warnings.push_back({"layout.warning.rs2.missing_attachment_plugin", rs::core::LayoutWarningSubject("track", wayAddress) + ": " + Rs2PlacementSubject(inst.kind, link.address) + " / " + inst.pluginName, true});
             }
         }
         // RailSim II の描画位置は個体の Pos だけで決まり、リンクの弧長は個体を動かしても
@@ -288,13 +288,13 @@ TrackEdge BuildEdge(const Rs2RailWay& way, const AddressMap& addrMap, TrackGraph
     edge.nodeA = addrMap.ResolveConnector(way.link0.connector);
     edge.nodeB = addrMap.ResolveConnector(way.link1.connector);
     if (rs::world::GuidIsNil(edge.nodeA) || rs::world::GuidIsNil(edge.nodeB)) {
-        warnings.push_back({"つなぎ目が見つからない線路があります", "RailWay " + way.address, true});
+        warnings.push_back({"layout.warning.rs2.track_without_connector", rs::core::LayoutWarningSubject("track", way.address), true});
         return edge;  // 呼び出し側が guid未解決(NilGuid)で判別しスキップする
     }
 
     edge.spline = ResampleSplitterList(way.splitList);
     if (edge.spline.size() < 2) {
-        warnings.push_back({"線路の形の情報が足りません", "RailWay " + way.address, true});
+        warnings.push_back({"layout.warning.rs2.incomplete_track_shape", rs::core::LayoutWarningSubject("track", way.address), true});
     }
 
     SplitSeamEnds(way, famIndex, graphNodes, edge);
@@ -365,11 +365,11 @@ TrackEdge BuildEdge(const Rs2RailWay& way, const AddressMap& addrMap, TrackGraph
     // カントの復元とこの再構築の入力(curve/refit)にだけ使い、作れたあとは残さない。
     const rs::world::EdgeRebuildMethod method = rs::world::RebuildEdgeSplineWithFallback(graphNodes, edge);
     if (method == rs::world::EdgeRebuildMethod::Failed) {
-        warnings.push_back({"形を作れない線路があります", "RailWay " + way.address, true});
+        warnings.push_back({"layout.warning.track.shape_failed", rs::core::LayoutWarningSubject("track", way.address), true});
         return TrackEdge{};  // nodeA/nodeBがNilGuidのまま。呼び出し側がスキップする
     }
     if (method != rs::world::EdgeRebuildMethod::Exact) {
-        warnings.push_back({kShapeBuildFallbackWarning, "RailWay " + way.address, true});
+        warnings.push_back({kShapeBuildFallbackWarning, rs::core::LayoutWarningSubject("track", way.address), true});
     }
 
     // PierLink/PoleLinkから厳密配置を構築する。オフセットは再構築後の形を基準にする

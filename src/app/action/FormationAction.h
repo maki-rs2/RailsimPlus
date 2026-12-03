@@ -19,6 +19,7 @@ class SceneRegistry;
 namespace rs::app {
 
 class PluginSelector;
+class Localization;
 class SceneRenderer;
 struct FormationCarSpec;
 class CabinViewCamera;
@@ -109,6 +110,7 @@ struct FormationRefs {
     LayoutDocumentState& document;
     CabinViewCamera& cabinCamera;
     CameraController& camera;
+    const Localization& localization;
 };
 
 class FormationAction {

@@ -17,6 +17,7 @@
 #include "../../world/alignment/AlignmentSegment.h"
 
 namespace rs::app {
+class Localization;
 
 // 緩和曲線コンボの選択肢1つ分。添字0=「なし」、1以降=緩和曲線あり+形状。
 // 「コンボの添字」と「(緩和の有無, TransitionShape)」の対応はこの表だけが持つ。
@@ -28,10 +29,10 @@ struct TransitionChoice {
 
 inline constexpr int kTransitionChoiceCount = 4;
 inline constexpr std::array<TransitionChoice, kTransitionChoiceCount> kTransitionChoices = {{
-    {"なし", false, rs::world::AlignmentSegment::TransitionShape::Clothoid},
-    {"クロソイド", true, rs::world::AlignmentSegment::TransitionShape::Clothoid},
-    {"3次放物線", true, rs::world::AlignmentSegment::TransitionShape::CubicParabola},
-    {"サイン半波長", true, rs::world::AlignmentSegment::TransitionShape::SineHalf},
+    {"render_settings.anti_aliasing.none", false, rs::world::AlignmentSegment::TransitionShape::Clothoid},
+    {"laying.choice.clothoid", true, rs::world::AlignmentSegment::TransitionShape::Clothoid},
+    {"laying.choice.cubic_parabola", true, rs::world::AlignmentSegment::TransitionShape::CubicParabola},
+    {"laying.choice.sine_half", true, rs::world::AlignmentSegment::TransitionShape::SineHalf},
 }};
 // 「なし」+形状ごとに1行。形状を足したら表にも行を足す。
 static_assert(kTransitionChoiceCount ==
@@ -56,9 +57,9 @@ struct PreviewLegendEntry {
     const char* label;
 };
 inline constexpr std::array<PreviewLegendEntry, 3> kPreviewLegend = {{
-    {rs::world::AlignmentSegment::Kind::Line, "直線"},
-    {rs::world::AlignmentSegment::Kind::Transition, "緩和曲線"},
-    {rs::world::AlignmentSegment::Kind::Arc, "円弧"},
+    {rs::world::AlignmentSegment::Kind::Line, "laying.choice.line"},
+    {rs::world::AlignmentSegment::Kind::Transition, "workspace.laying.transition_curve"},
+    {rs::world::AlignmentSegment::Kind::Arc, "laying.choice.arc"},
 }};
 
 // 数値入力欄の小数点以下の桁数。
@@ -71,16 +72,16 @@ inline constexpr int kPlaceHeightDecimals = 2;
 // valueを小数点以下decimals桁で書式化する("%.Nf")。
 std::string FormatFixed(float value, int decimals);
 
-const char* ArcPreviewModeLabel(ArcPreviewMode mode);
+std::string ArcPreviewModeLabel(const Localization& localization, ArcPreviewMode mode);
 
 // 「カメラ中心高で敷設」の横に出す現在の敷設高さ。
-std::string FormatPlaceHeight(const TrackLayingViewModel& viewModel);
+std::string FormatPlaceHeight(const Localization& localization, const TrackLayingViewModel& viewModel);
 
 // 緩和曲線が有効なときだけ出る注意(自動短縮)。
-std::vector<TextLine> TransitionNoticeLines(const TrackLayingViewModel& viewModel);
+std::vector<TextLine> TransitionNoticeLines(const Localization& localization, const TrackLayingViewModel& viewModel);
 // 複線の拒否・開始ノード選択数と拒否理由・S字複線の終点選択の進み具合。
-std::vector<TextLine> LayingStatusLines(const TrackLayingViewModel& viewModel);
+std::vector<TextLine> LayingStatusLines(const Localization& localization, const TrackLayingViewModel& viewModel);
 // プレビューの解の内訳(表示の判定はTrackLayingAction::ViewModelが済ませている)。
-std::vector<TextLine> ArcPreviewLines(const ArcPreviewViewModel& preview);
+std::vector<TextLine> ArcPreviewLines(const Localization& localization, const ArcPreviewViewModel& preview);
 
 } // namespace rs::app

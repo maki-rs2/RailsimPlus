@@ -13,6 +13,10 @@ struct InputSettingsRow {
     bool waiting_ = false;
     // 主キーのほかに、同じキーのCtrl付き(移動のダッシュ用。画面には出さない)も使う行か。
     bool ctrlDash_ = false;
+    // 俯瞰カメラの移動キーの行か。視点操作の設定で使わないときは disabled_ にする。
+    bool cameraMove_ = false;
+    // 押しても入力待ちにも既定に戻すこともしない(画面では灰色にする)。
+    bool disabled_ = false;
 };
 
 // 画面に行を出さない(変えられない)割り当て。変えられる操作が奪えないよう、重なりの判定にだけ使う。
@@ -62,5 +66,8 @@ struct InputSettingsPresentation {
     // Conflictsのうち、固定の割り当てと重なるか。
     bool ConflictsWithFixed(int row, const std::string& binding) const;
     void RefreshWarnings();
+    // 移動キーの行を、使うときは有効に、使わないときは無効にする。無効にした行が入力待ちなら取り消す。
+    void SetMoveKeysEnabled(bool enabled);
+    bool RowDisabled(int row) const;
 };
 } // namespace rs::app::workspace

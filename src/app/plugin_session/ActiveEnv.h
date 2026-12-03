@@ -43,6 +43,11 @@ struct EnvSkyBodyPaths {
     double landscapeScale = 1.0;
 };
 
+struct EnvLoadFailure {
+    std::string definitionPathUtf8;
+    std::string diagnostic;
+};
+
 // Envの定義とフォルダから、焼き済みキューブ3つのフルパスを解決する。キューブ指定がない・一部だけ欠けている・
 // 背景(EnvMapTexFileName)がキューブの.ddsでないときはすべて空。ActiveEnv::CubePathsと、シーンの環境の選択肢の判定が共用する。
 EnvCubePaths ResolveEnvCubePaths(const std::string& folderUtf8, const rs::legacy_pi::EnvDefinition& env);
@@ -58,6 +63,7 @@ public:
     // 環境変数 RS_ENV_OVERRIDE=<Env名> があれば、Sceneのenv名の代わりにその名前を使う(起動後に1回だけ読み、
     // 名前→フォルダの解決も初回に1回だけ行う。ルート設定が後で変わっても追従しない開発用機能)。
     void Update(const LayoutSession& session, const RootCandidatesFn& rootCandidates);
+    std::optional<EnvLoadFailure> TakeLoadFailure();
 
     // 現在のEnvの定義。Envなしならnullptr。
     const rs::legacy_pi::EnvDefinition* Definition() const;
@@ -88,6 +94,7 @@ private:
     std::string                                folderUtf8_;
     std::uint64_t                              generation_ = 0;
     std::optional<rs::legacy_pi::EnvDefinition> definition_;
+    std::optional<EnvLoadFailure> loadFailure_;
 
     // RS_ENV_OVERRIDE。overrideRead_=環境変数を読んだか、overrideName_=有効な上書き名(解決に失敗したら空に戻す)。
     bool                                       overrideRead_ = false;

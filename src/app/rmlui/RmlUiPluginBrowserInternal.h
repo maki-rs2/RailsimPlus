@@ -35,7 +35,7 @@ inline constexpr const char* kAuthorFontSizeKey = "browserCardAuthorFontSize";
 inline constexpr const char* kHoverNameKey = "browserHoverName";
 inline constexpr const char* kHoverDetailKey = "browserHoverDetail";
 inline constexpr const char* kTabsKey = "browserTabs";
-inline constexpr const char* kMixedValue = "(複数の値)";
+inline constexpr const char* kMixedValue = "common.mixed_values";
 
 // イベント引数の先頭(カードのid)をカタログの添字として読む。範囲外はnullopt。
 inline std::optional<plugin_browser::EntryId> ReadEntryId(const Rml::VariantList& arguments, const plugin_browser::PluginBrowserService& service) {

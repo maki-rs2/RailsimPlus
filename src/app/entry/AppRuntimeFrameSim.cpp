@@ -269,10 +269,12 @@ void AdvanceSimulation(FrameLoopState& loopState, FrameScratch& scratch) {
         state.autoRecoverySchedule.lastAttemptSeconds = nowSeconds;
         const LayoutActionResult result = state.LayoutAction().WriteAutoRecoverySnapshot();
         if (!result.Ok()) {
-            spdlog::warn("[autorecover] スナップショットの保存に失敗しました: {}({})", result.detail, result.diagnostic);
-            const std::string message = LayoutActionErrorMessage(result, state.localization);
+            ToastPostOptions options;
+            options.detail = LayoutActionErrorDetail(result, state.localization);
+            spdlog::warn("[autorecover] スナップショットの保存に失敗しました: {}", options.detail);
+            const std::string message = state.localization.Text(result.messageKey);
             if (rmlui::RmlUiWorkspaceView* const workspace = state.rmlUiIntegration.WorkspaceView()) {
-                workspace->Toasts().Post(ToastSeverity::Error, message);
+                workspace->Toasts().PostWithOptions(ToastSeverity::Error, message, std::move(options));
             }
         }
     }
@@ -301,13 +303,8 @@ void SyncScene(FrameLoopState& loopState) {
                                           state.sceneRenderer);
     if (loopState.sceneCycleSmoke.Finished()) PostQuitMessage(0);
 
-    // --frame-stats: 読込が落ち着いたら次のレイアウトを開く。全部終えたら終了する。
-    loopState.profileRun.Tick(state.startupLayoutPending, state.LayoutAction(), state.sceneRenderer,
-                              loopState.frameProfiler, [&state](workspace::WorkMode mode) {
-                                  if (rmlui::RmlUiWorkspaceView* const view = state.rmlUiIntegration.WorkspaceView())
-                                      view->SelectMode(mode);
-                              });
-    if (loopState.profileRun.Finished()) PostQuitMessage(0);
+    // --screen(読込が落ち着いたら画面へ入る)と --frame-stats(次のレイアウトを開く。全部終えたら終了する)。
+    TickStartupDrivers(loopState);
 
     // 開いたプラグイン(一時的な配置物)の取り付け。Syncで載ったスロットのスイッチ確定(Tick)より前に行う。
     TickOpenedPlugin(globals, state);

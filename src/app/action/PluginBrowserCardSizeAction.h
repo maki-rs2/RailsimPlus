@@ -16,6 +16,7 @@ public:
     plugin_browser::BrowserCardSize Size() const { return userSettings_.browserCardSize; }
     // 変わるときだけ保存する。変わったらtrueを返す。
     bool Set(plugin_browser::BrowserCardSize size);
+    bool SetListView(bool enabled);
 
 private:
     UserSettingsData& userSettings_;

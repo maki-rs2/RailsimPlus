@@ -72,7 +72,7 @@ std::string SurfaceNameOfEntities(const std::vector<rs::world::SceneEntity>& ent
 // 環境のプルダウンの選択肢を作る。先頭から、(現在値が選べないときだけ)選べない現在値、デフォルトの空、
 // キューブ付きの環境の順。selectedは現在値に当たる選択肢の添字。現在値の綴りは大文字小文字を区別せずに比べる。
 std::vector<workspace::SceneEnvOption> BuildEnvOptions(const std::string& currentEnv,
-                                                       const std::vector<SceneChoice>& envs, size_t& selected);
+                                                       const std::vector<SceneChoice>& envs, size_t& selected, const Localization& localization);
 
 // 削除の確認ダイアログの本文。ワープも列車も無いときは、「一緒に消えます」の部分を付けない。
 std::string BuildSceneDeleteMessage(const Localization& localization, const std::string& sceneName, int warps,
@@ -80,6 +80,6 @@ std::string BuildSceneDeleteMessage(const Localization& localization, const std:
 
 // 一覧の行を作り直す。編集中・下書きは今の行から引き継ぐ。変わったときだけtrue。
 bool FillScenePanelFromSession(workspace::ScenePanelPresentation& panel, const LayoutSession& session,
-                               const rs::world::SceneRegistry& registry, ScenePanelSource& source);
+                               const rs::world::SceneRegistry& registry, ScenePanelSource& source, const Localization& localization);
 
 } // namespace rs::app

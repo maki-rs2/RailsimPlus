@@ -19,7 +19,7 @@ class ElementDocument;
 class Event;
 }
 
-namespace rs::app {
+namespace rs::app { class Localization;
 struct SignalBlockViewModel;
 }
 
@@ -29,6 +29,7 @@ struct RailLabelsModel;
 
 class RmlUiRailLabelView {
 public:
+    void AttachLocalization(const Localization& localization) { localization_ = &localization; }
     RmlUiRailLabelView();
     ~RmlUiRailLabelView();
     RmlUiRailLabelView(const RmlUiRailLabelView&) = delete;
@@ -49,6 +50,7 @@ public:
     void UpdatePositions(const rs::core::Mat4& viewProj, double screenWidth, double screenHeight);
 
 private:
+    const Localization* localization_ = nullptr;
     void OnSelectLabel(const std::string& id);
     void OnBeginRename(Rml::Event& event, const std::string& id);
     void OnCommitName(Rml::Event& event);

@@ -11,7 +11,7 @@
 namespace rs::app::plugin_browser {
 namespace {
 
-// プロファイルの種別タブを走査の種別へ直したもの(信号用の種別はStationの走査で賄う)。
+// プロファイルの種類タブを走査の種類へ直したもの(信号用の種類はStationの走査で賄う)。
 std::vector<BrowserKind> PriorityKindsOf(BrowserProfile profile) {
     std::vector<BrowserKind> kinds;
     const BrowserProfileTraits& traits = GetBrowserProfile(profile);
@@ -30,24 +30,27 @@ void PluginBrowserService::StartScan(bool resetCatalog) {
         GetParsedPluginCache().Invalidate();
         catalog_.Reset();
     }
-    trees_ = LoadPluginTreeSet(roots_);
+    ErrorDetail failure;
+    trees_ = LoadPluginTreeSet(roots_, &failure);
+    if (!failure.operationKey.empty() || !failure.inspectionKey.empty()) configFailure_ = std::move(failure);
     ++treesRevision_;
     priorityProfile_ = state_.Profile();
-    scanner_.Start(roots_, catalog_.Generation(), PriorityKindsOf(priorityProfile_));
+    // 再走査ボタンは、ディスクに残した前回の結果も使わずに読み直す。
+    scanner_.Start(roots_, catalog_.Generation(), PriorityKindsOf(priorityProfile_), DefaultPluginScanCachePath(),
+                   !rescanRequested_);
+}
+
+std::optional<ErrorDetail> PluginBrowserService::TakeConfigFailure() {
+    return std::exchange(configFailure_, std::nullopt);
 }
 
 void PluginBrowserService::Tick(const std::vector<std::string>& pluginRoots, BrowserProfile activeProfile,
-                                bool browserVisible) {
+                                bool) {
     state_.SetProfile(activeProfile);
     templates_.Tick(activeProfile, pluginRoots, GetParsedPluginCache().Generation());
     state_.SetTemplates(templates_.Cards(), templates_.Revision());
 
     if (!started_) {
-        if (!browserVisible) {
-            // ブラウザを開く前でも、合成プレビュー・テンプレートの画像の結果は受け取る(走査は始めないので画像の要求はブラウザ側に無い)。
-            PumpImages(FrameBudget());
-            return;
-        }
         started_ = true;
         roots_ = pluginRoots;
         StartScan(false);

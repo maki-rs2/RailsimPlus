@@ -56,30 +56,46 @@ std::string ResolveTrackPluginFolder(const std::vector<std::string>& roots, cons
     return {};
 }
 
+std::string Rs2PlacementSubject(const std::string& kind, const Rs2Address& address) {
+    static constexpr std::pair<const char*, const char*> kSubjects[] = {
+        {"Struct", "struct"}, {"Station", "station"}, {"Pier", "pier"}, {"Pole", "pole"}, {"Surface", "surface"}};
+    for (const auto& [raw, subject] : kSubjects) {
+        if (kind == raw) return rs::core::LayoutWarningSubject(subject, address);
+    }
+    return kind + " " + address;
+}
+
+std::string Rs2TrainGroupSubject(const std::string& name, const Rs2Address& address) {
+    return name.empty() ? rs::core::LayoutWarningSubject("train", address)
+                        : rs::core::LayoutWarningSubject("train_named", name);
+}
+
 TrackGraph ImportTrackGraph(const Rs2Scene& scene, const std::string& installRootUtf8,
                             std::vector<rs::core::LayoutWarning>& warnings, AddressMap* outAddresses,
-                            Rs2PendingTrainRoutines* outPendingTrainRoutines) {
+                            Rs2PendingTrainRoutines* outPendingTrainRoutines,
+                            const StationNameLookup& stationDisplayName,
+                            const std::function<std::string(std::size_t)>& platformName) {
     TrackGraph graph;
 
     // パス1: 全 Address → Guid を採番。
     AddressMap addrMap;
     for (const Rs2RailConnector& c : scene.railConnectors) {
         if (Rs2AddressIsNull(c.address)) {
-            warnings.push_back({"番号のないつなぎ目があります", "RailConnector " + c.address, true});
+            warnings.push_back({"layout.warning.rs2.unnumbered_connector", rs::core::LayoutWarningSubject("connector", c.address), true});
             continue;
         }
         if (!addrMap.connectorGuids.try_emplace(c.address, rs::world::GenerateGuid()).second) {
-            warnings.push_back({"つなぎ目の番号が重複しています", "RailConnector " + c.address, false});
+            warnings.push_back({"layout.warning.rs2.duplicate_connector_number", rs::core::LayoutWarningSubject("connector", c.address), false});
             addrMap.connectorGuids[c.address] = rs::world::GenerateGuid();
         }
     }
     for (const Rs2RailWay& w : scene.railWays) {
         if (Rs2AddressIsNull(w.address)) {
-            warnings.push_back({"番号のない線路があります", "RailWay " + w.address, true});
+            warnings.push_back({"layout.warning.rs2.unnumbered_track", rs::core::LayoutWarningSubject("track", w.address), true});
             continue;
         }
         if (!addrMap.wayGuids.try_emplace(w.address, rs::world::GenerateGuid()).second) {
-            warnings.push_back({"線路の番号が重複しています", "RailWay " + w.address, false});
+            warnings.push_back({"layout.warning.rs2.duplicate_track_number", rs::core::LayoutWarningSubject("track", w.address), false});
             addrMap.wayGuids[w.address] = rs::world::GenerateGuid();
         }
     }
@@ -109,34 +125,44 @@ TrackGraph ImportTrackGraph(const Rs2Scene& scene, const std::string& installRoo
     for (const Rs2PlacedInstance& placedInstance : scene.placements) {
         if (placedInstance.kind != "Station") continue;
 
-        std::string stationName = placedInstance.diaInst.name;
-        if (!placedInstance.diaInst.present || stationName.empty()) {
-            // 駅名を持たない配置でも名無しにしないための仮名(UIは日本語表記)。
-            stationName = "駅 " + placedInstance.address;
-        }
+        const std::string stationName = Rs2StationName(placedInstance, stationDisplayName);
         const ConvertedPlatformRoutines stationRoutines =
             ConvertDiaRoutineToPlatformRoutine(placedInstance.diaInst, warnings);
-        const Guid stationId =
-            rs::world::RegisterStation(graph, std::move(stationName), placedInstance.address);
-
+        // 線路が解決できた番線だけを先に集める。1本だけの配置は駅を作らず、未所属の番線にする
+        // (駅にまとめる意味が無く、一覧で「1番線」だけが並ぶと区別できないため)。
+        std::vector<std::pair<size_t, std::vector<Guid>>> resolved;
         for (size_t platformOrder = 0; platformOrder < placedInstance.platforms.size(); ++platformOrder) {
             const Rs2PlatformInst& platformInst = placedInstance.platforms[platformOrder];
             if (platformInst.railList.empty()) continue;
-
-            rs::world::PlatformStopInfo platformInfo;
+            std::vector<Guid> railEdges;
             for (const Rs2Address& railAddress : platformInst.railList) {
                 const rs::world::Guid edgeGuid = addrMap.ResolveWay(railAddress);
-                if (!rs::world::GuidIsNil(edgeGuid)) platformInfo.railEdges.push_back(edgeGuid);
+                if (!rs::world::GuidIsNil(edgeGuid)) railEdges.push_back(edgeGuid);
             }
-            if (platformInfo.railEdges.empty()) {
-                warnings.push_back({"線路が見つからない番線があります", "Station " + placedInstance.address + " Platform #" + std::to_string(platformOrder), false});
+            if (railEdges.empty()) {
+                warnings.push_back({"layout.warning.rs2.platform_without_track", Rs2PlatformLabel(placedInstance, platformOrder, stationDisplayName), false});
                 continue;
             }
+            resolved.emplace_back(platformOrder, std::move(railEdges));
+        }
+        if (resolved.empty()) continue;
+        const bool standalone = resolved.size() == 1;
+        const Guid stationId = standalone
+            ? rs::world::NilGuid()
+            : rs::world::RegisterStation(graph, stationName, placedInstance.address);
+
+        for (auto& [platformOrder, railEdges] : resolved) {
+            const Rs2PlatformInst& platformInst = placedInstance.platforms[platformOrder];
+            rs::world::PlatformStopInfo platformInfo;
+            platformInfo.railEdges = std::move(railEdges);
             platformInfo.id = rs::world::GenerateGuid();
             platformInfo.stationId = stationId;
             // .rs2フォーマット自体に番線名の項目が無いため(Rs2PlatformInstにname無し)、
-            // 駅内の出現順から仮名を振る(駅名の仮名フォールバックと同じ考え方)。
-            platformInfo.name = std::to_string(platformOrder + 1) + "番線";
+            // 駅内の出現順から仮名を振る。未所属にした番線は駅名で呼ぶ。
+            const std::size_t number = platformOrder + 1;
+            platformInfo.name = standalone ? stationName
+                              : platformName ? platformName(number)
+                                             : std::to_string(number);
             platformInfo.stoppable = platformInst.stoppable;
             platformInfo.stationAddress = placedInstance.address;
             platformInfo.indexInStation = static_cast<int>(platformOrder);
@@ -181,7 +207,7 @@ std::vector<ImportedPlacement> ImportPlacements(const Rs2Scene& scene,
         // 描画しない扱いも架線の端点としての解決も RailSim II と同じなので、警告を出さない。
         const bool emptyPoleAnchor = p.kind == "Pole" && p.pluginName.empty();
         if (ip.pluginFolderUtf8.empty() && !emptyPoleAnchor) {
-            warnings.push_back({"プラグインが指定されていない配置物があります", p.kind + " " + p.address + ": " + p.pluginName, true});
+            warnings.push_back({"layout.warning.rs2.unspecified_placement_plugin", Rs2PlacementSubject(p.kind, p.address) + ": " + p.pluginName, true});
         }
         const Vec3 up = p.hasUp ? p.up : Vec3(0.0f, 1.0f, 0.0f);
         // 架線柱(Upキー無し)は常に鉛直に立つ。OrigDirの勾配は姿勢へ反映せず、水平成分だけ使う。
@@ -209,7 +235,7 @@ void ApplyRs2TimeToGameClock(const Rs2Time& time, rs::world::GameClock& clock,
     const int64_t jan1 = rs::world::FromDateParts({realYear, 1, 1});
     const int64_t expectedSumDays = dayNumber - jan1;
     if (expectedSumDays != time.sumDays) {
-        warnings.push_back({"通算日数と日付が合いません", "Time.SumDays: 期待値=" + std::to_string(expectedSumDays) + ", 実値=" + std::to_string(time.sumDays), false});
+        warnings.push_back({"layout.warning.rs2.inconsistent_date", "Time.SumDays: " + rs::core::LayoutWarningSubject("expected", std::to_string(expectedSumDays)) + ", " + rs::core::LayoutWarningSubject("actual", std::to_string(time.sumDays)), false});
     }
 
     const double secondsOfDay =

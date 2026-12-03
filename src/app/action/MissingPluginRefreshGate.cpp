@@ -23,6 +23,7 @@ MissingPluginSignature MakeMissingPluginSignature(const rs::editor::Editor& edit
     for (const Formation& formation : formations) {
         signature.carCount += formation.cars.size();
         for (const FormationCar& car : formation.cars) {
+            signature.formationFolders.push_back(car.folderUtf8);
             if (car.unresolved) ++signature.unresolvedCarCount;
         }
     }

@@ -1,6 +1,9 @@
 #include "PluginHeaderRead.h"
 
 #include <cctype>
+#include <cmath>
+#include <algorithm>
+#include <filesystem>
 #include <string_view>
 #include <vector>
 
@@ -8,6 +11,8 @@
 #include "../schema/parser/Diagnostics.h"
 #include "../schema/parser/Parser.h"
 #include "../schema/sidecar/StationSidecar.h"
+#include "../schema/sidecar/TrainSidecar.h"
+#include "ModelFolderPbrScan.h"
 #include "PluginPaths.h"
 #include "../schema/PluginSchema.h"
 #include "../schema/Rs1PluginConvert.h"
@@ -40,6 +45,18 @@ std::size_t SkipStringOrComment(const std::string& text, std::size_t pos) {
         return close == std::string::npos ? size : close + 2;
     }
     return pos;
+}
+
+// ファイルの更新日時と大きさ。無ければfalse。
+bool ReadFileStamp(const std::filesystem::path& path, std::int64_t& writeTime, std::uint64_t& size) {
+    std::error_code ec;
+    const std::filesystem::file_time_type time = std::filesystem::last_write_time(path, ec);
+    if (ec) return false;
+    const std::uintmax_t bytes = std::filesystem::file_size(path, ec);
+    if (ec) return false;
+    writeTime = static_cast<std::int64_t>(time.time_since_epoch().count());
+    size = static_cast<std::uint64_t>(bytes);
+    return true;
 }
 
 } // namespace
@@ -77,6 +94,110 @@ PluginHeaderReadResult ReadPluginHeader(const std::wstring& folder) {
     return ReadPluginHeader(folder, L"");
 }
 
+namespace {
+
+// definitionFileは選ばれた定義ファイル(無ければ空)。
+PluginHeaderStamp StampWithDefinition(const std::wstring& folder, const std::wstring& definitionFile,
+                                      const std::string& iconTexture) {
+    PluginHeaderStamp stamp;
+    if (!definitionFile.empty()) {
+        stamp.definitionPathUtf8 = rs::platform_text::WideToUtf8(definitionFile);
+        ReadFileStamp(definitionFile, stamp.definitionWriteTime, stamp.definitionSize);
+        if (!iconTexture.empty()) stamp.iconFound = FileExists(ResolvePath(DirOf(definitionFile), iconTexture));
+    }
+    const std::filesystem::path sidecar =
+        std::filesystem::path(folder) / rs::platform_text::Utf8ToWide(rs::legacy_pi::sidecar::kStationSidecarFileName);
+    if (!ReadFileStamp(sidecar, stamp.sidecarWriteTime, stamp.sidecarSize)) {
+        stamp.sidecarWriteTime = -1;
+        stamp.sidecarSize = 0;
+    }
+    ReadFileStamp(std::filesystem::path(folder) / rs::legacy_pi::sidecar::kTrainSidecarFileName,
+                  stamp.trainSidecarWriteTime, stamp.trainSidecarSize);
+    return stamp;
+}
+
+} // namespace
+
+PluginHeaderStamp ReadPluginHeaderStamp(const std::wstring& folder, const std::string& iconTexture) {
+    const std::vector<std::wstring> definitionFiles = FindDefinitionFiles(folder);
+    return StampWithDefinition(folder, definitionFiles.empty() ? std::wstring() : definitionFiles.front(),
+                               iconTexture);
+}
+
+PluginHeaderStamp ReadPluginHeaderStamp(const std::wstring& folder, const PluginHeaderReadResult& read) {
+    PluginHeaderStamp stamp = StampWithDefinition(folder, rs::platform_text::Utf8ToWide(read.definitionPathUtf8),
+                                                  read.header.iconTexture);
+    for (const std::string& base : read.facts.pairedTextureBases) {
+        for (const wchar_t* suffix : kPairedTextureSuffixes) {
+            const std::string paired = FindPairedTexture(rs::platform_text::Utf8ToWide(base), suffix);
+            if (!paired.empty()) stamp.pairedTextures.push_back(paired);
+        }
+    }
+    stamp.modelFolderStamps = ScanModelFolders(read.facts.modelFolders).stamps;
+    return stamp;
+}
+
+PluginHeaderStamp ReadPluginCatalogStamp(const std::wstring& folder, const PluginHeaderReadResult& read) {
+    PluginHeaderReadResult current = read;
+    const std::vector<std::wstring> files = FindDefinitionFiles(folder);
+    current.definitionPathUtf8 = files.empty() ? std::string() : rs::platform_text::WideToUtf8(files.front());
+    return ReadPluginHeaderStamp(folder, current);
+}
+
+namespace {
+
+PluginCatalogFacts CollectFacts(const rs::legacy_pi::PluginDefinition& def, const std::wstring& folder,
+                                const std::wstring& baseDir) {
+    using rs::legacy_pi::PluginType;
+    PluginCatalogFacts facts;
+    // 軌間を持つ情報ブロックだけを採る。列車の既定値を軌間として扱わない。
+    constexpr PluginType kGaugeTypes[] = {PluginType::Rail, PluginType::Tie, PluginType::Girder};
+    if (std::ranges::find(kGaugeTypes, def.header.type) != std::end(kGaugeTypes))
+        facts.gaugeMm = static_cast<int>(std::lround(static_cast<double>(def.gauge) * 1000.0));
+    struct TrackCountSource { PluginType type; int count; int PluginCatalogFacts::*target; };
+    const TrackCountSource counts[] = {
+        {PluginType::Girder, def.trackNum, &PluginCatalogFacts::spanningTracks},
+        {PluginType::Pier, def.pier.trackNum, &PluginCatalogFacts::spanningTracks},
+        {PluginType::Pole, def.pole.trackNum, &PluginCatalogFacts::supportedTracks}};
+    for (const TrackCountSource& source : counts)
+        if (source.type == def.header.type) facts.*source.target = source.count;
+    facts.stoppable = std::ranges::any_of(def.platforms, &rs::legacy_pi::PlatformDef::stoppable);
+    facts.cabin = def.trainInfo.hasFrontCabin || def.trainInfo.hasTailCabin;
+    facts.sound = !def.soundEffects.empty() || !def.railSound.wheelSoundFile.empty();
+    const auto texture = [&](const std::string& base, const std::string& normal, const std::string& pbr) {
+        facts.pbr |= !normal.empty() || !pbr.empty();
+        if (base.empty()) return;
+        const std::wstring resolved = ResolvePath(baseDir, base);
+        facts.pairedTextureBases.push_back(rs::platform_text::WideToUtf8(resolved));
+        for (const wchar_t* suffix : kPairedTextureSuffixes)
+            facts.pbr |= !FindPairedTexture(resolved, suffix).empty();
+    };
+    for (const rs::legacy_pi::ModelPart& part : def.parts) {
+        facts.sound |= part.kind == "Axle" && part.wheelSound;
+        part.ForEachChangeTexture([&](std::size_t, const rs::legacy_pi::ChangeTextureRef& change) {
+            texture(change.base, change.normal, change.pbr);
+        });
+    }
+    for (const rs::legacy_pi::RailProfile& profile : def.railProfiles)
+        texture(profile.texFileName, profile.materialExtra.normalTexFileName, profile.materialExtra.pbrTexFileName);
+    for (const rs::legacy_pi::StretchZyDef& stretch : def.stretchZys)
+        texture(stretch.profile.texFileName, stretch.profile.materialExtra.normalTexFileName,
+                stretch.profile.materialExtra.pbrTexFileName);
+    for (const rs::legacy_pi::LineWiredmesh& wire : def.line.wiredmeshes)
+        texture(wire.texFileName, wire.materialExtra.normalTexFileName, wire.materialExtra.pbrTexFileName);
+    facts.modelFolders = CollectModelFolders(def, baseDir);
+    facts.pbr |= ScanModelFolders(facts.modelFolders).pbr;
+    struct SidecarSource { PluginType type; const char* file; };
+    constexpr SidecarSource kSidecars[] = {
+        {PluginType::Station, rs::legacy_pi::sidecar::kStationSidecarFileName},
+        {PluginType::Train, rs::legacy_pi::sidecar::kTrainSidecarFileName}};
+    for (const SidecarSource& source : kSidecars)
+        if (source.type == def.header.type) facts.sidecar = FileExists(ResolvePath(folder, source.file));
+    return facts;
+}
+
+} // namespace
+
 PluginHeaderReadResult ReadPluginHeader(const std::wstring& folder, const std::wstring& definitionFileName) {
     PluginHeaderReadResult result;
 
@@ -101,9 +222,6 @@ PluginHeaderReadResult ReadPluginHeader(const std::wstring& folder, const std::w
         rs::legacy_pi::Rs1PluginTypeFromPath(rs::platform_text::WideToUtf8(definitionFile));
     if (type != rs::legacy_pi::PluginType::Unknown)
         text = rs::legacy_pi::ConvertRs1Plugin(text, type, diagnostics);
-    const std::size_t headerEnd = FindPluginHeaderEnd(text);
-    if (headerEnd != std::string::npos) text.resize(headerEnd);
-
     const rs::legacy_pi::PiDocument doc = rs::legacy_pi::Parse(text, diagnostics);
     for (const rs::legacy_pi::PiBlock& node : doc.nodes) {
         if (node.name != "PluginHeader") continue;
@@ -112,6 +230,7 @@ PluginHeaderReadResult ReadPluginHeader(const std::wstring& folder, const std::w
         break;
     }
     if (!result.ok) return result;
+    result.facts = CollectFacts(rs::legacy_pi::BuildPluginDefinition(doc), folder, DirOf(definitionFile));
 
     if (!result.header.iconTexture.empty()) {
         const std::wstring iconPath = ResolvePath(DirOf(definitionFile), result.header.iconTexture);

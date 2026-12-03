@@ -15,6 +15,7 @@ namespace rs::legacy_layout { struct SceneryTemplateDef; }
 
 namespace rs::app {
 class ToastQueue;
+class Localization;
 
 struct SceneryPlacementOptions {
     bool continuous = false;
@@ -29,7 +30,7 @@ public:
     void Begin(const std::string& folderUtf8, const SceneryPlacementOptions& options);
     void BeginTemplate(const std::string& key, const rs::legacy_layout::SceneryTemplateDef& def,
                        const std::vector<std::string>& roots, const SceneryPlacementOptions& options);
-    bool PlaceTemplate(rs::world::SceneRegistry& registry, const rs::core::Vec3& origin, ToastQueue* queue);
+    bool PlaceTemplate(rs::world::SceneRegistry& registry, const rs::core::Vec3& origin, ToastQueue* queue, const Localization& localization);
     static bool CanAnchor(const std::string& folderUtf8);
     void End();
     bool Active() const;

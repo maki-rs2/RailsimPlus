@@ -25,6 +25,7 @@ public:
 
     // フレームごとに呼び出す。デバイス切断時は再初期化を試行する。
     bool Update();
+    std::optional<AudioDeviceFailure> ConsumeDeviceFailure();
 
     // 音声ファイルをidへ読み込む。同じidは置き換える。
     bool LoadSound(const std::string& id, const std::wstring& wavPath);

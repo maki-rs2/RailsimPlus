@@ -20,6 +20,8 @@
 #include <vector>
 
 #include "../plugin_browser/ThumbnailView.h"
+#include "../plugin_browser/PluginImageStore.h"
+#include "../../plugins/schema/SwitchDef.h"
 
 namespace rs::app::plugin_browser {
 class PluginBrowserService;
@@ -30,10 +32,12 @@ namespace rs::app::rmlui {
 class RmlUiFormationImages {
 public:
     void BeginFrame(plugin_browser::PluginBrowserService& service);
-    std::string Want(const std::string& folderUtf8, plugin_browser::ThumbnailView view);
+    std::string Want(const std::string& folderUtf8, plugin_browser::ThumbnailView view,
+                     const std::vector<int32_t>& switchOptions = {});
     // 編成の先頭車のアイコン(進行方向の前面)を見せたいと覚える。先頭車が反転していれば元の車体の後ろ側が
     // 前面になるので、反対側から撮った変種を選ぶ。編成リストのカードと編成情報カードが同じ選び方を使う。
-    std::string WantHeadIcon(const std::string& headFolderUtf8, bool headReversed);
+    std::string WantHeadIcon(const std::string& headFolderUtf8, bool headReversed,
+                             const std::vector<int32_t>& switchOptions = {});
     void EndFrame();
 
     // 出したソース名のテクスチャを全部解放する(編成一覧が見えなくなったとき)。
@@ -46,8 +50,9 @@ private:
     std::uint64_t generation_ = 0;
     std::uint64_t revision_ = 0;
     std::unordered_map<std::string, std::optional<plugin_browser::EntryId>> entryByFolder_;
+    std::unordered_map<plugin_browser::EntryId, std::vector<rs::legacy_pi::SwitchDef>> switchDefinitions_;
     std::unordered_map<plugin_browser::ImageKey, std::string> emitted_;
-    std::vector<plugin_browser::ImageKey> wanted_;
+    std::vector<plugin_browser::WantedPluginImage> wanted_;
     std::unordered_set<plugin_browser::ImageKey> wantedSet_;
 };
 

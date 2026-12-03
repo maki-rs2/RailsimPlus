@@ -59,6 +59,8 @@ public:
     // (エディタ操作等に譲る)。
     bool OnLeftDown(int x, int y, bool shiftDown);
     void OnLeftUp();
+    // 離したメッセージが届かないとき(フォーカスやマウスの捕捉を失ったとき)に、ドラッグを打ち切る。
+    void CancelDrags();
     void OnMouseMove(int x, int y);
     bool Dragging() const { return rotating_; }
     bool HeightDragging() const { return heightDragging_; }

@@ -187,16 +187,18 @@ void ApplyCenterlineAttributes(TrackEdge& edge, int trackNum, float trackSpacing
     edge.trackEdges = trackEdges;
 }
 
-std::string LaidTracksRejection(const LaidTracksPlan& plan) {
+std::string LaidTracksRejection(const LaidTracksPlan& plan, int* trackNumber) {
+    if (trackNumber != nullptr) *trackNumber = 0;
     const bool multi = plan.tracks.size() > 1;
     for (size_t i = 0; i < plan.tracks.size(); ++i) {
         const LaidEdgePlan& track = plan.tracks[i];
         if (track.valid && BuildLaidEdgeShape(track).ok) continue;
-        if (!multi) return "線の形を作れません";
-        return std::to_string(i + 1) + "本目の線の形を作れません(半径や線間隔を見直してください)";
+        if (!multi) return "editor.laying.shape_failed";
+        if (trackNumber != nullptr) *trackNumber = static_cast<int>(i + 1);
+        return "editor.laying.numbered_shape_failed";
     }
     if (plan.hasCenter && !BuildLaidEdgeShape(plan.center).ok)
-        return "複線の中心線の形を作れません(半径や線間隔を見直してください)";
+        return "editor.laying.centerline_shape_failed";
     return std::string();
 }
 

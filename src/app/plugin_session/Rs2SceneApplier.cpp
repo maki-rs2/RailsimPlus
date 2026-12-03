@@ -11,6 +11,7 @@
 #include "Rs2StationParentLookup.h"
 #include "../../plugins/layout/Rs2Import.h"
 #include "../../world/scene/SceneRegistry.h"
+#include "../locale/Localization.h"
 #include "../scene/TrackPluginPlacement.h"
 
 namespace rs::app {
@@ -105,7 +106,7 @@ public:
         } else {
             ++result_.pluginFoldersFailed;
             result_.failedPluginFolders.push_back(folder);
-            result_.warnings.push_back(PluginLoadFailedWarning("線路のプラグインを読み込めません", folder + "(" + err + ")", folder));
+            result_.warnings.push_back(PluginLoadFailedWarning("layout.warning.plugin.track_load_failed", folder + "(" + err + ")", folder));
         }
         const std::string resolved = registered.value_or(folder);
         loadedFolders_.emplace(folder, resolved);
@@ -249,7 +250,7 @@ void NormalizeWireLines(const rs::legacy_layout::Rs2Scene& scene,
         const PoleByAddress::const_iterator itA = poleByAddress.find(l.link0.connector);
         const PoleByAddress::const_iterator itB = poleByAddress.find(l.link1.connector);
         if (itA == poleByAddress.end() || itB == poleByAddress.end()) {
-            result.warnings.push_back({"架線柱が見つからない架線があります", "Line " + l.address, true});
+            result.warnings.push_back({"layout.warning.rs2.wire_without_pole", rs::core::LayoutWarningSubject("wire", l.address), true});
             continue;
         }
         const std::string lineFolder = selector.RegisteredTrackPluginFolder(
@@ -285,6 +286,11 @@ void NormalizeWireLines(const rs::legacy_layout::Rs2Scene& scene,
         result.graph, normalizedLines, result.warnings, worldAnchoredPoles);
 }
 
+// 取り込んだ番線の名前を、取り込んだときの言語で付ける(手で足した番線と同じく、名前はデータとして残る)。
+std::function<std::string(std::size_t)> PlatformNameFormat(const Localization* loc) {
+    if (loc == nullptr) return {};
+    return [loc](std::size_t n) { return ExpandLocalizedText(loc->Text("layout.import.platform_name"), {{"{value}", std::to_string(n)}}); };
+}
 } // namespace
 
 Rs2SceneImportResult ImportRs2Scene(const rs::legacy_layout::Rs2Scene& scene,
@@ -295,7 +301,7 @@ Rs2SceneImportResult ImportRs2Scene(const rs::legacy_layout::Rs2Scene& scene,
     // 駅の動く部品に追従するレールがあるときだけ、SplitListとコネクタを休止ワールドにそろえた複製で取り込む。
     const std::vector<rs::legacy_layout::ParentedRailWay> parented =
         rs::legacy_layout::FindParentedRailWays(scene, MakeStationParentLookup(installRootUtf8),
-                                                importWarnings);
+                                                importWarnings, MakeStationNameLookup(installRootUtf8));
     rs::legacy_layout::Rs2Scene parentedScene;
     const rs::legacy_layout::Rs2Scene* trackScene = &scene;
     if (!parented.empty()) {
@@ -305,7 +311,8 @@ Rs2SceneImportResult ImportRs2Scene(const rs::legacy_layout::Rs2Scene& scene,
     }
     result.graph = rs::legacy_layout::ImportTrackGraph(*trackScene, installRootUtf8, importWarnings,
                                                         &result.addresses,
-                                                        &result.pendingTrainRoutines);
+                                                        &result.pendingTrainRoutines,
+                                                        MakeStationNameLookup(installRootUtf8), PlatformNameFormat(selector.AttachedLocalization()));
     ApplyParentLinksToGraph(result.graph, result.addresses, parented, scene.address);
     result.warnings.insert(result.warnings.end(), importWarnings.begin(), importWarnings.end());
 
@@ -384,16 +391,9 @@ void ApplyParentLinksToGraph(rs::world::TrackGraph& graph, const rs::legacy_layo
     }
     for (rs::world::PlatformStopInfo& platform : graph.platforms) {
         if (!rs::world::GuidIsNil(platform.stationEntity)) continue;
-        const rs::world::StationInfo* station = nullptr;
-        for (const rs::world::StationInfo& candidate : graph.stations) {
-            if (candidate.id == platform.stationId) {
-                station = &candidate;
-                break;
-            }
-        }
-        if (station == nullptr || station->sourceAddress.empty()) continue;
-        platform.stationEntity = ImportedPlacementGuid(sceneKeyUtf8, "Station",
-                                                       station->sourceAddress, 0);
+        // 駅に入れていない番線もあるので、駅ではなく番線が持つ駅舎の住所から引く。
+        if (platform.stationAddress.empty()) continue;
+        platform.stationEntity = ImportedPlacementGuid(sceneKeyUtf8, "Station", platform.stationAddress, 0);
     }
 }
 

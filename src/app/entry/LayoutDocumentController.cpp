@@ -59,7 +59,7 @@ void LayoutDocumentController::Tick(const LayoutDocumentServices& services) {
     const std::string recentToAdd = std::exchange(recentToAddUtf8_, {});
     if (!recentToAdd.empty()) {
         AddRecentLayout(services.userSettings.recentLayouts, recentToAdd);
-        SaveUserSettingsOrWarn(services.userSettings, "ユーザー設定の保存に失敗しました(最近使ったレイアウトの更新後)");
+        SaveUserSettingsOrWarn(services.userSettings, "recent_layout_added");
     }
     if (std::optional<bool> ok = std::exchange(saveFinished_, std::nullopt)) {
         Apply(flow_.OnSaveFinished(*ok), services);
@@ -227,7 +227,7 @@ void LayoutDocumentController::OpenFilesScreen(bool saveAs, const LayoutDocument
     } else {
         // 名前を付けて保存は保存先のフォルダへ保存するので、別の場所も混ざる上の段はロードのときだけ出す。
         if (RemoveMissingRecentLayouts(services.userSettings.recentLayouts)) {
-            SaveUserSettingsOrWarn(services.userSettings, "ユーザー設定の保存に失敗しました(最近使ったレイアウトの整理後)");
+            SaveUserSettingsOrWarn(services.userSettings, "recent_layouts_cleaned");
         }
         view.LayoutFiles().SetContent(rmlui::LayoutFilesMode::Load,
                                       ListExistingLayouts(services.userSettings.recentLayouts), std::move(folder), {},

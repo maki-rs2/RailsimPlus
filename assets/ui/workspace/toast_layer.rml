@@ -1,0 +1,21 @@
+<template name="toast-layer">
+<head></head>
+<body>
+<!-- data-for と data-class を同じ要素に置くと、削除中の行を先に読んで範囲外になるため、行の内側で見た目を変える。 -->
+<div class="toast-stack" data-if="!loadingVisible">
+    <div class="toast-row" data-for="toast, i : toasts">
+        <div class="toast-item" data-class-info="toast.severity == 'info'"
+             data-class-warning="toast.severity == 'warning'" data-class-error="toast.severity == 'error'"
+             data-class-update="toast.style == 'update'">
+            <span class="ui-icon toast-icon ic-check" data-if="toast.style == 'update'"></span>
+            <span class="ui-icon toast-icon ic-help" data-if="toast.style != 'update' && toast.severity == 'info'"></span>
+            <span class="ui-icon toast-icon ic-status-warning" data-if="toast.style != 'update' && toast.severity != 'info'"></span>
+            {{ toast.text }}
+            <button class="flat toast-action" data-if="toast.action != ''" data-event-click="toast_action(i)">{{ toast.action }}</button>
+            <button class="flat toast-close ic-close" data-if="toast.closable" data-event-click="toast_dismiss(i)"></button>
+            <div class="toast-detail" data-if="toast.detail != ''">{{ toast.detail }}</div>
+        </div>
+    </div>
+</div>
+</body>
+</template>

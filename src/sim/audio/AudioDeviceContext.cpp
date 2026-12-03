@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <utility>
 
 namespace rs::sim {
 namespace {
@@ -106,24 +107,29 @@ bool TryReopenDevice(ALCdevice* device, const ALCchar* deviceName) {
 bool AudioDeviceContext::Init() {
     if (IsValid()) return true;
     const bool wantsSpecificDevice = !targetDeviceName_.empty();
-    device_ = alcOpenDevice(wantsSpecificDevice ? targetDeviceName_.c_str() : nullptr);
+    std::optional<ALCenum> fallbackCode;
+    device_ = openDevice_(wantsSpecificDevice ? targetDeviceName_.c_str() : nullptr);
     if (device_ == nullptr && wantsSpecificDevice) {
+        fallbackCode = alcGetError(nullptr);
         spdlog::warn("[audio] 保存済みの出力デバイス '{}' を開けなかったため、システム既定を使用します",
                      targetDeviceName_);
-        device_ = alcOpenDevice(nullptr);
+        device_ = openDevice_(nullptr);
     }
     if (device_ == nullptr) {
+        RecordFailure("alcOpenDevice", alcGetError(nullptr));
         spdlog::error("[audio] OpenAL の再生デバイスを開けませんでした");
         return false;
     }
     context_ = alcCreateContext(device_, nullptr);
     if (context_ == nullptr) {
+        RecordFailure("alcCreateContext", alcGetError(device_));
         spdlog::error("[audio] OpenAL コンテキストの生成に失敗しました");
         alcCloseDevice(device_);
         device_ = nullptr;
         return false;
     }
     if (alcMakeContextCurrent(context_) == ALC_FALSE) {
+        RecordFailure("alcMakeContextCurrent", alcGetError(device_));
         spdlog::error("[audio] OpenAL コンテキストをカレントにできませんでした");
         alcDestroyContext(context_);
         context_ = nullptr;
@@ -147,6 +153,9 @@ bool AudioDeviceContext::Init() {
     reinitialized_ = hasInitialized_;
     hasInitialized_ = true;
     inErrorState_ = false;
+    failureReported_ = false;
+    pendingFailure_.reset();
+    if (fallbackCode.has_value()) RecordFailure("alcOpenDevice", *fallbackCode, true);
     // alcOpenDevice成功後でないとPlaybackFactoryが未初期化のため、判定が常に失敗する。
     // Init()成功末尾のここで呼ぶこと(先頭で呼ばない)。
     EnsureSystemEventsRegistered();
@@ -173,16 +182,14 @@ bool AudioDeviceContext::Update() {
         spdlog::info("[audio] 既定の再生デバイス変更を検知したため、出力先を切り替えます");
         if (!TryReopenDevice(device_, nullptr)) {
             spdlog::warn("[audio] 出力先の切り替えに失敗したため、再初期化を試みます");
-            inErrorState_ = true;
-            Shutdown();
+            BeginReinitialization();
         }
     }
     if (device_ != nullptr && !IsDeviceConnected(device_)) {
         if (!inErrorState_) {
             spdlog::warn("[audio] OpenAL再生デバイスの切断を検知したため、再初期化を試みます");
-            inErrorState_ = true;
         }
-        Shutdown();
+        BeginReinitialization();
     }
     if (IsValid()) return true;
     if (!inErrorState_) return false;
@@ -204,6 +211,27 @@ bool AudioDeviceContext::ConsumeReinitFlag() {
     return reinitialized;
 }
 
+std::optional<AudioDeviceFailure> AudioDeviceContext::ConsumeFailure() {
+    return std::exchange(pendingFailure_, std::nullopt);
+}
+
+void AudioDeviceContext::RecordFailure(const char* operation, ALCenum code, bool fallback) {
+    if (failureReported_) return;
+    AudioDeviceFailureKind kind = inErrorState_ ? AudioDeviceFailureKind::Reinitialization
+                                               : AudioDeviceFailureKind::Initialization;
+    if (fallback) kind = AudioDeviceFailureKind::Fallback;
+    pendingFailure_ = AudioDeviceFailure{kind, operation, code, targetDeviceName_};
+    failureReported_ = true;
+}
+
+void AudioDeviceContext::BeginReinitialization() {
+    inErrorState_ = true;
+    failureReported_ = false;
+    pendingFailure_.reset();
+    lastResetAttempt_ = {};
+    Shutdown();
+}
+
 std::vector<std::string> AudioDeviceContext::EnumerateOutputDevices() const {
     const ALCenum specifier = alcIsExtensionPresent(nullptr, "ALC_ENUMERATE_ALL_EXT") == ALC_TRUE
                                    ? ALC_ALL_DEVICES_SPECIFIER
@@ -222,12 +250,13 @@ std::vector<std::string> AudioDeviceContext::EnumerateOutputDevices() const {
 void AudioDeviceContext::SetTargetDeviceName(const std::string& deviceNameUtf8) {
     if (targetDeviceName_ == deviceNameUtf8) return;
     targetDeviceName_ = deviceNameUtf8;
+    failureReported_ = false;
+    pendingFailure_.reset();
     if (device_ == nullptr) return; // 未オープン中は次回Init()がtargetDeviceName_を直接使う
     const ALCchar* name = targetDeviceName_.empty() ? nullptr : targetDeviceName_.c_str();
     if (TryReopenDevice(device_, name)) return; // 成功: context/source/buffer維持、reinitialized_も立てない
     spdlog::warn("[audio] 出力デバイスの切替に失敗したため、再初期化を試みます");
-    inErrorState_ = true;
-    Shutdown();
+    BeginReinitialization();
 }
 
 void AudioDeviceContext::SetUserMasterVolume(float volume) {

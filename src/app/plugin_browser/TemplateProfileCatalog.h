@@ -15,22 +15,22 @@ struct TemplateProfileTraits {
     BrowserKind browserKind;
     TemplateImageKind imageKind;
     const char* folder;
-    const char* countSuffix;
+    const char* countSuffix; // 件数を含む文の翻訳キー
     TemplateCardAction cardAction;
     bool draggable;
-    const char* failureToast;
+    const char* failureToast; // 読込失敗の翻訳キー
 };
 
 inline constexpr TemplateProfileTraits kTemplateProfiles[] = {
     {BrowserProfile::Rail, TemplateKind::RailwayPluginSet, BrowserKind::Rail, TemplateImageKind::Rail,
-     "RailwayPluginSet", "個", TemplateCardAction::LoadLayingSet, true,
-     "テンプレートとして読めませんでした(ファイルの形式を確認してください)"},
+     "RailwayPluginSet", "template.count.items", TemplateCardAction::LoadLayingSet, true,
+     "template.action.invalid_format"},
     {BrowserProfile::Scenery, TemplateKind::StationBuildTemplate, BrowserKind::Station, TemplateImageKind::Scenery,
-     "StationBuildTemplate", "個", TemplateCardAction::PlaceTemplate, false, "テンプレートを読み込めませんでした"},
+     "StationBuildTemplate", "template.count.items", TemplateCardAction::PlaceTemplate, false, "template.action.unreadable"},
     {BrowserProfile::Scenery, TemplateKind::StructBuildTemplate, BrowserKind::Struct, TemplateImageKind::Scenery,
-     "StructBuildTemplate", "個", TemplateCardAction::PlaceTemplate, false, "テンプレートを読み込めませんでした"},
+     "StructBuildTemplate", "template.count.items", TemplateCardAction::PlaceTemplate, false, "template.action.unreadable"},
     {BrowserProfile::Train, TemplateKind::TrainGroupTemplate, BrowserKind::Train, TemplateImageKind::Train,
-     "TrainGroupTemplate", "両", TemplateCardAction::DragToFormation, true, "テンプレートを読み込めませんでした"},
+     "TrainGroupTemplate", "template.count.vehicles", TemplateCardAction::DragToFormation, true, "template.action.unreadable"},
 };
 
 constexpr const TemplateProfileTraits* GetTemplateProfile(BrowserKind kind) {

@@ -18,12 +18,8 @@ TemplateWriteResult WriteSceneryTemplate(const SceneryTemplateDef& def) {
     const char* pluginKey = station ? "StationPlugin" : "StructPlugin";
 
     TemplateWriteResult result;
-    for (const SceneryTemplateEntry& entry : def.entries) {
-        if (!IsWritableTemplateString(entry.plugin)) {
-            result.badField = pluginKey;
-            return result;
-        }
-    }
+    for (std::size_t index = 0; index < def.entries.size(); ++index)
+        if (!CheckTemplateField(result, def.entries[index].plugin, pluginKey, index)) return result;
 
     const std::string boxName = station ? "StationBuildTemplate" : "StructBuildTemplate";
     const char* childName = station ? "StationTemplate" : "StructTemplate";

@@ -12,6 +12,7 @@
 
 #include <limits>
 #include <unordered_set>
+#include <utility>
 
 #include "../world/alignment/PlatformChain.h"
 #include "../world/alignment/PlatformRegistry.h"
@@ -62,6 +63,22 @@ void TrainRuntime::SetGroupCurrentSpeed(TrainId trainId, double speedKmh) {
     // 取込/強制停止という明示操作だけが呼ぶため、0も即時停止の意図としてエントリを作成する。
     RunningTrain& running = runningGroups_[trainId];
     running.kin.speed = rs::core::KmhToMs(speedKmh);
+}
+
+void TrainRuntime::SeedPointSeekDecisions(TrainId trainId, rs::world::NodeSlotOverride decisions) {
+    pointRoutineCursor_.seekDecisions[trainId] = std::move(decisions);
+}
+
+rs::world::PointRoutineCursorsSnapshot TrainRuntime::PointRoutineSnapshot() const {
+    return { pointRoutineCursor_.layerCursors, pointRoutineCursor_.trainCursors,
+             pointRoutineCursor_.seekDecisions, pointRoutineCursor_.heldDecisions };
+}
+
+void TrainRuntime::RestorePointRoutine(const rs::world::PointRoutineCursorsSnapshot& snapshot) {
+    pointRoutineCursor_.layerCursors = snapshot.layerCursors;
+    pointRoutineCursor_.trainCursors = snapshot.trainCursors;
+    pointRoutineCursor_.seekDecisions = snapshot.seekDecisions;
+    pointRoutineCursor_.heldDecisions = snapshot.heldDecisions;
 }
 
 double TrainRuntime::GroupTargetSpeedKmh(TrainId trainId) const {

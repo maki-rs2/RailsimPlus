@@ -24,7 +24,7 @@ struct CameraTuning {
     // 注目点の移動量[m] = 移動したpx × 距離 × 係数 × 倍率。
     float viewDragPerPixel = 0.001f;
     float viewDragFastMultiplier = 10.0f; // Ctrl押下中の倍率
-    float viewDistMoveMinMeters = 2.0f; // WASD移動速度係数(distance基準)の下限
+    float viewDistMoveMinMeters = 2.0f; // WASD移動速度係数(distance基準)の下限。ドラッグには使わない
     float viewDashMultiplier = 3.0f; // Ctrl押下中のWASD移動速度の倍率
     float viewZoomStepIn = 1.0f / 1.15f; // ホイール1ノッチで距離を詰める倍率
     float viewZoomStepOut = 1.15f; // ホイール1ノッチで距離を伸ばす倍率

@@ -1,4 +1,5 @@
 #include "RmlUiPluginRootsView.h"
+#include "../locale/Localization.h"
 
 #include <optional>
 #include <string>
@@ -24,14 +25,14 @@ struct PluginRootRowModel {
 };
 
 // タイトル。起動時に自動で開いた間(ルートが1つも無い間)だけ、最初の設定だと分かる文言にする。
-constexpr const char* kDefaultTitle = "プラグインフォルダ";
-constexpr const char* kFirstRunTitle = "最初の設定: RailSim II のフォルダ";
+constexpr const char* kDefaultTitle = "game_settings.plugin_roots";
+constexpr const char* kFirstRunTitle = "plugin_roots.title.first_run";
 
 // データモデルへ出す値の入れ物(定義はここだけ。変数名は下のk*Key)。
 struct PluginRootsModel {
     Rml::Vector<PluginRootRowModel> rows;
     bool picking = false;
-    Rml::String title = kDefaultTitle;
+    Rml::String title;
 };
 
 namespace {
@@ -41,8 +42,8 @@ constexpr const char* kRowsKey = "pluginRootRows";
 constexpr const char* kPickingKey = "pluginRootPicking";
 constexpr const char* kTitleKey = "pluginRootTitle";
 
-// フォルダ選択ダイアログのタイトル(仮。ローカライズ基盤より前)。
-constexpr const char* kPickerTitle = "プラグインフォルダを選択";
+// フォルダ選択ダイアログのタイトル。
+constexpr const char* kPickerTitle = "plugin_roots.title.picker";
 
 // root_moveのdeltaとして受け付ける値(PluginRootAction::Moveの-1/+1と同じ)。
 constexpr int kMoveUp = -1;
@@ -99,7 +100,7 @@ void RmlUiPluginRootsView::Refresh() {
 
     const std::vector<std::string>& roots = action.Roots();
     if (!roots.empty()) firstRun_ = false; // 1つ登録したら、ふだんのタイトルへ戻す
-    UpdateVariable(modelHandle_, kTitleKey, model_->title, Rml::String(firstRun_ ? kFirstRunTitle : kDefaultTitle));
+    UpdateVariable(modelHandle_, kTitleKey, model_->title, localization_->Text(firstRun_ ? kFirstRunTitle : kDefaultTitle));
     Rml::Vector<PluginRootRowModel> rows;
     for (std::size_t i = 0; i < roots.size(); ++i) {
         rows.push_back({roots[i], i > 0, i + 1 < roots.size()});
@@ -109,7 +110,7 @@ void RmlUiPluginRootsView::Refresh() {
 }
 
 void RmlUiPluginRootsView::OnAdd() {
-    picker_.Start(ownerWindow_, kPickerTitle); // 開いている間は何もしない(ボタンも無効にしてある)
+    picker_.Start(ownerWindow_, localization_->Text(kPickerTitle)); // 開いている間は何もしない(ボタンも無効にしてある)
 }
 
 void RmlUiPluginRootsView::OnRemove(const Rml::VariantList& arguments) {

@@ -48,6 +48,9 @@ struct BrowserCardModel {
     bool draggable = true; // プラグインは既存のドラッグを保ち、テンプレートは種別の表に従う
     Rml::String count;
     bool missing = false;
+    bool isFolder = false;
+    bool collapsed = false;
+    Rml::String indent = "0dp";
     bool operator==(const BrowserCardModel&) const = default;
 };
 
@@ -77,6 +80,9 @@ struct BrowserDetailModel {
 
 // データモデルへ出す値の入れ物(定義はここだけ。変数名は RmlUiPluginBrowserView.cpp のk*Key)。
 struct PluginBrowserModel {
+    bool listView = false;
+    Rml::String listRowHeight = "0dp";
+    Rml::String listIconSize = "0dp";
     Rml::Vector<BrowserTabModel> tabs;
     Rml::String search;
     // 並べ替え(何で並べるか・向き)。パネルの選択中の表示に使う。
@@ -87,6 +93,7 @@ struct PluginBrowserModel {
     bool filterPanelOpen = false; // 漏斗のパネルを開いているか(画面だけの状態で、持ち主はこのモデル)
     bool filterActive = false;    // 並べ替えが初期値でない、または絞り込みを使っている(漏斗の目印)
     Rml::Vector<BrowserCardModel> cards;
+    Rml::Vector<BrowserCardModel> savedCards;
     Rml::Vector<BrowserFolderModel> folders; // 窓の範囲にあるフォルダのカード
     Rml::Vector<BrowserCrumbModel> crumbs;   // 階層を出していないときは空(行ごと出さない)
     int backDepth = -1;         // 戻り先の深さ。最上位では-1で、戻るボタンの行を出さない
@@ -94,6 +101,7 @@ struct PluginBrowserModel {
     Rml::String bottomSpace = "0px";
     Rml::String status;
     bool scanning = false;
+    bool templateDraftVisible = false;
     bool setButtons = false;
     bool placementOptions = false;
     bool continuousShown = false; // 連続配置の表示用の写し(持ち主はSceneryPlacementUiState)

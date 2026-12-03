@@ -1,4 +1,5 @@
 #include "RmlUiRailLabelView.h"
+#include "../locale/Localization.h"
 
 #include <utility>
 #include <algorithm>
@@ -154,7 +155,7 @@ void RmlUiRailLabelView::Refresh(bool active, const rs::world::TrackGraph& graph
     items_.clear();
     if (active && placement.candidateAnchor) {
         rename_.End();
-        items_ = workspace::BuildRailLabelCandidateItems(graph, *placement.candidateAnchor, placement.ownerCandidates);
+        items_ = workspace::BuildRailLabelCandidateItems(graph, *placement.candidateAnchor, placement.ownerCandidates, *localization_);
     } else if (active) {
         // 閉塞のラベルは、信号モードの間は常に、閉塞の中点の画面上へ出す。
         std::vector<workspace::RailLabel> labels;
@@ -162,7 +163,7 @@ void RmlUiRailLabelView::Refresh(bool active, const rs::world::TrackGraph& graph
             const std::optional<workspace::RailLabelAnchor> anchor = workspace::BlockMidpointAnchor(graph, block);
             if (anchor.has_value()) labels.push_back({block.guid, *anchor});
         }
-        items_ = workspace::BuildRailLabelItems(graph, labels, selectedBlock);
+        items_ = workspace::BuildRailLabelItems(graph, labels, selectedBlock, *localization_);
     }
     Rml::Vector<RailLabelModel> labels;
     for (const workspace::RailLabelItem& item : items_) {

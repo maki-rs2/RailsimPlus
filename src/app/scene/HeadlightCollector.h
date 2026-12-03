@@ -17,6 +17,7 @@
 #include "../../render/effects/HeadlightFlare.h"
 #include "../../render/effects/LocalLight.h"
 #include "../plugin_session/FlareTextureSlots.h"
+#include "EmissiveSource.h"
 #include "SceneSlotPool.h"
 #include "StaticHeadlightRoster.h"
 #include "TrackLightSources.h"
@@ -78,6 +79,15 @@ private:
 
     // styleKey ごとの共有スタイル。一度作ったら解放しない(定義の内容ごとに1つで、小さい)。
     std::unordered_map<std::string, std::shared_ptr<const rs::render::FlareStyle>> styles_;
+
+    // フレームの中だけ使う作業用の配列(確保をフレームとスロットごとにしないよう、持ち続ける)。
+    struct Scratch {
+        std::vector<rs::core::Mat4> partWorlds;     // スロットの部品の行列
+        std::vector<std::uint8_t> nearClusters;     // まとまりの中心がカメラから送る距離の内側か
+        std::vector<EmissiveSource> sources;        // 光源の元(ワールド座標)
+        std::vector<rs::core::Vec3> headlightPositions;  // 同じ持ち主の灯具の位置
+    };
+    Scratch scratch_;
 };
 
 }  // namespace rs::app

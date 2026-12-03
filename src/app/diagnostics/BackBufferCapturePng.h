@@ -20,8 +20,8 @@ namespace rs::app {
 
 // pixels(RGBA8、rowPitch込み)をUTF-8パスへPNGとして保存する。DirectXTexの
 // SaveToWICFileを使う(既存の.pngテクスチャ読込と同じWIC経由、追加のリンク設定
-// 不要)。成功したらtrue、失敗時はエラーをログへ出してfalse。
-bool SaveBackBufferPng(const std::string& pathUtf8, const std::vector<uint8_t>& pixels,
+// 不要)。最終のHRESULTを整数で返す。
+long SaveBackBufferPng(const std::string& pathUtf8, const std::vector<uint8_t>& pixels,
                        UINT width, UINT height, UINT rowPitch);
 
 } // namespace rs::app

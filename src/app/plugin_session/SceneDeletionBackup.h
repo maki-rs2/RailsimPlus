@@ -54,13 +54,13 @@ std::vector<rs::world::TrainId> TrainsInScene(const rs::world::SceneRegistry& re
 std::vector<size_t> DeleteLayoutScene(size_t index, const std::vector<rs::world::TrainId>& trainIds,
                                       rs::editor::Editor& editor, rs::world::SceneRegistry& registry,
                                       CameraController& camera, std::vector<ImportedWireSpan>& wireSpans,
-                                      LayoutSession& session, DeletedSceneBackup& backup);
+                                      LayoutSession& session, DeletedSceneBackup& backup, const Localization& localization);
 
 // backupのSceneを削除前の位置へ戻し、ワープと車両も戻して、今のSceneを削除前に戻す。
 // 戻り値は挿入の付け替え表(今ある番号→戻したあとの番号)。整合が取れないときは空で、何も変えない。
 // 走行系の付け替えと編成の走行状態の復元は呼び出し側が行う(付け替えてから復元する)。
 std::vector<size_t> RestoreLayoutScene(const DeletedSceneBackup& backup, rs::editor::Editor& editor,
                                        rs::world::SceneRegistry& registry, CameraController& camera,
-                                       std::vector<ImportedWireSpan>& wireSpans, LayoutSession& session);
+                                       std::vector<ImportedWireSpan>& wireSpans, LayoutSession& session, const Localization& localization);
 
 } // namespace rs::app

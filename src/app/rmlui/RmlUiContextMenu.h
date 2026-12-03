@@ -28,6 +28,8 @@ class ElementDocument;
 class Event;
 } // namespace Rml
 
+namespace rs::app { class Localization; }
+
 namespace rs::app::rmlui {
 
 // メニューが受け取るキー(上下で強調を移し、Enterで決定、Escで閉じる)。
@@ -43,6 +45,7 @@ public:
 
     // 種類ごとの提供者。providerはこのメニューより長く生きること。
     void RegisterProvider(workspace::ContextMenuKind kind, workspace::IContextMenuProvider* provider);
+    void AttachLocalization(const Localization& localization) { localization_ = &localization; }
 
     bool IsOpen() const { return open_; }
     void Close();
@@ -68,10 +71,13 @@ private:
     // ターゲットから親へたどり、何番目の項目の中か(外なら-1)。
     int ItemIndexOf(Rml::Element* element) const;
     void SetHighlight(int index);
+    void RefreshLabels();
     void RefreshEnabled();
     std::vector<bool> EnabledFlags() const;
 
     Rml::ElementDocument& document_;
+    const Localization* localization_ = nullptr;
+    int shownLanguage_ = -1;
     std::function<void()> onChooseSound_;
     Rml::Element* menu_ = nullptr; // 文書内に固定。nullなら無効
     std::array<workspace::IContextMenuProvider*, workspace::kContextMenuKindCount> providers_{};

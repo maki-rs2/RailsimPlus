@@ -41,6 +41,7 @@ struct NormalizedLayout {
     rs::world::WarpLinkTable warpLinks;
     std::vector<rs::world::SceneEntity> cars;
     std::vector<TrainSpeedSeed> trainSpeedSeeds;
+    std::vector<TrainPointSeekSeed> trainPointSeekSeeds;
     std::vector<rs::world::TrainId> placedTrainIds;
     RslRuntimeState runtime;
     rs::world::TrainTagRegistrySnapshot trainTags;

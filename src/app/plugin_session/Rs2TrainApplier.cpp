@@ -4,6 +4,7 @@
 #include <functional>
 #include <limits>
 #include <iterator>
+#include <utility>
 
 #include "FormationBuilder.h"
 #include "PluginSelector.h"
@@ -56,6 +57,31 @@ int ResolveTargetSceneIndex(const rs::legacy_layout::Rs2TrainGroup& group,
     return bestIndex;
 }
 
+rs::world::NodeSlotOverride BuildPointSeekDecisions(
+    const std::vector<rs::legacy_layout::Rs2Address>& seekList,
+    const std::vector<rs::world::TrackGraph*>& sceneGraphs,
+    const std::vector<rs::legacy_layout::AddressMap>& sceneAddresses) {
+    rs::world::NodeSlotOverride decisions;
+    for (const rs::legacy_layout::Rs2Address& address : seekList) {
+        // 先読み済みの分岐はワープ先にもあるため、編成の所属Sceneに限定しない。
+        for (size_t sceneIndex = 0; sceneIndex < sceneAddresses.size(); ++sceneIndex) {
+            const rs::world::Guid guid = sceneAddresses[sceneIndex].ResolveConnector(address);
+            const rs::world::TrackGraph* graph = sceneGraphs[sceneIndex];
+            if (rs::world::GuidIsNil(guid) || graph == nullptr) continue;
+            const auto nodeIt = graph->nodes.find(guid);
+            if (nodeIt == graph->nodes.end()) continue;
+            const rs::world::TrackNode& node = nodeIt->second;
+            for (int face : {0, 1}) {
+                if (node.LinkCountOnSide(face) >= 2) {
+                    decisions[guid][static_cast<size_t>(face)] = node.activeSlot[static_cast<size_t>(face)];
+                }
+            }
+            break;
+        }
+    }
+    return decisions;
+}
+
 // group.addressを参照する未解決のポイントルーチンを、formationIdをキーにした
 // 編成定義別の層(TrackNode::pointFormationRoutines)へ書き込む。Enabled判定より前に
 // 全TrainGroupに対して呼ぶ(Enabled=noの編成でも編成定義自体は必ず作られるため)。
@@ -74,7 +100,7 @@ void AttachPendingPointRoutinesToFormation(
             const std::unordered_map<rs::world::Guid, rs::world::TrackNode, rs::world::GuidHash>::iterator nodeIt =
                 sceneGraphs[sceneIndex]->nodes.find(entry.node);
             if (nodeIt == sceneGraphs[sceneIndex]->nodes.end()) {
-                warnings.push_back({"編成別の切替指示の対象ポイントがありません", entry.trainGroup, false});
+                warnings.push_back({"layout.warning.train.point_instruction_without_point", entry.trainGroup, false});
             } else {
                 nodeIt->second.pointFormationRoutines.push_back({formationId, entry.routine});
             }
@@ -99,7 +125,7 @@ void AttachPendingPlatformRoutinesToFormation(
             rs::world::PlatformStopInfo* platform =
                 rs::world::FindPlatformById(*sceneGraphs[sceneIndex], entry.platform);
             if (platform == nullptr) {
-                warnings.push_back({"編成別の停車指示の対象番線がありません", entry.trainGroup, false});
+                warnings.push_back({"layout.warning.train.stop_instruction_without_platform", entry.trainGroup, false});
             } else {
                 platform->formationRoutines.push_back({formationId, entry.routine});
             }
@@ -156,7 +182,8 @@ Rs2TrainApplyResult ApplyRs2TrainGroups(const rs::legacy_layout::Rs2Layout& layo
                                         std::vector<TrainId>* placedTrainIds,
                                         std::vector<TrainSpeedSeed>* speedSeeds,
                                         rs::world::TrainTagRegistry* trainFormationLinks,
-                                        const Rs2TrainRestoreContext& restoreContext) {
+                                        const Rs2TrainRestoreContext& restoreContext,
+                                        std::vector<TrainPointSeekSeed>* pointSeekSeeds) {
     Rs2TrainApplyResult result;
     // 呼び出し側が受け取らない場合の捨て先(取り込み直後のタグは空なので、対応だけが入る)。
     rs::world::TrainTagRegistry discardedLinks;
@@ -193,18 +220,18 @@ Rs2TrainApplyResult ApplyRs2TrainGroups(const rs::legacy_layout::Rs2Layout& layo
 
         if (!group.enabled) continue;
         if (group.trains.empty()) {
-            result.warnings.push_back({"車両のない列車があります", "TrainGroup " + group.address, true});
+            result.warnings.push_back({"layout.warning.train.no_vehicles", rs::legacy_layout::Rs2TrainGroupSubject(group.name, group.address), true});
             continue;
         }
 
         const int sceneIndex = ResolveTargetSceneIndex(group, sceneGraphs, sceneAddresses);
         if (sceneIndex < 0) {
-            result.warnings.push_back({"列車の配置先のシーンがわかりません", "列車「" + group.name + "」(" + group.address + ")", true});
+            result.warnings.push_back({"layout.warning.train.unknown_scene", rs::legacy_layout::Rs2TrainGroupSubject(group.name, group.address), true});
             continue;
         }
         rs::world::TrackGraph* graph = sceneGraphs[static_cast<size_t>(sceneIndex)];
         if (!graph) {
-            result.warnings.push_back({"列車の配置先のシーンが使えません", "列車「" + group.name + "」(" + group.address + ")", true});
+            result.warnings.push_back({"layout.warning.train.unavailable_scene", rs::legacy_layout::Rs2TrainGroupSubject(group.name, group.address), true});
             continue;
         }
 
@@ -212,7 +239,7 @@ Rs2TrainApplyResult ApplyRs2TrainGroups(const rs::legacy_layout::Rs2Layout& layo
         const rs::world::NearestTrackHit headHit =
             rs::world::FindNearestTrackPosition(*graph, headTrain.pos, headTrain.dir, kSnapMaxDistanceM);
         if (!headHit.found) {
-            result.warnings.push_back({"線路に載せられない列車があります", "列車「" + group.name + "」(" + group.address + ")", true});
+            result.warnings.push_back({"layout.warning.train.placement_failed", rs::legacy_layout::Rs2TrainGroupSubject(group.name, group.address), true});
             continue;
         }
 
@@ -220,7 +247,7 @@ Rs2TrainApplyResult ApplyRs2TrainGroups(const rs::legacy_layout::Rs2Layout& layo
         const std::vector<FormationCar>::const_iterator headCarIt = std::find_if(
             defCars.begin(), defCars.end(), [](const FormationCar& car) { return !car.unresolved; });
         if (headCarIt == defCars.end()) {
-            result.warnings.push_back({"車両を読み込めない列車があります", "列車「" + group.name + "」(" + group.address + ")", true});
+            result.warnings.push_back({"layout.warning.train.load_failed", rs::legacy_layout::Rs2TrainGroupSubject(group.name, group.address), true});
             continue;
         }
 
@@ -237,6 +264,11 @@ Rs2TrainApplyResult ApplyRs2TrainGroups(const rs::legacy_layout::Rs2Layout& layo
             defCars, head, *graph, static_cast<size_t>(sceneIndex), &trainId);
         const int placedCars = static_cast<int>(placedEntities.size());
         if (placedCars > 0) {
+            if (group.runState.present && pointSeekSeeds != nullptr) {
+                rs::world::NodeSlotOverride decisions =
+                    BuildPointSeekDecisions(group.runState.seekList, sceneGraphs, sceneAddresses);
+                if (!decisions.empty()) pointSeekSeeds->push_back({trainId, std::move(decisions)});
+            }
             cars.insert(cars.end(), std::make_move_iterator(placedEntities.begin()),
                             std::make_move_iterator(placedEntities.end()));
             ++result.trainsPlaced;
@@ -260,14 +292,14 @@ Rs2TrainApplyResult ApplyRs2TrainGroups(const rs::legacy_layout::Rs2Layout& layo
         const std::vector<rs::legacy_layout::PendingPointTrainRoutine>& entries = pendingTrainRoutines[sceneIndex].points;
         for (size_t entryIndex = 0; entryIndex < entries.size(); ++entryIndex) {
             if (!consumedPoints[sceneIndex][entryIndex]) {
-                result.warnings.push_back({"編成別のポイント切替指示の編成が見つかりません", entries[entryIndex].trainGroup, false});
+                result.warnings.push_back({"layout.warning.train.point_instruction_without_formation", entries[entryIndex].trainGroup, false});
             }
         }
         const std::vector<rs::legacy_layout::PendingPlatformTrainRoutine>& platformEntries =
             pendingTrainRoutines[sceneIndex].platforms;
         for (size_t entryIndex = 0; entryIndex < platformEntries.size(); ++entryIndex) {
             if (!consumedPlatforms[sceneIndex][entryIndex]) {
-                result.warnings.push_back({"編成別の停車指示の編成が見つかりません", platformEntries[entryIndex].trainGroup, false});
+                result.warnings.push_back({"layout.warning.train.stop_instruction_without_formation", platformEntries[entryIndex].trainGroup, false});
             }
         }
     }

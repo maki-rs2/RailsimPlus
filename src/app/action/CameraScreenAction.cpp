@@ -15,8 +15,8 @@ bool FocusAtDepth(workspace::CameraScreenPresentation& screen, double depthM) {
     // 段に丸めず、押した所の深度そのものに合わせる。
     return SetFocusDistanceM(screen.fields_[index], depthM);
 }
-void GoToBookmark(ToastQueue& queue, int) { NotifyNotImplemented(queue, "ブックマークへの移動"); }
-void AddBookmark(ToastQueue& queue) { NotifyNotImplemented(queue, "カメラブックマークの追加"); }
-void RenameBookmark(ToastQueue& queue, int, std::string_view) { NotifyNotImplemented(queue, "カメラブックマーク名の変更"); }
-void DeleteBookmark(ToastQueue& queue, int) { NotifyNotImplemented(queue, "カメラブックマークの削除"); }
+void GoToBookmark(ToastQueue& queue, int) { NotifyNotImplemented(queue, "camera_bookmark_move"); }
+void AddBookmark(ToastQueue& queue) { NotifyNotImplemented(queue, "camera_bookmark_add"); }
+void RenameBookmark(ToastQueue& queue, int, std::string_view) { NotifyNotImplemented(queue, "camera_bookmark_rename"); }
+void DeleteBookmark(ToastQueue& queue, int) { NotifyNotImplemented(queue, "camera_bookmark_delete"); }
 }

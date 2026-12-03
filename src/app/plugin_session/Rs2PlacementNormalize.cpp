@@ -101,7 +101,7 @@ rs::world::ManualPlacementOverlay NormalizeImportedPlacements(
         if (anchorA == poleAnchors.end() || anchorB == poleAnchors.end() ||
             rs::world::GuidIsNil(anchorA->second.individualId) ||
             rs::world::GuidIsNil(anchorB->second.individualId)) {
-            warnings.push_back({"架線柱が見つからない架線があります", line.poleAddressA + " / " + line.poleAddressB, true});
+            warnings.push_back({"layout.warning.rs2.wire_without_pole", rs::core::LayoutWarningSubject("pole", line.poleAddressA) + " / " + rs::core::LayoutWarningSubject("pole", line.poleAddressB), true});
             continue;
         }
         rs::world::WireSpan span;

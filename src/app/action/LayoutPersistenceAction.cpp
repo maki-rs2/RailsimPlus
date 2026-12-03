@@ -12,6 +12,7 @@
 
 #include "../../editor/tool/Editor.h"
 #include "../../platform/text/AsciiCase.h"
+#include "../../platform/file/AtomicFileWrite.h"
 #include "../../platform/text/Encoding.h"
 #include "../../world/alignment/GuidJson.h"
 #include "../../world/scene/SceneRegistry.h"
@@ -20,7 +21,6 @@
 #include "../../world/time/SolarPosition.h"
 #include "../camera/CameraControl.h"
 #include "../plugin_session/ActiveEnv.h"
-#include "../plugin_session/DefaultPluginCatalog.h"
 #include "../plugin_session/InstallRoot.h"
 #include "../plugin_session/PluginSelector.h"
 #include "../plugin_session/PluginRootResolver.h"
@@ -30,7 +30,7 @@
 #include "../plugin_session/LayoutFileCatalog.h"
 #include "../plugin_session/LayoutLoad.h"
 #include "../plugin_session/Rs2LayoutDecode.h"
-#include "../settings/UserSettings.h"
+#include "../settings/SaveDirectoryCatalog.h"
 #include "../ui/FormationPanel.h"
 #include "../scene/SceneRenderer.h"
 
@@ -171,7 +171,7 @@ LayoutActionResult LayoutPersistenceAction::RunNewLayout() {
         normalized.solarOverrides = rs::world::SolarOverrides{};
         LayoutSceneCache emptyScene;
         emptyScene.guid = rs::world::GenerateGuid();
-        emptyScene.name = MakeNewSceneName(normalized.scenes);
+        emptyScene.name = MakeNewSceneName(normalized.scenes, refs_.localization);
         normalized.scenes.push_back(std::move(emptyScene));
         LayoutActionResult result = ApplyLayout(std::move(normalized), rs::world::GenerateGuid(), {}, {});
         // 空のSceneはカメラを持たないので、位置・向き・視野角を初期状態(原点注視)へ戻す。
@@ -180,17 +180,7 @@ LayoutActionResult LayoutPersistenceAction::RunNewLayout() {
         refs_.camera.SnapToTarget();
 
         const std::vector<std::string> candidates = PluginRootCandidates();
-        EnsureDefaultPlacements(refs_.sceneRegistry, refs_.userSettings, candidates);
-        // 敷設プラグインセットが空のときだけ、RailSim2で選択中だったプラグインを初期値にする。
-        if (refs_.editor.layingSettings.defaultTrackPlugins.empty()) {
-            std::string loadError;
-            for (const std::string& folder : ResolveConfigTrackPluginFolders(candidates)) {
-                const std::optional<std::string> registered =
-                    refs_.selector.EnsureTrackPluginLoaded(folder, loadError);
-                if (!registered) continue;
-                refs_.editor.layingSettings.defaultTrackPlugins.push_back(*registered);
-            }
-        }
+        InitializeDefaultPlugins(candidates);
 
         // 既定の配置と敷設プラグインの追加は編集ではないので、基準へ取り込む。
         refs_.document.Rebase(refs_.editor.DocumentRevision(), refs_.sceneRegistry.PersistentRevision());
@@ -215,7 +205,7 @@ LayoutActionResult LayoutPersistenceAction::AddScene(const std::string& surfaceF
     if (surfaceFolderUtf8.empty()) return LayoutActionResult::Failure(LayoutActionStatus::FileNotFound, {});
     try {
         AddLayoutScene(surfaceFolderUtf8, refs_.editor, refs_.sceneRegistry, refs_.camera, refs_.importedWireSpans,
-                       refs_.layoutSession);
+                       refs_.layoutSession, refs_.localization);
         deletedScene_.reset();
         // 切替で動いたrevisionは基準に取り込むが、Sceneを足したこと自体は未保存の編集として残す
         // (追加前から未保存だった場合も、そのまま未保存)。
@@ -245,6 +235,7 @@ LayoutActionResult LayoutPersistenceAction::SaveRsl(const std::string& pathUtf8,
         persistenceRefs.thumbnailBase64 = thumbnailBase64;
         LayoutActionResult saveResult = SaveRslLayout(resolvedPathUtf8, persistenceRefs);
         if (saveResult.Ok()) {
+            AddOperationWarnings(saveResult);
             saveResult.savedPathUtf8 = resolvedPathUtf8;
             refs_.document.savedPathUtf8 = resolvedPathUtf8;
             refs_.document.displayNameUtf8.clear();
@@ -258,8 +249,7 @@ LayoutActionResult LayoutPersistenceAction::SaveRsl(const std::string& pathUtf8,
 }
 
 std::filesystem::path LayoutPersistenceAction::SaveDirectory() const {
-    return refs_.userSettings.layoutSaveDirectory.empty() ? UserSettings::DefaultLayoutSaveDirectory()
-                                                          : ToFilesystemPath(refs_.userSettings.layoutSaveDirectory);
+    return ResolveSaveDirectory(refs_.userSettings, SaveDirectoryKind::Layout);
 }
 
 std::string LayoutPersistenceAction::ResolveSavePath(const std::string& inputUtf8) const {
@@ -282,23 +272,37 @@ void LayoutPersistenceAction::DiscardRecovery(const rs::world::Guid& guid) {
 }
 
 LayoutActionResult LayoutPersistenceAction::WriteAutoRecoverySnapshot() {
+    std::string stage = "AutoRecoverySnapshotPath", target;
     try {
         const std::filesystem::path snapshotPath =
             AutoRecoverySnapshotPath(refs_.autoRecoveryRoot, refs_.document.guid);
         std::error_code error;
+        target = rs::platform_text::WideToUtf8(snapshotPath.parent_path().wstring());
+        stage = "CreateRecoveryDirectory";
         std::filesystem::create_directories(snapshotPath.parent_path(), error);
-        if (error) return LayoutActionResult::Failure(LayoutActionStatus::FileWriteFailed, error.message());
+        if (error) return LayoutActionResult::FileFailure({false, rs::platform_file::FileWriteOperation::DirectoryCreate,
+                                                          snapshotPath.parent_path(), {}, error});
         const std::string snapshotPathUtf8 = rs::platform_text::WideToUtf8(snapshotPath.wstring());
+        target = snapshotPathUtf8;
+        stage = "PluginRootCandidates";
         const std::vector<std::string> candidates = PluginRootCandidates();
         const RslPersistenceRefs persistenceRefs = MakePersistenceRefs(candidates);
         LayoutActionResult result = SaveRslLayout(snapshotPathUtf8, persistenceRefs);
         if (!result.Ok()) return result;
+        const std::size_t absolutePluginCount = result.absolutePluginCount;
+        std::string firstAbsolutePluginPath = std::move(result.firstAbsolutePluginPath);
+        stage = "WriteAutoRecoverySource";
         result = WriteAutoRecoverySource(refs_.autoRecoveryRoot, refs_.document.guid, refs_.document.savedPathUtf8,
                                          refs_.document.displayNameUtf8);
-        if (result.Ok()) result.savedPathUtf8 = snapshotPathUtf8;
+        if (result.Ok()) {
+            result.savedPathUtf8 = snapshotPathUtf8;
+            result.absolutePluginCount = absolutePluginCount;
+            result.firstAbsolutePluginPath = std::move(firstAbsolutePluginPath);
+        }
+        AddOperationWarnings(result);
         return result;
     } catch (const std::exception& exception) {
-        return LayoutActionResult::Failure(LayoutActionStatus::Unexpected, exception.what());
+        return LayoutActionResult::ExceptionFailure(target, stage, exception);
     }
 }
 

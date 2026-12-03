@@ -7,6 +7,8 @@
 #include <RmlUi/Core/ElementDocument.h>
 #include <RmlUi/Core/Event.h>
 
+#include "../locale/Localization.h"
+
 namespace rs::app::rmlui {
 
 namespace {
@@ -61,6 +63,7 @@ void RmlUiConfirmDialog::Open(const std::string& message, const std::string& con
 
 void RmlUiConfirmDialog::Open(ConfirmDialogContent content) {
     if (root_ == nullptr) return;
+    if (localization_ != nullptr) content.cancelLabel = localization_->Text(content.cancelLabel);
     // 入力欄にフォーカスが残っていると、ダイアログの間も打った文字がそこへ入ってしまう。
     if (Rml::Context* const context = document_.GetContext()) {
         if (Rml::Element* const focus = context->GetFocusElement()) focus->Blur();

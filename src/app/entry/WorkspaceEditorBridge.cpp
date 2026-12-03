@@ -72,7 +72,7 @@ void HandleWorkspaceBack(rmlui::RmlUiWorkspaceView* const view, rs::editor::Edit
         if (result == workspace::BackResult::DeferredToTool) toolCancel.CancelOperation();
         if (result == workspace::BackResult::LeaveCabinView) {
             FormationAction({services.pluginSelector, services.sceneRegistry, services.sceneRenderer,
-                             services.trainPlacementUi, services.layoutDocument, services.cabinCamera, services.camera})
+                             services.trainPlacementUi, services.layoutDocument, services.cabinCamera, services.camera, services.localization})
                 .LeaveCabinView();
             view->SetCabinView(false);
         }
@@ -133,11 +133,11 @@ void RefreshTrainSideViews(rmlui::RmlUiWorkspaceView* const view, rs::editor::Ed
     SceneSignalSidecarSource signalSidecar(services.sceneRenderer);
     SceneSignalAspectSource signalAspects(services.sceneRenderer);
     const SignalBlockViewModel signalPlacement = editor.speedSignalPending
-        ? SignalBlockAction(editor, signalSidecar, signalAspects).ViewModel() : SignalBlockViewModel{};
+        ? SignalBlockAction(editor, signalSidecar, signalAspects).ViewModel(services.localization) : SignalBlockViewModel{};
     { SlowSectionLog slow("Bridge.RailLabel"); view->RailLabel().Refresh(GetViewModeTraits(viewMode).signalBlock, editor.graph, signalPlacement,
                               editor.selectedBlock, services.layoutSession.activeIndex, deltaSeconds, document); }
     const bool diaMode = GetViewModeTraits(viewMode).stationDia;
-    { SlowSectionLog slow("Bridge.DiaCard"); view->DiaCard().Refresh(diaMode, editor, document); }
+    { SlowSectionLog slow("Bridge.DiaCard"); view->DiaCard().Refresh(diaMode, editor, document, deltaSeconds); }
     {
         SlowSectionLog slow("Bridge.formationImages.End");
         if (trainProfile) formationImages.EndFrame();
@@ -229,6 +229,12 @@ void WorkspaceEditorBridge::Tick(rmlui::RmlUiIntegration& rmlUi, const rs::app::
     const RenderInterface_DX12::ResolvedTextureLoadStats loadStats = rmlUi.TakeResolvedTextureLoadStats();
     view->PluginBrowser().ObserveTextureLoads(loadStats.totalMs, loadStats.count);
     { SlowSectionLog slow("Bridge.pluginBrowser.Tick"); services.pluginBrowser.Tick(services.userSettings.pluginRoots, profile, browserVisible); }
+    if (const std::optional<ErrorDetail> failure = services.pluginBrowser.TakeConfigFailure()) {
+        ToastPostOptions options;
+        options.key = "plugin_browser.config_failed";
+        options.detail = FormatErrorDetail(*failure, services.localization);
+        view->Toasts().UpsertKeyed(ToastSeverity::Warning, services.localization.Text("plugin_browser.config_failed"), std::move(options));
+    }
     Rml::ElementDocument* const document = rmlUi.Document();
     if (browserVisible && document != nullptr) { SlowSectionLog slow("Bridge.PluginBrowser.Refresh"); view->PluginBrowser().Refresh(*document); }
     if (browserVisible) view->SceneryYawStep().Refresh();
@@ -241,7 +247,7 @@ void WorkspaceEditorBridge::Tick(rmlui::RmlUiIntegration& rmlUi, const rs::app::
         const SignalBlockAction signalAction(editor, sidecar, aspects);
         rs::app::rmlui::RmlUiSignalPanelView::BlockAnchor anchor;
         if (signalAction.BlockCreateAnchor(anchor.edge, anchor.s)) blockAnchor = anchor;
-        signalCards = BuildSignalPanelSignals(editor.graph, signalAction);
+        signalCards = BuildSignalPanelSignals(editor.graph, signalAction, services.localization);
     }
     SlowSectionLog slowPanels("Bridge.panels");
     { SlowSectionLog slow("Bridge.SignalPanel"); view->SignalPanel().Refresh(signalMode, editor.graph, blockAnchor, document, std::move(signalCards)); }
@@ -269,7 +275,7 @@ void WorkspaceEditorBridge::Tick(rmlui::RmlUiIntegration& rmlUi, const rs::app::
         view->CloseOverlay(workspace::OverlayKind::LoadProblems);
     }
 
-    // ゲーム設定: ダイアログの結果を受け取るため毎フレーム呼ぶ。画面の値は見えているフレームだけ更新される。
+    // ダイアログの結果と保存先の行は毎フレーム同期する。ほかのゲーム設定の値は窓が見えている間だけ更新する。
     const bool gameSettingsVisible = snapshot.Overlay(workspace::OverlayKind::GameSettings).visible;
     { SlowSectionLog slow("Bridge.GameSettings"); view->GameSettings().Tick(gameSettingsVisible, framesPerSecond); }
     { SlowSectionLog slow("Bridge.RenderSettings"); view->RenderSettings().Tick(); } // 言語の切り替えは、窓が閉じていても文言へ反映する

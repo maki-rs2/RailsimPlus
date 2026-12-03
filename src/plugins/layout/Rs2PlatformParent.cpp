@@ -72,9 +72,22 @@ private:
 
 } // namespace
 
+std::string Rs2StationName(const Rs2PlacedInstance& station, const StationNameLookup& displayName) {
+    if (station.diaInst.present && !station.diaInst.name.empty()) return station.diaInst.name;
+    const std::string name = displayName ? displayName(station) : std::string();
+    return name.empty() ? station.pluginName : name;
+}
+
+std::string Rs2PlatformLabel(const Rs2PlacedInstance& station, size_t platformOrder,
+                             const StationNameLookup& displayName) {
+    return Rs2StationName(station, displayName) + " " +
+           rs::core::LayoutWarningSubject("platform", std::to_string(platformOrder + 1));
+}
+
 std::vector<ParentedRailWay> FindParentedRailWays(const Rs2Scene& scene,
                                                   const StationParentLookup& lookup,
-                                                  std::vector<rs::core::LayoutWarning>& warnings) {
+                                                  std::vector<rs::core::LayoutWarning>& warnings,
+                                                  const StationNameLookup& stationDisplayName) {
     std::vector<ParentedRailWay> result;
     if (!lookup) return result;
 
@@ -98,15 +111,14 @@ std::vector<ParentedRailWay> FindParentedRailWays(const Rs2Scene& scene,
         const size_t platformCount = std::min(station.platforms.size(), info->platforms.size());
         for (size_t platformOrder = 0; platformOrder < platformCount; ++platformOrder) {
             const StationPlatformParent& parent = info->platforms[platformOrder];
-            const std::string label =
-                "Station " + station.address + " Platform #" + std::to_string(platformOrder);
+            const std::string label = Rs2PlatformLabel(station, platformOrder, stationDisplayName);
             if (parent.undefined) {
-                warnings.push_back({"番線の親の部品が見つかりません", label, true});
+                warnings.push_back({"layout.warning.rs2.missing_platform_parent", label, true});
                 continue;
             }
             if (parent.partIndex < 0) continue;
             if (static_cast<size_t>(parent.partIndex) >= info->partRestMatrices.size()) {
-                warnings.push_back({"番線の親の部品の位置がわかりません", label, true});
+                warnings.push_back({"layout.warning.rs2.unknown_platform_parent_position", label, true});
                 continue;
             }
             const rs::world::RigidPose restPose = rs::world::NormalizedRigidPose(rs::core::Mat4::Mul(
@@ -115,17 +127,17 @@ std::vector<ParentedRailWay> FindParentedRailWays(const Rs2Scene& scene,
             for (const Rs2Address& wayAddress : station.platforms[platformOrder].railList) {
                 const auto wayIt = wayByAddress.find(wayAddress);
                 if (wayIt == wayByAddress.end()) {
-                    warnings.push_back({"番線の線路が見つかりません", label + ": RailList " + wayAddress, true});
+                    warnings.push_back({"layout.warning.rs2.missing_platform_track", label + ": " + rs::core::LayoutWarningSubject("track", wayAddress), true});
                     continue;
                 }
                 const Rs2RailWay& way = *wayIt->second;
                 if (way.splitList.size() < 2) {
-                    warnings.push_back({"番線の線路の形が足りません", label + ": RailWay " + wayAddress, true});
+                    warnings.push_back({"layout.warning.rs2.incomplete_platform_track", label + ": " + rs::core::LayoutWarningSubject("track", wayAddress), true});
                     continue;
                 }
                 if (connectorAddresses.count(way.link0.connector) == 0 ||
                     connectorAddresses.count(way.link1.connector) == 0) {
-                    warnings.push_back({"番線のつなぎ目が見つかりません", label + ": RailWay " + wayAddress, true});
+                    warnings.push_back({"layout.warning.rs2.missing_platform_connector", label + ": " + rs::core::LayoutWarningSubject("track", wayAddress), true});
                     continue;
                 }
                 if (!claimed.insert(wayAddress).second) continue;

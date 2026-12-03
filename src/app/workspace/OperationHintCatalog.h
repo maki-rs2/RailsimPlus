@@ -2,7 +2,7 @@
 // OperationHintCatalog.h - 画面の右下に小さく出す操作説明(例: Delete:削除)の文言を、モードごとに表で持つ
 //
 // 鑑賞とシーン設定の画面には出さない(空文字)。作業モードの並びはWorkMode、画面の並びはScreenの列挙と同じ。
-// 文言を変えるときはこの表だけを直す(ほかに画面・モードごとの分岐を書かない)。
+// 表は翻訳キーを持ち、表示側で文言を解決する(ほかに画面・モードごとの分岐を書かない)。
 //
 #pragma once
 
@@ -20,11 +20,11 @@ inline constexpr std::string_view kOperationHintSeparator = "  ";
 
 // 作業モードごとの操作説明(WorkModeの並び: Rail, Train, Signal, Dia, Scenery, Terrain)。
 inline constexpr std::array<const char*, kWorkModeCount> kWorkModeHints{
-    "Enter:決定  Esc:取り消し  Delete:削除",
-    "↑↓:編成を選択  Esc:取り消し  Delete:削除",
-    "Esc:取り消し  Delete:削除",
-    "Esc:一つ戻る",
-    "←→:回転  Esc:取り消し  Delete:撤去",
+    "workspace.operation_hint.rail",
+    "workspace.operation_hint.train",
+    "workspace.operation_hint.signal",
+    "workspace.operation_hint.dia",
+    "workspace.operation_hint.scenery",
     "",
 };
 
@@ -33,13 +33,13 @@ inline constexpr std::array<const char*, kScreenCount> kScreenHints{
     "",
     "",
     "",
-    "Q/E:傾き  R:傾きを戻す  Enter:撮影  Esc:閉じる",
+    "workspace.operation_hint.camera",
 };
 
 // 運転台視点中の操作説明(画面・モードによらない)。
-inline constexpr const char* kCabinViewHint = "WASD:移動  ↑↓:高さ  右ドラッグ:見回す  Esc:戻る";
+inline constexpr const char* kCabinViewHint = "workspace.operation_hint.cabin_view";
 
-// 配置待ちなど、作業モードの中の一時的な状態で替える操作説明。label は操作説明の先頭に札として出す状態名。
+// 配置待ちなど、作業モードの中の一時的な状態で替える操作説明。label・hintは状態名と操作説明の翻訳キー。
 struct OperationHintState {
     const char* label;
     const char* hint;
@@ -47,7 +47,7 @@ struct OperationHintState {
 
 // 信号の配置待ち中(逆向きに置くのはShift+クリック。PointerAction::PlacementReverseの割り当てと合わせる)。
 inline constexpr OperationHintState kSignalPlacingHint{
-    "信号を配置中", "クリック:置く  Shift:逆向き  Esc:やめる"};
+    "workspace.operation_hint.signal_placing_label", "workspace.operation_hint.signal_placing"};
 
 // 今の作業モードの中の一時的な状態。無ければnullptr。
 inline const OperationHintState* OperationHintStateFor(const WorkspaceSnapshot& snapshot) {
@@ -56,13 +56,13 @@ inline const OperationHintState* OperationHintStateFor(const WorkspaceSnapshot& 
     return nullptr;
 }
 
-// 操作説明の先頭に札として出す状態名。出さないときは空文字。
+// 操作説明の先頭に札として出す状態名の翻訳キー。出さないときは空文字。
 inline const char* OperationHintLabelFor(const WorkspaceSnapshot& snapshot) {
     const OperationHintState* state = OperationHintStateFor(snapshot);
     return state != nullptr ? state->label : "";
 }
 
-// 今の画面・モードの操作説明。出さないときは空文字。
+// 今の画面・モードの操作説明の翻訳キー。出さないときは空文字。
 inline const char* OperationHintFor(const WorkspaceSnapshot& snapshot) {
     if (snapshot.cabinView) return kCabinViewHint;
     if (const OperationHintState* state = OperationHintStateFor(snapshot)) return state->hint;

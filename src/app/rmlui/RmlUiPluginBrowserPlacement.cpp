@@ -1,4 +1,5 @@
 #include "RmlUiPluginBrowserView.h"
+#include "../locale/Localization.h"
 
 #include <optional>
 #include <format>
@@ -60,7 +61,7 @@ void ApplyTemplateCardAction(ToastQueue& queue, const template_action::TemplateS
     case plugin_browser::TemplateCardAction::DragToFormation:
         return;
     case plugin_browser::TemplateCardAction::LoadLayingSet:
-        template_action::LoadLayingTemplateFile(queue, refs.editor, refs.selector, card.source.pathUtf8, card.entry.name);
+        template_action::LoadLayingTemplateFile(queue, refs.localization, refs.editor, refs.selector, card.source.pathUtf8);
         return;
     case plugin_browser::TemplateCardAction::PlaceTemplate: {
         SceneryPlacementAction action(refs.editor);
@@ -71,7 +72,7 @@ void ApplyTemplateCardAction(ToastQueue& queue, const template_action::TemplateS
         const rs::legacy_layout::SceneryTemplateParseResult parsed =
             rs::legacy_layout::ParseSceneryTemplateFile(card.source.pathUtf8, refs.pluginRoots);
         if (!parsed.ok) {
-            queue.Post(ToastSeverity::Warning, traits->failureToast);
+            queue.Post(ToastSeverity::Warning, refs.localization.Text(traits->failureToast));
             return;
         }
         action.BeginTemplate(card.source.pathUtf8, parsed.def, parsed.roots, {continuous, false});
@@ -119,10 +120,16 @@ void RmlUiPluginBrowserView::ApplyTabPlacementMode(const plugin_browser::Browser
 void RmlUiPluginBrowserView::OnPlace(const Rml::VariantList& arguments) {
     if (service_ == nullptr) return;
     const int item = FirstEventArgument<int>(arguments, -1);
+    if (item <= -2) {
+        service_->State().EnterFolder(static_cast<std::size_t>(-2 - item));
+        if (!service_->State().ListView()) scrollToTopPending_ = true;
+        hoveredEntry_.reset();
+        return;
+    }
     if (item >= 0 && plugin_browser::IsTemplateItem(static_cast<EntryId>(item))) {
         const plugin_browser::BrowserTemplateCard* card = service_->State().TemplateCard(static_cast<EntryId>(item));
         if (card != nullptr && editor_ != nullptr && selector_ != nullptr && toastQueue_ != nullptr)
-            ApplyTemplateCardAction(*toastQueue_, {*editor_, *selector_, service_->Roots()}, *card,
+            ApplyTemplateCardAction(*toastQueue_, {*editor_, *selector_, service_->Roots(), sceneRegistry_, *localization_}, *card,
                                     continuousPlacement_ != nullptr && *continuousPlacement_);
         return;
     }
@@ -166,7 +173,7 @@ void RmlUiPluginBrowserView::OnPlace(const Rml::VariantList& arguments) {
         // 閉塞を作るためのレール選択ができなくなるので、閉塞が1つも無いうちは配置待ちにせず案内だけ出す。
         if (editor_->graph.blocks.empty() && rs::world::IsBlockBoundarySignal(editor_->signalKindToPlace)) {
             if (toastQueue_ != nullptr)
-                toastQueue_->Post(ToastSeverity::Info, "先にレールを選んで閉塞を作ってください");
+                toastQueue_->Post(ToastSeverity::Info, localization_->Text("browser.signal.create_block_first"));
             return;
         }
         action.ArmPlaceSpeedSignal();
@@ -203,7 +210,7 @@ void RmlUiPluginBrowserView::RefreshSceneryTransform() {
                                            &model_->sceneryYaw, &model_->sceneryPitch, &model_->sceneryRoll};
     for (size_t i = 0; i < keys.size(); ++i) {
         UpdateVariable(modelHandle_, keys[i], *texts[i],
-                       fields.mixed[i] ? kMixedValue : std::format("{:.3f}", fields.values[i]));
+                       fields.mixed[i] ? localization_->Text(kMixedValue) : std::format("{:.3f}", fields.values[i]));
     }
 }
 

@@ -24,6 +24,14 @@ void WorkspaceShell::ReturnToSpectate() {
     ApplyScreenTransitionSideEffects();
 }
 
+void WorkspaceShell::EnterDirect(Screen screen, WorkMode mode) {
+    if (screen_ == screen && (!IsWorkScreen(screen) || workMode_ == mode)) return;
+    // カメラ画面などは別の画面から直接移れないので、いったん鑑賞へ戻してから入る。
+    ReturnToSpectate();
+    if (IsWorkScreen(screen)) SelectMode(mode);
+    else if (screen != Screen::Spectate) EnterScreen(screen);
+}
+
 void WorkspaceShell::ApplyScreenTransitionSideEffects() {
     // 遷移に伴う処理: モード切替・鑑賞への復帰・環境画面/カメラ画面への
     // 移動はすべてプラグイン設定パネルを閉じる。

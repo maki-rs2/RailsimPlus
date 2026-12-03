@@ -96,6 +96,14 @@ void StartUpdateCheck(AppRuntimeState& state) {
 }
 
 void PollUpdateCheck(AppRuntimeState& state) {
+    if (rmlui::RmlUiWorkspaceView* workspace = state.rmlUiIntegration.WorkspaceView()) {
+        if (const std::optional<ErrorDetail> failure = state.updateChecker.TakeDownloadPageFailure()) {
+            ToastPostOptions options;
+            options.key = "update.browser_failed";
+            options.detail = FormatErrorDetail(*failure, state.localization);
+            workspace->Toasts().UpsertKeyed(ToastSeverity::Error, state.localization.Text("update.browser_failed"), std::move(options));
+        }
+    }
     if (!state.updateChecker.Poll()) return;
     state.updateDownloader.InvalidateInstallDirectoryCheck();
     if (state.updateChecker.State() != UpdateCheckState::Available) return;
@@ -109,7 +117,7 @@ void PollUpdateCheck(AppRuntimeState& state) {
         UpsertUpdateToast(state, *workspace, *toast);
     }
     state.userSettings.dismissedUpdateVersion = release.version;
-    SaveUserSettingsOrWarn(state.userSettings, "ユーザー設定の保存に失敗しました(通知済みの更新バージョン)");
+    SaveUserSettingsOrWarn(state.userSettings, "update_version_notified");
 }
 
 void PollUpdateDownload(AppRuntimeState& state) {

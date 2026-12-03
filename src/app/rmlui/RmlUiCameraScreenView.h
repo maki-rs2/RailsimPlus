@@ -9,6 +9,7 @@
 
 namespace Rml { class Context; class Event; }
 namespace rs::app { class CameraController; class Localization; class ToastQueue; struct UserSettingsData; }
+namespace rs::app { struct ErrorDetail; }
 
 namespace rs::app::rmlui {
 class RmlUiCameraScreenView {
@@ -20,8 +21,8 @@ public:
     void AttachSettings(UserSettingsData& settings);
     void AttachCamera(const CameraController& camera);
     void Refresh(double deltaSeconds);
-    std::optional<workspace::CameraFinderRect> BeginPhotoCapture(bool otherCaptureRequested);
-    void CompletePhoto(const std::string& path, const std::string& errorKey, const Localization& localization);
+    std::optional<workspace::CameraPhotoRequest> BeginPhotoCapture(bool otherCaptureRequested);
+    void CompletePhoto(const std::string& path, const std::string& errorKey, const ErrorDetail& detail, const Localization& localization);
     bool CloseTransient();
     // 撮影モードのときだけ、Enterキーでも撮影する(撮影ボタンと同じ操作)。撮影したらtrue。
     bool TakePhotoByKey();
@@ -52,6 +53,7 @@ private:
     void OnBookmarkEdit(Rml::Event& event);
     void ApplyField(int index, std::string_view value);
     void RefreshLayout();
+    bool RefreshReadoutTop(double screenHeight);
     ToastQueue& queue_;
     workspace::CameraScreenPresentation presentation_;
     RmlUiCameraPhotoPreview photoPreview_;

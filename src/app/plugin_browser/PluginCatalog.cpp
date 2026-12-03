@@ -1,4 +1,5 @@
 #include "PluginCatalog.h"
+#include "BrowserValueFilters.h"
 
 #include <algorithm>
 #include <iterator>
@@ -10,6 +11,27 @@
 #include "../../platform/text/AsciiCase.h"
 
 namespace rs::app::plugin_browser {
+
+int FilterAxisValue(const BrowserFilterAxisTraits& axis, const PluginCatalogEntry& entry, bool used) {
+    if (axis.number != nullptr) return entry.facts.*axis.number;
+    return axis.flag != nullptr ? static_cast<int>(entry.facts.*axis.flag) : static_cast<int>(used);
+}
+
+bool MeetsValueFilters(const std::vector<BrowserFilterValue>& filters, const PluginCatalogEntry& entry,
+                       bool used, std::uint32_t kinds) {
+    for (const BrowserFilterAxisTraits& axis : kBrowserFilterAxes) {
+        if (!FilterAxisAvailable(axis, kinds)) continue;
+        bool selected = false;
+        bool matches = false;
+        for (BrowserFilterValue filter : filters) {
+            if (filter.axis != axis.axis) continue;
+            selected = true;
+            matches |= (axis.kinds & KindBit(entry.kind)) != 0 && FilterAxisValue(axis, entry, used) == filter.value;
+        }
+        if (selected && !matches) return false;
+    }
+    return true;
+}
 
 namespace {
 
@@ -43,6 +65,7 @@ PluginCatalogEntry MakeEntry(const PluginScanResult& result) {
     PluginCatalogEntry entry;
     entry.kind = result.kind;
     entry.hasSignal = result.header.hasSignal;
+    entry.facts = result.header.facts;
     entry.relativeKey = result.relativeKey;
     entry.folderUtf8 = result.folderUtf8;
     entry.rootIndex = result.rootIndex;

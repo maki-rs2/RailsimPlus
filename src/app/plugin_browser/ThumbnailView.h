@@ -1,7 +1,7 @@
 //
 // ThumbnailView.h - サムネイルの撮り方の変種と、画像のストアのキー
 //
-// 変種は車両(Train)を編成カードに出すときだけ使う。ブラウザのカードは Standard のまま。
+// 編成カード・テンプレート・一覧のアイコンなど、使う部品ごとに画像を区別する。
 // カメラの角度と合わせ方は表(GetThumbnailView)に集め、ThumbnailViewCamera が表から位置を決める。
 // 方位は +Z 軸から +X 軸へ回した角度で、車体の前面は +Z 側(反転した車両は 180 度回って前面が -Z 側になる)。
 //
@@ -29,6 +29,8 @@ enum class ThumbnailView {
     TrainTemplate,      // 編成テンプレートのカード(編成の全車両を直線に並べ、低い位置の斜め前から編成写真の構図で)
     RailTemplate,       // 敷設テンプレートのカード(LayingSet と同じ合成を、ブラウザのカードの4:3で)
     SceneryTemplate,    // 情景テンプレートの全個体を斜め上から撮る
+    RailCard,           // レールのブラウザのカード(Standard より高い位置から、レール面が見えるように)
+    Icon,               // 定義のアイコン画像だけを使う一覧行。
 };
 
 inline constexpr std::size_t kThumbnailViewCount = magic_enum::enum_count<ThumbnailView>();
@@ -65,6 +67,7 @@ struct ThumbnailViewTraits {
     float fitMargin;         // 収めるものに掛ける余白の倍率(1.1=10%)。BoundingBox は表によらず ThumbnailViewCamera の値
     std::uint32_t width;     // 撮影解像度
     std::uint32_t height;
+    bool iconOnly = false;
 };
 
 inline constexpr ThumbnailViewTraits kThumbnailViews[] = {
@@ -88,6 +91,10 @@ inline constexpr ThumbnailViewTraits kThumbnailViews[] = {
      kCardThumbnailHeight},
     {ThumbnailView::SceneryTemplate, 'c', 35.0f, 30.0f, ThumbnailFit::BoundingBox, 15.0f, 1.1f, kCardThumbnailWidth,
      kCardThumbnailHeight},
+    {ThumbnailView::RailCard, 'a', 30.0f, 20.0f, ThumbnailFit::BoundingBox, 15.0f, 1.1f, kCardThumbnailWidth,
+     kCardThumbnailHeight},
+    {ThumbnailView::Icon, 'i', 0.0f, 0.0f, ThumbnailFit::BoundingBox, 15.0f, 1.1f, kCardThumbnailWidth,
+     kCardThumbnailHeight, true},
 };
 
 static_assert(std::size(kThumbnailViews) == kThumbnailViewCount, "kThumbnailViewsの行数がThumbnailViewと一致しない");
@@ -98,15 +105,23 @@ constexpr const ThumbnailViewTraits& GetThumbnailView(ThumbnailView view) {
     return kThumbnailViews[rs::app::workspace::EnumIndex(view)];
 }
 
+// ブラウザのカード(Standard)を、種類に合わせた撮り方へ置き換える。
+// レールは薄い板なので、Standard の低い位置からだとレール面がほとんど見えない。
+constexpr ThumbnailView CardThumbnailView(ThumbnailView view, BrowserKind kind) {
+    return view == ThumbnailView::Standard && kind == BrowserKind::Rail ? ThumbnailView::RailCard : view;
+}
+
 // 画像のストアのキー。同じプラグインでも変種ごとに別の画像になる。
 struct ImageKey {
     EntryId id = 0;
     ThumbnailView view = ThumbnailView::Standard;
+    std::uint64_t switchHash = 0;
 
     ImageKey() = default;
     // ブラウザのカード(Standard)は添字だけで書けるようにしておく。
-    ImageKey(EntryId entryId, ThumbnailView thumbnailView = ThumbnailView::Standard)
-        : id(entryId), view(thumbnailView) {}
+    ImageKey(EntryId entryId, ThumbnailView thumbnailView = ThumbnailView::Standard,
+             std::uint64_t thumbnailSwitchHash = 0)
+        : id(entryId), view(thumbnailView), switchHash(thumbnailSwitchHash) {}
     bool operator==(const ImageKey&) const = default;
 };
 
@@ -115,6 +130,7 @@ struct ImageKey {
 template <>
 struct std::hash<rs::app::plugin_browser::ImageKey> {
     std::size_t operator()(const rs::app::plugin_browser::ImageKey& key) const noexcept {
-        return std::hash<std::size_t>()(key.id) * 31u + static_cast<std::size_t>(key.view);
+        return (std::hash<std::size_t>()(key.id) * 31u + static_cast<std::size_t>(key.view)) ^
+               std::hash<std::uint64_t>()(key.switchHash);
     }
 };

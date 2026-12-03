@@ -6,6 +6,7 @@
 #include "OverlayLineTuning.h"
 #include "ViewportOverlayGeometry.h"
 #include "../../editor/tool/Editor.h"
+#include "../workspace/DiaCardCandidates.h"
 
 namespace rs::app {
 namespace {
@@ -53,6 +54,12 @@ void DrawStationDiaOverlay(const EditorViewportContext& ctx) {
 
     const rs::world::PlatformStopInfo* selected = nullptr;
     for (const rs::world::PlatformStopInfo& platform : ctx.editor.graph.platforms) {
+        if (ctx.diaCardSelection != nullptr && platform.stationId != rs::world::NilGuid() &&
+            platform.stationId == ctx.diaCardSelection->expandedStation) {
+            const OverlayLineTuning& tuning = OverlayLineTuning::Embedded();
+            DrawEdgeList(ctx, platform.railEdges, WithAlpha(ctx.diaCardSelection->stationAccent, tuning.stationHighlightAlpha),
+                          tuning.sectionLineWidthPx);
+        }
         if (platform.id == ctx.editor.selectedPlatform) {
             selected = &platform;
         }

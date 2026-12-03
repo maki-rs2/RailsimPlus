@@ -3,7 +3,12 @@
 #include <algorithm>
 #include <array>
 #include <format>
+#include <iterator>
 #include <utility>
+#include <magic_enum/magic_enum.hpp>
+
+#include "../update/UpdateApplier.h"
+#include "../workspace/CatalogCheck.h"
 
 namespace rs::app {
 namespace {
@@ -165,6 +170,22 @@ std::optional<UpdateToast> BuildUpdateToast(const Localization& localization, co
 std::string_view UpdateButtonName(UpdateButton button) {
     constexpr std::array<const char*, 6> kNames{"", "update", "cancel", "restart", "retry", "page"};
     return kNames[static_cast<std::size_t>(button)];
+}
+
+std::string UpdateFailureMessage(const UpdateResult& result, const Localization& localization) {
+    struct MessageRow { UpdateResultKind kind; const char* key; };
+    constexpr MessageRow kMessages[] = {
+        {UpdateResultKind::Succeeded, ""},
+        {UpdateResultKind::ApplyFailed, "update.failed.apply"},
+        {UpdateResultKind::RelaunchRolledBack, "update.failed.relaunch_rolled_back"},
+        {UpdateResultKind::RollbackFailed, "update.failed.rollback"},
+        {UpdateResultKind::StartupRollbackFailed, "update.failed.startup_rollback"},
+        {UpdateResultKind::StartupRelaunchFailed, "update.failed.startup_relaunch"}};
+    static_assert(std::size(kMessages) == magic_enum::enum_count<UpdateResultKind>());
+    static_assert(workspace::IsCatalogInEnumOrder(kMessages, &MessageRow::kind));
+    const char* key = kMessages[workspace::EnumIndex(result.kind)].key;
+    if (*key == '\0') return {};
+    return localization.Text(key) + "\n" + FormatErrorDetail(result.detail, localization);
 }
 
 } // namespace rs::app

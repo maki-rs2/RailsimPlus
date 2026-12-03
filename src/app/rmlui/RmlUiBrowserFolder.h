@@ -21,6 +21,8 @@ namespace rs::app {
 class ToastQueue;
 } // namespace rs::app
 
+namespace rs::app { class Localization; }
+
 namespace rs::app::rmlui {
 
 struct PluginBrowserModel;
@@ -28,8 +30,9 @@ struct PluginBrowserModel;
 class RmlUiBrowserFolder {
 public:
     // 階層を持つ状態を渡す。呼び出し側が所有し、このクラスより長く生きること。
-    void Attach(plugin_browser::PluginBrowserState& state, ToastQueue& queue) {
+    void Attach(plugin_browser::PluginBrowserState& state, ToastQueue& queue, const Localization& localization) {
         state_ = &state;
+        localization_ = &localization;
         queue_ = &queue;
     }
 
@@ -41,6 +44,7 @@ public:
     void Refresh(Rml::DataModelHandle& handle, PluginBrowserModel& model, const plugin_browser::CardRange& build);
 
 private:
+    const Localization* localization_ = nullptr;
     // ドラッグしているカード(drag_element)をtargetへ移す。同じフォルダへ落としたときは何もしない。
     void DropOn(Rml::Event& event, const std::string& target, int folderIndex);
 

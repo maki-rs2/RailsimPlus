@@ -59,9 +59,13 @@ struct PluginImageRequest {
     float iconRect[4] = {0.0f, 0.0f, 1.0f, 1.0f}; // アイコンに使う範囲(IconRect)
     BrowserKind browserKind = BrowserKind::Rail;
     ThumbnailView view = ThumbnailView::Standard; // Thumbnail のときの撮り方
+    std::uint64_t switchHash = 0;
+    std::vector<int32_t> switchOptions;
     // LayingSet のときの材料。フォルダの並びと、Rail・Tie の最大高さ(沈め量・架線の持ち上げ量の元)。
     std::vector<std::string> layingFolders;
     rs::app::RailTieHeights layingHeights;
+    int layingTrackCount = 1;
+    float layingTrackSpacing = 4.0f;
     std::uint64_t layingSerial = 0; // 要求の通し番号(結果にそのまま返す)
     // テンプレートの材料。ファイルとプラグインルート、結果に返す識別子。
     std::string templatePathUtf8;
@@ -75,6 +79,7 @@ struct PluginImageResult {
     std::uint64_t generation = 0;
     ImageKind kind = ImageKind::Icon;
     ThumbnailView view = ThumbnailView::Standard;
+    std::uint64_t switchHash = 0;
     std::uint64_t layingSerial = 0; // LayingSet のとき、要求の通し番号
     std::uint64_t templateKey = 0;  // テンプレートの要求の識別子
     bool ok = false;

@@ -31,16 +31,16 @@ constexpr BrowserFilterSet FilterBit(BrowserFilter filter) {
 struct BrowserFilterTraits {
     BrowserFilter filter;
     const char* key;            // UIのイベント引数
-    const char* label;          // 表示名
+    const char* label;          // 表示名の翻訳キー
     BrowserFilterSet exclusive; // これを選ぶと外す項目(同時に選べない相手)
     bool needsSetProfile;       // レールの敷設プラグインセットを扱うプロファイルでだけ使える
 };
 
 inline constexpr BrowserFilterTraits kBrowserFilters[] = {
-    {BrowserFilter::InSet, "in_set", "セットに入っている", FilterBit(BrowserFilter::NotInSet), true},
-    {BrowserFilter::NotInSet, "not_in_set", "セットに入っていない", FilterBit(BrowserFilter::InSet), true},
-    {BrowserFilter::Duplicate, "duplicate", "重複あり", 0, false},
-    {BrowserFilter::Signal, "signal", "信号つき", 0, false},
+    {BrowserFilter::InSet, "in_set", "browser.filter.in_set", FilterBit(BrowserFilter::NotInSet), true},
+    {BrowserFilter::NotInSet, "not_in_set", "browser.filter.not_in_set", FilterBit(BrowserFilter::InSet), true},
+    {BrowserFilter::Duplicate, "duplicate", "browser.filter.duplicate", 0, false},
+    {BrowserFilter::Signal, "signal", "browser.filter.signal", 0, false},
 };
 
 static_assert(std::size(kBrowserFilters) == kBrowserFilterCount, "kBrowserFiltersの行数がBrowserFilterと一致しない");

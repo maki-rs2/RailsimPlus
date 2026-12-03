@@ -7,12 +7,12 @@
 // 変数名は重ね表示の名前(gameSettings)と衝突しないよう、すべて接頭辞gsを付ける。
 //
 // 音量スライダーは、ドラッグ中のchangeでは反映だけ行い、離したとき(dragend・mouseup・blur・keyup)
-// にまとめて保存する。変更のない保存は行わない。レイアウト保存先のフォルダ選択ダイアログ(ShellPicker)の持ち主もここで、
+// にまとめて保存する。変更のない保存は行わない。保存先のフォルダ選択ダイアログ(ShellPicker)の持ち主もここで、
 // ダイアログのスレッドは、このビューが壊れるときに閉じて待つ。
 //
 // プラグインルートの管理ウィンドウは、RML側のopen_overlay('pluginRoots')で開く(ここは件数の表示だけ)。
-// 重ね表示の開閉はWorkspaceShellが受け持つ。DOMには触れない(入力欄の値の読み書きは、イベントの
-// 対象の要素だけ)。
+// 重ね表示の開閉はWorkspaceShellが受け持つ。パスの表示幅はDOMから測る。
+// 入力欄の値の読み書きは、イベントの対象の要素だけ。
 //
 #pragma once
 
@@ -30,6 +30,8 @@
 #include "../action/GameSettingsAction.h"
 #include "../action/UpdateScreenModel.h"
 #include "../../platform/file/ShellPickerDialog.h"
+
+namespace Rml { class Context; }
 
 namespace rs::app::rmlui {
 
@@ -51,10 +53,10 @@ public:
     void Attach(const GameSettingsRefs& refs, void* ownerWindow, const UiThemeSet& themeSet);
 
     // データモデルの構築中(RmlUiWorkspaceView::CreateDataModel)に呼ぶ。
-    void RegisterModel(Rml::DataModelConstructor& constructor);
+    void RegisterModel(Rml::DataModelConstructor& constructor, Rml::Context& context);
 
     // 毎フレーム呼ぶ。ダイアログが終わっていれば選ばれたフォルダを反映し、ウィンドウが見えているときだけ
-    // 画面の値を更新する。framesPerSecondは平均のフレームレート。Attach前は何もしない。
+    // 画面の値を更新する。保存先の行は常に同期する。framesPerSecondは平均のフレームレート。Attach前は何もしない。
     void Tick(bool windowVisible, float framesPerSecond);
     RmlUiInputSettingsView& InputSettings() { return inputSettings_; }
 
@@ -69,7 +71,8 @@ private:
     void OnSetUiTheme(const Rml::VariantList& arguments);
     void OnVolumeCommit();
     void OnAudioDeviceChange(Rml::Event& event);
-    void OnBrowseLayoutDirectory();
+    void OnBrowseSaveDirectory(const Rml::VariantList& arguments);
+    void OnResetSaveDirectory(const Rml::VariantList& arguments);
     void RefreshTexts();
     void RefreshAudioDevices();
 
@@ -77,6 +80,7 @@ private:
     void* ownerWindow_ = nullptr;
     const UiThemeSet* themeSet_ = nullptr;
     Rml::DataModelHandle modelHandle_;
+    Rml::Context* context_ = nullptr;
     std::unique_ptr<GameSettingsModel> model_;
     rs::platform_file::ShellPicker picker_;
 
@@ -88,7 +92,8 @@ private:
     std::vector<std::string> audioDeviceNames_;
     // 既定のフォルダ(表示用。実行中は変わらないのでAttachで1回だけ求める)。
     std::string defaultRootFolder_;
-    std::string defaultLayoutFolder_;
+    SaveDirectoryValues defaultSaveFolders_;
+    SaveDirectoryKind pickingDirectory_ = SaveDirectoryKind::Layout;
     // 音量を反映してから保存していない間true。
     bool volumeUncommitted_ = false;
     // 画面に出している更新のボタン(押されたときに何をするかの元)。

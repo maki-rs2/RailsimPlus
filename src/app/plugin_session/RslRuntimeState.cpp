@@ -4,6 +4,9 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
 
 #include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
@@ -14,6 +17,8 @@
 
 namespace rs::app {
 namespace {
+
+using PointDecisions = std::unordered_map<rs::world::TrainId, rs::world::NodeSlotOverride, rs::world::GuidHash>;
 
 const char* RoutineLayerToString(int layerKey) {
     if (layerKey == rs::world::kCommonRoutineLayerKey) return "common";
@@ -62,11 +67,13 @@ bool DiaStateFromJson(const nlohmann::json& json, rs::sim::DiaState& outState) {
     return true;
 }
 
-nlohmann::json CursorsToJson(const rs::sim::DiaRuntimeSnapshot& snapshot) {
+template <typename LayerCursors, typename TrainCursors>
+nlohmann::json CursorsToJson(const LayerCursors& layerCursors, const TrainCursors& trainCursors,
+                             const char* idKey) {
     nlohmann::json cursors = nlohmann::json::array();
-    for (const auto& [platformId, layers] : snapshot.routineCursors) {
+    for (const auto& [id, layers] : layerCursors) {
         for (const auto& [layerKey, cursor] : layers) {
-            nlohmann::json cursorJson = { { "platform", rs::world::GuidToJson(platformId) },
+            nlohmann::json cursorJson = { { idKey, rs::world::GuidToJson(id) },
                                           { "layer", RoutineLayerToString(layerKey) },
                                           { "cursor", cursor } };
             if (layerKey != rs::world::kCommonRoutineLayerKey) {
@@ -75,9 +82,9 @@ nlohmann::json CursorsToJson(const rs::sim::DiaRuntimeSnapshot& snapshot) {
             cursors.push_back(std::move(cursorJson));
         }
     }
-    for (const auto& [platformId, groups] : snapshot.trainRoutineCursors) {
+    for (const auto& [id, groups] : trainCursors) {
         for (const auto& [trainId, cursor] : groups) {
-            cursors.push_back({ { "platform", rs::world::GuidToJson(platformId) },
+            cursors.push_back({ { idKey, rs::world::GuidToJson(id) },
                                 { "layer", "train" },
                                 { "train", rs::world::GuidToJson(trainId) }, { "cursor", cursor } });
         }
@@ -85,25 +92,86 @@ nlohmann::json CursorsToJson(const rs::sim::DiaRuntimeSnapshot& snapshot) {
     return cursors;
 }
 
-bool CursorsFromJson(const nlohmann::json& json, rs::sim::DiaRuntimeSnapshot& outSnapshot) {
+template <typename LayerCursors, typename TrainCursors>
+bool CursorsFromJson(const nlohmann::json& json, LayerCursors& outLayerCursors,
+                     TrainCursors& outTrainCursors, const char* idKey,
+                     const std::unordered_set<rs::world::TrainId, rs::world::GuidHash>* trains = nullptr) {
     if (!json.is_array()) return false;
     for (const nlohmann::json& item : json) {
-        if (!item.is_object() || !item.contains("platform") || !item.contains("cursor")) return false;
-        const rs::world::Guid platformId = rs::world::GuidFromJson(item["platform"]);
-        if (rs::world::GuidIsNil(platformId)) return false;
+        if (!item.is_object() || !item.contains(idKey) || !item.contains("cursor")) return false;
+        const rs::world::Guid id = rs::world::GuidFromJson(item[idKey]);
+        if (rs::world::GuidIsNil(id)) return false;
         const int cursor = item.value("cursor", 0);
         const std::string layer = item.value("layer", std::string());
         if (layer == "train" && item.contains("train")) {
             const rs::world::Guid trainId = rs::world::GuidFromJson(item["train"]);
             if (rs::world::GuidIsNil(trainId)) return false;
-            outSnapshot.trainRoutineCursors[platformId][trainId] = cursor;
+            if (trains != nullptr && !trains->contains(trainId)) continue;
+            outTrainCursors[id][trainId] = cursor;
         } else if (layer == "common" || layer == "tag") {
             int layerKey = rs::world::kCommonRoutineLayerKey;
             if (!RoutineLayerFromJson(item, layerKey)) return false;
-            outSnapshot.routineCursors[platformId][layerKey] = cursor;
+            outLayerCursors[id][layerKey] = cursor;
         } else {
             return false;
         }
+    }
+    return true;
+}
+
+nlohmann::json DecisionsToJson(const PointDecisions& decisions) {
+    nlohmann::json json = nlohmann::json::array();
+    for (const auto& [trainId, nodes] : decisions) {
+        for (const auto& [nodeId, slots] : nodes) {
+            for (size_t face = 0; face < slots.size(); ++face) {
+                if (!slots[face]) continue;
+                json.push_back({ { "train", rs::world::GuidToJson(trainId) },
+                                 { "node", rs::world::GuidToJson(nodeId) },
+                                 { "face", face }, { "slot", *slots[face] } });
+            }
+        }
+    }
+    return json;
+}
+
+bool DecisionsFromJson(
+    const nlohmann::json& json,
+    const std::unordered_set<rs::world::TrainId, rs::world::GuidHash>& trains,
+    PointDecisions& outDecisions) {
+    if (!json.is_array()) return false;
+    for (const nlohmann::json& item : json) {
+        if (!item.is_object() || !item.contains("train") || !item.contains("node") ||
+            !item.contains("face") || !item["face"].is_number_integer() ||
+            !item.contains("slot") || !item["slot"].is_number_integer()) return false;
+        const rs::world::TrainId trainId = rs::world::GuidFromJson(item["train"]);
+        const rs::world::Guid nodeId = rs::world::GuidFromJson(item["node"]);
+        if (rs::world::GuidIsNil(trainId) || rs::world::GuidIsNil(nodeId)) return false;
+        if (item["face"] != 0 && item["face"] != 1) return false;
+        const size_t face = item["face"].get<size_t>();
+        const int slot = item["slot"].get<int>();
+        if (!trains.contains(trainId)) continue;
+        outDecisions[trainId][nodeId][face] = slot;
+    }
+    return true;
+}
+
+bool PointRoutineFromJson(const nlohmann::json& json, RslRuntimeState& outState) {
+    if (!json.is_object()) return false;
+    std::unordered_set<rs::world::TrainId, rs::world::GuidHash> trains;
+    for (const rs::sim::TrainRuntimeSnapshot& train : outState.trains) trains.insert(train.trainId);
+    rs::world::PointRoutineCursorsSnapshot& snapshot = outState.pointRoutine;
+    const std::pair<const char*, PointDecisions*> decisionFields[] = {
+        { "seekDecisions", &snapshot.seekDecisions }, { "heldDecisions", &snapshot.heldDecisions }
+    };
+    try {
+        if (json.contains("cursors") &&
+            !CursorsFromJson(json["cursors"], snapshot.layerCursors, snapshot.trainCursors, "node", &trains))
+            return false;
+        for (const auto& [key, decisions] : decisionFields) {
+            if (json.contains(key) && !DecisionsFromJson(json[key], trains, *decisions)) return false;
+        }
+    } catch (const nlohmann::json::exception&) {
+        return false;
     }
     return true;
 }
@@ -146,7 +214,11 @@ nlohmann::json RslRuntimeStateToJson(
         trains.push_back(std::move(trainJson));
     }
     return { { "version", 1 }, { "trains", std::move(trains) },
-             { "routineCursors", CursorsToJson(state.dia) } };
+             { "routineCursors", CursorsToJson(state.dia.routineCursors, state.dia.trainRoutineCursors, "platform") },
+             { "pointRoutine", {
+                 { "cursors", CursorsToJson(state.pointRoutine.layerCursors, state.pointRoutine.trainCursors, "node") },
+                 { "seekDecisions", DecisionsToJson(state.pointRoutine.seekDecisions) },
+                 { "heldDecisions", DecisionsToJson(state.pointRoutine.heldDecisions) } } } };
 }
 
 namespace {
@@ -219,7 +291,10 @@ bool RslRuntimeStateFromJson(
         parsed.trains.push_back(std::move(train));
         if (dia) parsed.dia.groups.push_back(std::move(*dia));
     }
-    if (json.contains("routineCursors") && !CursorsFromJson(json["routineCursors"], parsed.dia)) return false;
+    if (json.contains("routineCursors") &&
+        !CursorsFromJson(json["routineCursors"], parsed.dia.routineCursors, parsed.dia.trainRoutineCursors, "platform"))
+        return false;
+    if (json.contains("pointRoutine") && !PointRoutineFromJson(json["pointRoutine"], parsed)) return false;
     outState = std::move(parsed);
     return true;
 }

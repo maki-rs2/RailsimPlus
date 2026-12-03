@@ -164,7 +164,7 @@ void RmlUiSignalPanelView::OnAction(Rml::Event& event, const Rml::VariantList& a
     const rs::world::Guid signalGuid = *guid;
     if (kind == "direction") {
         withAction_([&](SignalBlockAction& action, const rs::world::WarpLinkTable* warpLinks, std::size_t sceneIndex) {
-            SetDirection(action, queue_, signalGuid, value, warpLinks, sceneIndex);
+            SetDirection(action, queue_, *localization_, signalGuid, value, warpLinks, sceneIndex);
         });
     } else if (kind == "forceRed") {
         const bool forced = IsChecked(event.GetCurrentElement());

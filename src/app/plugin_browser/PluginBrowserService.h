@@ -24,6 +24,7 @@
 #include "PluginImageStore.h"
 #include "PluginImageWorker.h"
 #include "../../plugins/layout/PluginTreeSchema.h"
+#include "../action/ErrorDetail.h"
 
 namespace rs::app::plugin_browser {
 
@@ -36,10 +37,10 @@ public:
         : imageWorker_(device, shared, tonemap) {}
 
     // 毎フレーム呼ぶ。
-    //   - ブラウザが初めて見えたフレームで走査を始める(起動直後には走査しない)
+    //   - 最初のTickで、ブラウザの表示状態にかかわらず走査を始める
     //   - 始めたあと、pluginRootsが前回の写しと変わった(または再走査の要求があった)ら、
     //     カタログを空にして最初から走査する
-    //   - プロファイルが変わったら、そのプロファイルの種別から先に走査する
+    //   - プロファイルが変わったら、そのプロファイルの種類から先に走査する
     //   - 走査の結果を受け取ってカタログへ取り込む
     void Tick(const std::vector<std::string>& pluginRoots, BrowserProfile activeProfile, bool browserVisible);
 
@@ -47,7 +48,7 @@ public:
     void Rescan() { rescanRequested_ = true; }
 
     bool Scanning() const { return started_ && scanner_.Scanning(); }
-    // 走査を始めたか(ブラウザが一度でも見えた)。
+    // 走査を始めたか(最初のTickを通った)。
     bool Started() const { return started_; }
     // 走査に使っているルートの写し(今のTickの時点)。
     const std::vector<std::string>& Roots() const { return roots_; }
@@ -64,6 +65,7 @@ public:
     // 無い・読めないときはnullptr。版は読み直すたびに増える。
     const rs::legacy_layout::PluginTreeSet* Trees() const { return trees_.has_value() ? &*trees_ : nullptr; }
     std::uint64_t TreesRevision() const { return treesRevision_; }
+    std::optional<ErrorDetail> TakeConfigFailure();
 
     PluginBrowserState& State() { return state_; }
     const PluginBrowserState& State() const { return state_; }
@@ -100,6 +102,7 @@ private:
     TemplateCardInfoWorker templates_;
     std::optional<rs::legacy_layout::PluginTreeSet> trees_;
     std::uint64_t treesRevision_ = 0;
+    std::optional<ErrorDetail> configFailure_;
     std::vector<std::string> roots_;      // 走査に使っているルートの写し
     BrowserProfile priorityProfile_ = BrowserProfile::None; // 走査の優先に使っているプロファイル
     bool started_ = false;

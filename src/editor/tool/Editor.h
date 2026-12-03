@@ -875,6 +875,7 @@ public:
 
     // 直近の確定が拒否された理由。拒否されていなければ空。
     const std::string& CommitRejectReason() const { return layingSession_.CommitRejectReason(); }
+    int CommitRejectTrackNumber() const { return layingSession_.CommitRejectTrackNumber(); }
 
     // ---- 複線×S字接続: 終点ノードの明示複数選択 ----
     const std::vector<rs::world::Guid>& SelectedEndNodes() const {

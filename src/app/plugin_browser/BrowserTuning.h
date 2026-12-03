@@ -3,6 +3,10 @@
 namespace rs::app::plugin_browser {
 
 struct BrowserTuning {
+    // 一覧の行・アイコン・階層の字下げ[dp]。
+    float listRowHeightDp = 32.0f;
+    float listIconSizeDp = 24.0f;
+    float listIndentDp = 16.0f;
     // 断面や架線の形を読み取れるサムネイルの直線長[m]。
     float railThumbnailLengthM = 9.0f;
     float girderThumbnailLengthM = 40.0f;

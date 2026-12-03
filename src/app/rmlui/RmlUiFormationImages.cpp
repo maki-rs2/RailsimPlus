@@ -1,9 +1,13 @@
 #include "RmlUiFormationImages.h"
 
 #include <RmlUi/Core/Core.h>
+#include <utility>
 
+#include "../../plugins/load/PluginDefinitionLookup.h"
+#include "../../plugins/schema/PluginSchema.h"
 #include "../plugin_browser/PluginBrowserService.h"
 #include "../plugin_browser/PluginImageSource.h"
+#include "../plugin_browser/ThumbnailSwitchState.h"
 
 namespace rs::app::rmlui {
 
@@ -24,11 +28,14 @@ void RmlUiFormationImages::BeginFrame(plugin_browser::PluginBrowserService& serv
     // 世代が変わるとEntryIdの意味が変わる。更新があれば、まだ無かったフォルダが見つかるかもしれない。
     if (catalog.Generation() != generation_) {
         ReleaseAll();
+        entryByFolder_.clear();
+        switchDefinitions_.clear();
         generation_ = catalog.Generation();
     }
     if (catalog.Revision() != revision_) {
         revision_ = catalog.Revision();
         entryByFolder_.clear();
+        switchDefinitions_.clear();
     }
 }
 
@@ -44,12 +51,21 @@ std::optional<EntryId> RmlUiFormationImages::EntryOf(const std::string& folderUt
     return id;
 }
 
-std::string RmlUiFormationImages::Want(const std::string& folderUtf8, ThumbnailView view) {
+std::string RmlUiFormationImages::Want(const std::string& folderUtf8, ThumbnailView view,
+                                      const std::vector<int32_t>& switchOptions) {
     if (service_ == nullptr) return {};
     const std::optional<EntryId> id = EntryOf(folderUtf8);
     if (!id.has_value()) return {}; // カタログに無い車両は車両名の箱のまま
-    const ImageKey key(*id, view);
-    if (wantedSet_.insert(key).second) wanted_.push_back(key);
+    plugin_browser::ThumbnailSwitchState switches;
+    if (!switchOptions.empty()) {
+        if (!switchDefinitions_.contains(*id)) {
+            const rs::legacy_pi::ParsedDefinitionResult parsed = rs::legacy_plugin::LoadPluginDefinition(folderUtf8);
+            switchDefinitions_[*id] = parsed.def.switches;
+        }
+        switches = plugin_browser::MakeThumbnailSwitchState(switchDefinitions_.at(*id), switchOptions);
+    }
+    const ImageKey key(*id, view, switches.hash);
+    if (wantedSet_.insert(key).second) wanted_.emplace_back(key, std::move(switches.options));
     // アイコンだけのときは出さない(あとで差し替わると、ここでは古いテクスチャを解放できない)。
     if (!service_->Images().HasThumbnail(key)) return {};
     std::string& source = emitted_[key];
@@ -59,8 +75,10 @@ std::string RmlUiFormationImages::Want(const std::string& folderUtf8, ThumbnailV
     return source;
 }
 
-std::string RmlUiFormationImages::WantHeadIcon(const std::string& headFolderUtf8, bool headReversed) {
-    return Want(headFolderUtf8, headReversed ? ThumbnailView::FrontFaceOpposite : ThumbnailView::FrontFace);
+std::string RmlUiFormationImages::WantHeadIcon(const std::string& headFolderUtf8, bool headReversed,
+                                              const std::vector<int32_t>& switchOptions) {
+    return Want(headFolderUtf8, headReversed ? ThumbnailView::FrontFaceOpposite : ThumbnailView::FrontFace,
+                switchOptions);
 }
 
 void RmlUiFormationImages::EndFrame() {

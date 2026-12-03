@@ -28,6 +28,7 @@
 #include "RmlUiLayingEditorView.h"
 #include "RmlUiLayoutFilesView.h"
 #include "RmlUiLoadingView.h"
+#include "RmlUiLocalizedText.h"
 #include "RmlUiLoadProblemsView.h"
 #include "RmlUiPluginBrowserView.h"
 #include "RmlUiPluginRootsView.h"
@@ -46,6 +47,7 @@
 #include "RmlUiTemplateSaveView.h"
 #include "../action/ToastQueue.h"
 #include "../input/EscapeRouting.h"
+#include "../workspace/StartupScreen.h"
 #include "../workspace/WorkspaceShell.h"
 
 namespace Rml {
@@ -88,6 +90,8 @@ public:
     void SetUiHidden(bool hidden) { shell_.SetUiHidden(hidden); }
     // モード切替はアイコン操作と同じWorkspaceShell::SelectMode経路を通す。
     void SelectMode(rs::app::workspace::WorkMode mode);
+    // 起動オプション(--screen)で指定された画面へ移る。
+    void EnterStartupScreen(const rs::app::workspace::StartupScreen& screen);
     // 鑑賞へ戻し、結果をデータモデルへ即時反映する。
     void ReturnToSpectate();
     // 運転台視点中かを画面状態へ知らせる(変わったときだけデータモデルへ反映する)。
@@ -125,6 +129,7 @@ public:
         handlers[EnumIndex(EscapeTarget::TemplateSave)] = [this] { return templateSave_.CloseTransient(); };
         handlers[EnumIndex(EscapeTarget::TimeControl)] = [this] { return timeControl_.CloseTransient(); };
         handlers[EnumIndex(EscapeTarget::ScenePanel)] = [this] { return scenePanel_.CloseTransient(); };
+        handlers[EnumIndex(EscapeTarget::StationCards)] = [this] { return diaCard_.Selection().CloseStation(); };
         handlers[EnumIndex(EscapeTarget::DiaPanel)] = [this] { return diaPanel_.CloseTransient(); };
         handlers[EnumIndex(EscapeTarget::CameraScreen)] = [this] { return cameraScreen_.CloseTransient(); };
         handlers[EnumIndex(EscapeTarget::BrowserFilter)] = [this] { return pluginBrowser_.CloseFilterPanel(); };
@@ -184,6 +189,7 @@ public:
     RmlUiFormationImages& FormationImages() { return formationImages_; }
     // モードボタンのヒント(ショートカットのキー)を引く割当表の元。呼び出し側が所有し、このビューより長く生きること。
     void AttachInput(const input::InputSource* input);
+    void AttachLocalization(const Localization& localization);
 
 private:
     // WorkspaceShellの現在の状態からWorkspaceViewModelを作り直し、DataModelHandle::
@@ -204,6 +210,7 @@ private:
     rs::app::workspace::WorkspaceShell shell_;
     rs::app::ToastQueue toastQueue_;
     RmlUiToastView toastView_;
+    RmlUiLocalizedText localizedText_;
     RmlUiLayingEditorView layingEditor_;
     RmlUiEdgeEditView edgeEdit_;
     RmlUiLayingSetView layingSet_;
@@ -236,6 +243,8 @@ private:
     // (マウスメッセージのたびにShellから作り直さないため)。shell_の状態を変える経路は必ずRefreshViewModel()を呼ぶ。
     rs::app::workspace::WorkspaceSnapshot snapshot_;
     const input::InputSource* input_ = nullptr;
+    const Localization* localization_ = nullptr;
+    int shownLanguage_ = -1;
     Rml::DataModelHandle modelHandle_;
     std::unique_ptr<WorkspaceViewModel> viewModel_;
 };

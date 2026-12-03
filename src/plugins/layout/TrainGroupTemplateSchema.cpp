@@ -28,9 +28,9 @@ TrainGroupTemplateDef ParseTrainGroupTemplate(const rs::legacy_pi::PiDocument& d
         if (n.name == "DatafileHeader") header = &n;
         else if (n.name == "TrainGroupTemplate") group = &n;
     }
-    if (!header) warnings.push_back({"ファイルの先頭部分が欠けています", "DatafileHeader", false});
+    if (!header) warnings.push_back({"layout.warning.file.missing_header", "DatafileHeader", false});
     if (!group) {
-        warnings.push_back({"編成テンプレートの定義がありません", "TrainGroupTemplate", false});
+        warnings.push_back({"layout.warning.template.missing_formation_definition", "TrainGroupTemplate", false});
         return out;
     }
 

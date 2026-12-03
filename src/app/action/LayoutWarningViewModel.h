@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "../../core/LayoutWarning.h"
@@ -9,6 +10,11 @@
 namespace rs::app {
 
 class Localization;
+
+// 未登録の文字列はそのまま返すため、古い警告の本文も表示できる。
+std::string LayoutWarningSummaryText(std::string_view summary, const Localization& localization);
+// 警告の詳細の中の対象の印(rs::core::LayoutWarningSubject)を、今の言語の文言に置き換える。
+std::string LayoutWarningDetailText(std::string_view detail, const Localization& localization);
 
 struct LayoutWarningGroup {
     std::string summary;

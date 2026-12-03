@@ -49,6 +49,8 @@ struct TrackLayingViewModel {
     bool transitionShortened = false;
     float effectiveTransitionLength = 0.0f;
     bool sideRejected = false;
+    int sideRejectTrackNumber = 0;
+    int commitRejectTrackNumber = 0;
     std::string sideRejectReason;
     std::string commitRejectReason;
     std::size_t selectedStartNodeCount = 0;

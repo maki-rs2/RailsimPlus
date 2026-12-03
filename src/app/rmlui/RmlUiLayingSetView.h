@@ -17,6 +17,7 @@ namespace rs::editor { class Editor; }
 namespace rs::app::plugin_browser { class PluginBrowserService; }
 namespace rs::app {
 class PluginSelector;
+class Localization;
 class ToastQueue;
 }
 
@@ -32,6 +33,7 @@ public:
 
     // 呼び出し側が所有し、このビューより長く生きること。
     void Attach(rs::editor::Editor& editor, PluginSelector& selector, plugin_browser::PluginBrowserService& browser);
+    void AttachLocalization(const Localization& localization) { localization_ = &localization; }
     void RegisterModel(Rml::DataModelConstructor& constructor);
     // 敷設エディタが出ている間、毎フレーム呼ぶ。変わった変数だけ反映する。
     void Refresh();
@@ -46,12 +48,15 @@ private:
     void RefreshImage(const std::vector<std::string>& folders);
 
     ToastQueue& queue_;
+    const Localization* localization_ = nullptr;
     rs::editor::Editor* editor_ = nullptr;
     PluginSelector* selector_ = nullptr;
     plugin_browser::PluginBrowserService* browser_ = nullptr;
     // 最後に要求したときのフォルダの列と読込結果の世代。
     std::vector<std::string> requestedFolders_;
     std::uint64_t requestedGeneration_ = 0;
+    int requestedTrackCount_ = 1;
+    float requestedTrackSpacing_ = 4.0f;
     bool requested_ = false;
     // 名前を差し替えた直後の古いテクスチャ。画面が使い終えるよう、次のフレームで解放する。
     std::string pendingRelease_;

@@ -54,7 +54,8 @@ std::shared_ptr<const EmissiveSourceSet> ModelEmissiveCache::Get(const std::stri
     const rs::core::Mat4 identity = rs::core::Mat4::Identity();
     EmissiveSourceSet set;
     AppendEmissiveSources(rs::legacy_plugin::BuildMeshEmissiveClusters(scaled, candidates), emissive,
-                          [&identity](std::uint32_t) { return &identity; }, set.sources);
+                          [&identity](std::size_t, const rs::render::EmissiveCluster&) { return &identity; },
+                          set.sources);
     std::shared_ptr<const EmissiveSourceSet> result;
     if (!set.sources.empty()) result = std::make_shared<const EmissiveSourceSet>(std::move(set));
     sets_.emplace(key, result);

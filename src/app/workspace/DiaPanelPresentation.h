@@ -5,6 +5,8 @@
 
 #include "../../world/alignment/Guid.h"
 
+namespace rs::app { class Localization; }
+
 namespace rs::app::workspace {
 
 struct DiaPanelChoice {
@@ -134,6 +136,9 @@ struct DiaPanelPresentation {
     int activeScene_ = 0;
     std::string breadcrumb_;    // 番線の画面の見出し(駅・番線の名前)
     std::string inspectorTitle_; // 要素編集の見出し(層の名前 > 番号 動作)
+    std::string tagLayerTitleFormat_;
+    std::string emptyLayerText_;
+    std::vector<DiaPanelChoice> overwriteCatalog_;
     std::vector<DiaPanelListRow> rows_;
     std::vector<DiaPanelTarget> targets_;
     // 画面へ出す番線・分岐。開いている1件だけを指す(全件を出すと、隠れている層・要素の分まで要素が作られて重い)。
@@ -156,6 +161,7 @@ struct DiaPanelPresentation {
     std::string dragKind_;
 
     void SetActive(bool active);
+    void SetLocalizedText(const Localization& localization);
     bool OpenTarget(int index);
     bool OpenLayer(int index);
     bool OpenElement(int index);

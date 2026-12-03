@@ -25,8 +25,13 @@ struct LocalLightData {
     float3 color;        // 円錐は 強さ(照度 ÷ π の単位で距離1mの値)、長方形は面の明るさ(輝度)。fade は掛け済み
     float cosInner;
     float minDistanceSq;
+    // 長方形だけ。円錐の点の光源は0。
     float3 halfU;        // 長方形の半辺。cross(halfU, halfV) は direction の向き
     float3 halfV;
+    float uLength;       // halfU の長さ
+    float vLength;       // halfV の長さ
+    float area;          // 長方形の面積
+    float sourceRadius;  // 長方形と同じ面積の円の半径
 };
 
 // 格子の引き方。srv が0なら光源が無い。
@@ -58,6 +63,8 @@ LocalLightData LoadLocalLight(LocalLightGridParams grid, uint base, float4 posit
     ByteAddressBuffer lights = gBindlessRawBuf[grid.srv];
     float4 colorCosInner = asfloat(lights.Load4(base + 32u));
     float4 params = asfloat(lights.Load4(base + 48u));
+    float4 halfU = asfloat(lights.Load4(base + 64u));
+    float4 halfV = asfloat(lights.Load4(base + 80u));
     LocalLightData l;
     l.position = positionRange.xyz;
     l.range = params.z;
@@ -66,8 +73,12 @@ LocalLightData LoadLocalLight(LocalLightGridParams grid, uint base, float4 posit
     l.color = colorCosInner.rgb;
     l.cosInner = colorCosInner.w;
     l.minDistanceSq = params.x;
-    l.halfU = asfloat(lights.Load3(base + 64u));
-    l.halfV = asfloat(lights.Load3(base + 80u));
+    l.halfU = halfU.xyz;
+    l.halfV = halfV.xyz;
+    l.uLength = halfU.w;
+    l.vLength = halfV.w;
+    l.area = params.y;
+    l.sourceRadius = params.w;
     return l;
 }
 
@@ -81,7 +92,9 @@ bool LoadLocalLightReaching(LocalLightGridParams grid, uint listIndex, float3 wp
     [branch] if (dot(offset, offset) > positionRange.w * positionRange.w) return false;
     float4 directionCosOuter = asfloat(lights.Load4(base + 16u));
     // 長方形は円錐の余弦の欄が2。面の裏側は残りのデータを読まずに飛ばす。
-    [branch] if (IsRectangleLight(directionCosOuter.w) && dot(offset, directionCosOuter.xyz) <= 0.0) return false;
+    // 円錐の点の光源は、円錐の外(SpotLightAt の円錐の減衰が0になる向き)を同じく飛ばす。
+    float cosToPixel = dot(offset, directionCosOuter.xyz) * rsqrt(max(dot(offset, offset), 1e-8));
+    [branch] if (IsRectangleLight(directionCosOuter.w) ? cosToPixel <= 0.0 : cosToPixel <= directionCosOuter.w) return false;
     light = LoadLocalLight(grid, base, positionRange, directionCosOuter);
     return true;
 }

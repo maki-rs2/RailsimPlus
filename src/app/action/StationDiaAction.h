@@ -12,6 +12,7 @@
 namespace rs::editor { class Editor; }
 
 namespace rs::app {
+class Localization;
 
 struct StationDiaViewModel {
     struct PlatformRow {
@@ -73,8 +74,8 @@ class StationDiaAction {
 public:
     explicit StationDiaAction(rs::editor::Editor& editor);
 
-    void AddStation();
-    void AddPlatform();
+    void AddStation(const Localization& localization);
+    void AddPlatform(const Localization& localization);
     void SelectStation(rs::world::Guid stationId);
     void SelectPlatform(rs::world::Guid platformId);
     void BeginHoverFrame();
@@ -91,7 +92,7 @@ public:
     void SetPlatformStation(rs::world::Guid platformId, rs::world::Guid stationId);
     // 毎回新しい駅を作って番線をまとめ、範囲選択を空にする。既存の駅への追加は
     // SetPlatformStation(一覧のドラッグ)で行う。全体で1回のUndo。
-    void GroupPlatformsIntoStation(std::vector<rs::world::Guid>& platformIds);
+    void GroupPlatformsIntoStation(std::vector<rs::world::Guid>& platformIds, const Localization& localization);
     // 進行方向のドア側を開けるか。side は 0=左、1=右(PlatformStopInfo::openDoor の添字)。
     void SetPlatformDoor(rs::world::Guid platformId, int side, bool open);
     void RenameSelectedPlatform(std::string name);

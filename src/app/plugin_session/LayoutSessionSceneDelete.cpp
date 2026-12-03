@@ -27,8 +27,8 @@ std::vector<rs::world::TrainId> TrainsInScene(const rs::world::SceneRegistry& re
 std::vector<size_t> DeleteLayoutScene(size_t index, const std::vector<rs::world::TrainId>& trainIds,
                                       rs::editor::Editor& editor, rs::world::SceneRegistry& registry,
                                       CameraController& camera, std::vector<ImportedWireSpan>& wireSpans,
-                                      LayoutSession& session, DeletedSceneBackup& backup) {
-    EnsureLayoutScene(session, editor, registry, camera, wireSpans);
+                                      LayoutSession& session, DeletedSceneBackup& backup, const Localization& localization) {
+    EnsureLayoutScene(session, editor, registry, camera, wireSpans, localization);
     const size_t count = session.scenes.size();
     if (count <= 1 || index >= count) return {};
 
@@ -86,7 +86,7 @@ std::vector<size_t> DeleteLayoutScene(size_t index, const std::vector<rs::world:
 
 std::vector<size_t> RestoreLayoutScene(const DeletedSceneBackup& backup, rs::editor::Editor& editor,
                                        rs::world::SceneRegistry& registry, CameraController& camera,
-                                       std::vector<ImportedWireSpan>& wireSpans, LayoutSession& session) {
+                                       std::vector<ImportedWireSpan>& wireSpans, LayoutSession& session, const Localization& localization) {
     const size_t count = session.scenes.size();
     if (count == 0 || count != backup.sceneCountAfter || backup.index > count ||
         session.activeIndex >= count || backup.activeIndexBefore > count) return {};
@@ -116,7 +116,7 @@ std::vector<size_t> RestoreLayoutScene(const DeletedSceneBackup& backup, rs::edi
     // 今のSceneを削除前に戻す(今のSceneを消していたなら、戻したSceneへ)。
     editor.stack.Clear();
     if (session.activeIndex != backup.activeIndexBefore) {
-        SwitchLayoutSceneTo(backup.activeIndexBefore, editor, registry, camera, wireSpans, session);
+        SwitchLayoutSceneTo(backup.activeIndexBefore, editor, registry, camera, wireSpans, session, localization);
     }
     return oldToNew;
 }

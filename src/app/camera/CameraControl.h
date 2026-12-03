@@ -80,6 +80,14 @@ public:
     bool HeightDragging() const { return moveDrag_ == MoveDragPhase::Moving; }
     // fastDown は倍率キー(Ctrl)の押下。基準点の移動中の倍率に使う。
     void OnMouseMove(int x, int y, bool fastDown);
+    // 回転か基準点の移動が実際に動いている最中か(待ちは含まない)。呼び出し側はこの間、
+    // カーソルを隠して画面の中心へ戻し続け、画面の端で止まらないようにする。
+    bool PointerDragging() const { return rotating_ || moveDrag_ == MoveDragPhase::Moving; }
+    // 次の OnMouseMove の差分の基準にする位置を置き換える(カーソルを中心へ戻したとき)。
+    void SetDragPosition(int x, int y) {
+        lastDragPos_.x = x;
+        lastDragPos_.y = y;
+    }
     void ApplyLayingPointerDelta(const input::InputSource& input);
     void CancelPointerDrags();
     void OnWheel(float delta, bool shiftDown);

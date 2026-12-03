@@ -25,16 +25,20 @@ namespace {
 // 画像を1枚も作れなかったカードに共通で出す画像(ソースツリー相対)。
 constexpr const char* kFallbackImagePath = "assets/ui/browser/thumbnail_fallback.png";
 
+plugin_browser::ImageKey BrowserImageKey(const PluginBrowserService& service, EntryId id) {
+    return {id, service.State().ListView() ? plugin_browser::ThumbnailView::Icon : plugin_browser::ThumbnailView::Standard};
+}
+
 bool HasItemImage(const PluginBrowserService& service, EntryId id) {
     if (const plugin_browser::BrowserTemplateCard* card = service.State().TemplateCard(id))
         return card->info.has_value() && service.TemplateImages().Find(card->info->imageKey) != nullptr;
-    return service.Images().HasImage(id);
+    return service.Images().HasImage(BrowserImageKey(service, id));
 }
 
 std::string ItemImageSource(const PluginBrowserService& service, EntryId id) {
     if (const plugin_browser::BrowserTemplateCard* card = service.State().TemplateCard(id))
         return card->info.has_value() ? plugin_browser::MakeTemplateImageName(card->info->imageKey) : std::string();
-    return plugin_browser::MakeImageSourceName({service.Catalog().Generation(), id, plugin_browser::ImageSurface::BrowserGrid});
+    return plugin_browser::MakeImageSourceName({service.Catalog().Generation(), BrowserImageKey(service, id), plugin_browser::ImageSurface::BrowserGrid});
 }
 
 // 範囲[first, last)のエントリをidsへ足す(フォルダの項目は飛ばす)。
@@ -86,7 +90,11 @@ void RmlUiPluginBrowserImages::Update(PluginBrowserService& service, const std::
         if (card->info.has_value()) templates.push_back({card->info->imageKey, card->source});
         return true;
     });
-    service.Images().Request(pluginIds, service.Catalog(), service.ImageWorker());
+    if (service.State().ListView()) {
+        std::vector<plugin_browser::WantedPluginImage> wanted;
+        for (EntryId id : pluginIds) wanted.emplace_back(BrowserImageKey(service, id));
+        service.Images().RequestViews(wanted, service.Catalog(), service.ImageWorker());
+    } else service.Images().Request(pluginIds, service.Catalog(), service.ImageWorker());
     service.TemplateImages().Request(templates, service.ImageWorker());
 
     // 作る範囲とGPUに置く範囲の外に出たもの、CPU側のRGBAを手放したものを解放する。
@@ -151,7 +159,7 @@ std::string RmlUiPluginBrowserImages::SourceFor(const PluginBrowserService& serv
         }
         return source;
     }
-    if (plugin_browser::IsTemplateItem(id) || images.State(id) != ImageState::Failed) return {};
+    if (plugin_browser::IsTemplateItem(id) || images.State(BrowserImageKey(service, id)) != ImageState::Failed) return {};
 
     // 共有の1枚。解放は要らない(カードごとの名前ではない)。
     if (!fallbackResolved_) {

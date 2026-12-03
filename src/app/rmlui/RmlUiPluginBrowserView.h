@@ -75,9 +75,13 @@ public:
 
     // データモデルの構築中(RmlUiWorkspaceView::CreateDataModel)に呼び、変数とイベントを登録する。
     void RegisterModel(Rml::DataModelConstructor& constructor);
+    void SetUsageSource(std::function<plugin_browser::BrowserFilterContext()> source) { usageSource_ = std::move(source); }
 
     // 漏斗のパネルを開いていれば閉じてtrueを返す(Escの消費の判断に使う)。
     bool CloseFilterPanel();
+    void BeginTemplateDraft(plugin_browser::BrowserKind kind);
+    void EndTemplateDraft();
+    void ShowSavedTemplate(const std::string& name);
 
     // 左タブの中身がブラウザのフレームに毎回呼ぶ(PluginBrowserService::Tickの後)。Attach前は何もしない。
     void Refresh(Rml::ElementDocument& document);
@@ -86,6 +90,7 @@ public:
     void ObserveTextureLoads(double totalMs, std::size_t count) { images_.ObserveTextureLoads(totalMs, count); }
 
 private:
+    std::function<plugin_browser::BrowserFilterContext()> usageSource_;
     void RefreshSort();
     void RefreshFilter(bool hasSetProfile);
     void RefreshTabs();
@@ -142,6 +147,9 @@ private:
     std::optional<plugin_browser::EntryId> hoveredEntry_;
     // 次のRefreshでグリッドを先頭へ戻す(タブ・検索語の切り替え直後)。
     bool scrollToTopPending_ = false;
+    bool templateDraft_ = false;
+    plugin_browser::BrowserKind templateDraftKind_ = plugin_browser::BrowserKind::Rail;
+    std::string savedTemplateName_;
     bool sceneryTransformInputFocused_ = false;
     // 重複の詳細を出しているカードのrelativeKey(出していなければ空)。
     std::string detailRelativeKey_;

@@ -49,7 +49,7 @@ ConvertedPlatformRoutines ConvertDiaRoutineToPlatformRoutine(const Rs2DiaInst& d
     for (const Rs2DiaRoutine& routine : diaInst.routines) {
         if (Rs2AddressIsNull(routine.trainGroup)) {
             if (hasDefaultRoutine) {
-                warnings.push_back({"既定のダイヤが重複しています", "DiaInst " + diaInst.name, false});
+                warnings.push_back({"layout.warning.rs2.duplicate_default_timetable", "DiaInst " + diaInst.name, false});
                 continue;
             }
             result.defaultRoutine = ConvertRoutineElements(routine);
@@ -57,7 +57,7 @@ ConvertedPlatformRoutines ConvertDiaRoutineToPlatformRoutine(const Rs2DiaInst& d
             continue;
         }
         if (!seenTrainGroups.insert(routine.trainGroup).second) {
-            warnings.push_back({"列車のダイヤが重複しています", "DiaInst " + diaInst.name + ": TrainGroup " + routine.trainGroup, false});
+            warnings.push_back({"layout.warning.rs2.duplicate_train_timetable", "DiaInst " + diaInst.name + ": TrainGroup " + routine.trainGroup, false});
             continue;
         }
         // UseDefault=yesのリストは要素があっても使われず、その列車は既定のリストで走る。

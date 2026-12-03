@@ -37,7 +37,7 @@ struct OverlayGeometry {
 
 struct OverlayGeometryConfig {
     float attenuationReferenceDistance = 100.0f;
-    float attenuationMinScale = 0.35f;
+    float attenuationMinScale = 0.6f;
     float aaSmoothingWidthPx = 1.25f;
     float dashDutyCycle = 0.5f;
     uint32_t width = 1;

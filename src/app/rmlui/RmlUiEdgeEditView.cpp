@@ -1,4 +1,5 @@
 #include "RmlUiEdgeEditView.h"
+#include "../locale/Localization.h"
 
 #include <cstdio>
 #include <optional>
@@ -116,7 +117,7 @@ void RmlUiEdgeEditView::Refresh() {
     next.cantAuto = v.cantAuto;
     next.showCantAutoMax = v.cantAuto || v.cantAutoMixed;
     next.cantAutoDisabled = !v.cantAuto && !v.cantAutoMixed;
-    next.heading = v.isCenterline ? "複線中心線" : (next.multi ? "選択中のレール" : "レール");
+    next.heading = localization_->Text(v.isCenterline ? "edge_edit.heading.centerline" : (next.multi ? "edge_edit.heading.selected_rails" : "edge_edit.heading.rail"));
     next.count = std::to_string(v.selectedCount);
     next.elevation = f(node.elevation, "%.2f");
     next.nodeConnections = std::to_string(node.linkCount);
@@ -129,9 +130,9 @@ void RmlUiEdgeEditView::Refresh() {
         next.boundaryS = f(static_cast<float>(section.selectedBoundaryS), "%.2f");
     }
     next.speed = v.speedLimitMixed ? "" : f(v.speedLimit, "%.3f");
-    next.speedPlaceholder = v.speedLimitMixed ? "(複数の値)" : "";
+    next.speedPlaceholder = v.speedLimitMixed ? localization_->Text("common.mixed_values") : "";
     next.cantMax = v.cantAutoMaxMixed ? "" : f(static_cast<float>(v.CantToMm(v.cantAutoMax)), "%.3f");
-    next.cantMaxPlaceholder = v.cantAutoMaxMixed ? "(複数の値)" : "";
+    next.cantMaxPlaceholder = v.cantAutoMaxMixed ? localization_->Text("common.mixed_values") : "";
     next.cantA = f(static_cast<float>(v.CantToMm(v.cantA)), "%.3f");
     next.cantB = f(static_cast<float>(v.CantToMm(v.cantB)), "%.3f");
     next.cantMid = f(static_cast<float>(v.CantToMm(v.cantMid)), "%.3f");

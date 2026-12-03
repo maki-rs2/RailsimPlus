@@ -47,7 +47,7 @@ inline constexpr OverlayTraits kOverlayCatalog[] = {
     {OverlayKind::PluginSettingsPanel, 0, false, "pluginSettings", true, true, false},
     // 敷設エディタは作業モードの遷移で開閉する。EscでもRMLのイベントでも閉じない。
     {OverlayKind::LayingEditor, 0, false, "layingEditor", false, false, false},
-    // ブラウザの歯車ボタンとゲーム設定の「ルートを管理…」から開くルート管理ウィンドウ。ゲーム設定より
+    // ブラウザの歯車ボタンとゲーム設定の「フォルダを管理…」から開くルート管理ウィンドウ。ゲーム設定より
     // 手前(層3)に出す非モーダル(モーダル系列に入れないので、主メニュー・ゲーム設定は隠れない)。RMLでは
     // モーダル層の中の、幕より手前に置く。×かEscで閉じ、ブラウザの無い画面へ移ったときも閉じる
     // (ブラウザのあるモード同士の切替では開いたまま)。開く操作は後始末を起こさないので、ブラウザの無い

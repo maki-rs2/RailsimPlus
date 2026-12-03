@@ -23,7 +23,6 @@ struct GameSettingsTexts {
     std::string refreshDevices;
     std::string pluginRoots;
     std::string manageRoots;
-    std::string layoutSaveDirectory;
     std::string browse;
     std::string resetToDefault;
     std::string fpsDisplay;
@@ -41,6 +40,15 @@ struct GameSettingsTexts {
 };
 
 namespace workspace {
+struct GameSettingsDirectory {
+    std::string key;
+    std::string label;
+    std::string directory;
+    bool isDefault = true;
+    std::string tailDirectory;
+    bool operator==(const GameSettingsDirectory&) const = default;
+};
+
 // ゲーム設定の表示用の値。
 struct GameSettingsModel {
     std::string tab = "general";
@@ -64,8 +72,7 @@ struct GameSettingsModel {
     std::string audioDevice = "0"; // 選択位置(audioDeviceLabelsの添字)の文字
     std::vector<std::string> audioDeviceLabels;
     std::string pluginRoots;
-    std::string layoutSaveDirectory;
-    bool layoutSaveDirectoryIsDefault = true;
+    std::vector<GameSettingsDirectory> saveDirectories;
     bool picking = false;
     std::string framerate;
 };

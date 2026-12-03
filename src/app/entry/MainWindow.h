@@ -22,13 +22,14 @@ class RmlUiIntegration;
 namespace rs::app {
 
 class App;
+class Localization;
 
 class MainWindow {
 public:
     // ウィンドウクラスを登録し、指定サイズでウィンドウを生成する。camera への
     // 参照はマウス入力(右ドラッグ回転/Shift+左ドラッグ高さ調節/ホイール)の
     // 委譲に使う。生成失敗時は false を返す(ログはこの関数内で出す)。
-    bool Create(CameraController& camera, bool viewerMode, UINT width, UINT height);
+    bool Create(CameraController& camera, bool viewerMode, UINT width, UINT height, const Localization& localization);
     // Create が失敗したときの GetLastError の値(成功時は 0)。
     DWORD CreateError() const { return createError_; }
 
@@ -91,6 +92,14 @@ private:
     void RunModalFrame();
     // Windowsのアプリ用ライト/ダーク設定を読み、タイトルバーの色へ反映する。
     void ApplyTitleBarTheme();
+    // カメラのドラッグ中、カーソルを隠して画面の中心へ戻し続ける(RailSim II と同じ)。
+    // 戻す前の差分をカメラが読むので、画面の端で止まらない。ドラッグが終わると押した位置へ戻す。
+    void KeepDragCursorAtCenter();
+    void ReleaseDragCursor();
+    // ドラッグ中のマウス移動の位置(クライアント座標)。固定中は今のカーソル位置を読み直す。
+    POINT DragCursorClientPos(LPARAM lp) const;
+    // フォーカスを失ったときなど、離した通知が届かないドラッグをやめる。
+    void CancelCameraDrag();
 
     App* app_ = nullptr; // nullptrの間はOnResizeを呼ばない(デバイス未初期化)
     rs::app::rmlui::RmlUiIntegration* rmlUi_ = nullptr;
@@ -112,6 +121,8 @@ private:
     bool inSizeMove_ = false;   // WM_ENTERSIZEMOVE〜WM_EXITSIZEMOVEの間true
     bool inModalFrame_ = false; // RunModalFrame実行中の再入防止フラグ
     bool fullscreen_ = false;
+    bool dragCursorLocked_ = false; // カメラのドラッグ中にカーソルを中心へ固定している間true
+    POINT dragCursorRestore_{};     // 固定する直前のカーソル位置(スクリーン座標)
     // 全画面にする直前の枠の種類と位置(戻すとき用)。
     LONG_PTR windowedStyle_ = 0;
     WINDOWPLACEMENT windowedPlacement_{sizeof(WINDOWPLACEMENT)};

@@ -110,7 +110,7 @@ rs::render::Mesh BuildIntervalMesh(const rs::render::Mesh& src, float scale,
 
     int count = (interval > rs::core::kMinRepeatIntervalM) ? static_cast<int>(length / interval) + 1 : 1;
     for (int r = 0; r < count; ++r) {
-        float s = r * interval;
+        float s = static_cast<float>(r) * interval;
         float theta = 0.0f, cx = 0.0f, cz = s;
         if (!straight) {
             theta = s / curveRadius;

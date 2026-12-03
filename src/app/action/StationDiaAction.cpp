@@ -2,6 +2,7 @@
 // StationDiaAction.cpp - 駅・ダイヤ編集のアプリサービス
 //
 #include "StationDiaAction.h"
+#include "../locale/Localization.h"
 #include "../../editor/tool/Editor.h"
 
 #include <algorithm>
@@ -24,10 +25,10 @@ rs::world::StationInfo* FindStation(rs::world::TrackGraph& graph, const rs::worl
     return nullptr;
 }
 
-rs::world::StationInfo NewStation() {
+rs::world::StationInfo NewStation(const Localization& localization) {
     rs::world::StationInfo station;
     station.id = rs::world::GenerateGuid();
-    station.name = "新しい駅";
+    station.name = localization.Text("station.action.new_station");
     return station;
 }
 
@@ -41,14 +42,14 @@ std::unique_ptr<rs::editor::ICommand> PlatformStationCommand(rs::world::Guid pla
 
 StationDiaAction::StationDiaAction(rs::editor::Editor& editor) : editor_(editor) {}
 
-void StationDiaAction::AddStation() {
-    if (editor_.ExecutePlatformCommand(std::make_unique<rs::editor::AddStationCommand>(NewStation())))
+void StationDiaAction::AddStation(const Localization& localization) {
+    if (editor_.ExecutePlatformCommand(std::make_unique<rs::editor::AddStationCommand>(NewStation(localization))))
         editor_.NotePlaced();
 }
 
-void StationDiaAction::AddPlatform() {
+void StationDiaAction::AddPlatform(const Localization& localization) {
     rs::world::PlatformStopInfo platform;
-    platform.name = "新しい番線";
+    platform.name = localization.Text("station.action.new_platform");
     if (editor_.ExecutePlatformCommand(std::make_unique<rs::editor::AddPlatformCommand>(platform)))
         editor_.NotePlaced();
     if (!editor_.graph.platforms.empty()) {
@@ -96,7 +97,7 @@ void StationDiaAction::SetPlatformStation(rs::world::Guid platformId, rs::world:
     editor_.ExecutePlatformCommand(PlatformStationCommand(platformId, stationId));
 }
 
-void StationDiaAction::GroupPlatformsIntoStation(std::vector<rs::world::Guid>& platformIds) {
+void StationDiaAction::GroupPlatformsIntoStation(std::vector<rs::world::Guid>& platformIds, const Localization& localization) {
     std::vector<rs::world::Guid> validIds;
     for (const rs::world::Guid& id : platformIds) {
         if (rs::world::FindPlatformById(editor_.graph, id) != nullptr &&
@@ -105,7 +106,7 @@ void StationDiaAction::GroupPlatformsIntoStation(std::vector<rs::world::Guid>& p
     platformIds.clear();
     if (validIds.empty()) return;
     std::unique_ptr<rs::editor::CompositeCommand> command = std::make_unique<rs::editor::CompositeCommand>();
-    const rs::world::StationInfo station = NewStation();
+    const rs::world::StationInfo station = NewStation(localization);
     command->Add(std::make_unique<rs::editor::AddStationCommand>(station));
     for (const rs::world::Guid& id : validIds) {
         command->Add(PlatformStationCommand(id, station.id));

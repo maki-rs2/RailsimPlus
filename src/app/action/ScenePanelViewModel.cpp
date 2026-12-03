@@ -52,17 +52,17 @@ std::string SurfaceNameOfEntities(const std::vector<rs::world::SceneEntity>& ent
 }
 
 std::vector<workspace::SceneEnvOption> BuildEnvOptions(const std::string& currentEnv,
-                                                       const std::vector<SceneChoice>& envs, size_t& selected) {
+                                                       const std::vector<SceneChoice>& envs, size_t& selected, const Localization& localization) {
     std::vector<workspace::SceneEnvOption> options;
     const auto matches = [&currentEnv](const SceneChoice& choice) {
         return rs::platform_text::EqualsIgnoreAsciiCase(choice.name, currentEnv);
     };
     const std::vector<SceneChoice>::const_iterator found = std::find_if(envs.begin(), envs.end(), matches);
     if (!currentEnv.empty() && found == envs.end()) {
-        options.push_back({currentEnv + "(選べない環境)", currentEnv, true});
+        options.push_back({ExpandLocalizedText(localization.Text("scene.environment.unavailable"), {{"{name}", currentEnv}}), currentEnv, true});
     }
     const size_t defaultIndex = options.size();
-    options.push_back({"デフォルトの空", std::string(), false});
+    options.push_back({localization.Text("scene.environment.default_sky"), std::string(), false});
     for (const SceneChoice& choice : envs) options.push_back({choice.name, choice.name, false});
     if (currentEnv.empty()) selected = defaultIndex;
     else if (found == envs.end()) selected = 0;
@@ -96,7 +96,7 @@ ScenePanelSource::~ScenePanelSource() = default;
 void ScenePanelSource::Rescan(const std::vector<std::string>& rootCandidatesUtf8) {
     if (!worker_) {
         worker_ = std::make_unique<ScanWorker>([](const std::vector<std::string>& roots, std::stop_token) {
-            SlowSectionLog slow("SceneChoices.Scan(ワーカー)", 300.0);
+            SlowSectionLog slow("SceneChoices.Scan(worker)", 300.0);
             return ScanSceneChoices(roots);
         });
     }
@@ -142,7 +142,7 @@ const std::vector<std::string>& ScenePanelSource::SurfaceNames(const LayoutSessi
 }
 
 bool FillScenePanelFromSession(workspace::ScenePanelPresentation& panel, const LayoutSession& session,
-                               const rs::world::SceneRegistry& registry, ScenePanelSource& source) {
+                               const rs::world::SceneRegistry& registry, ScenePanelSource& source, const Localization& localization) {
     source.PollChoices();
     const std::vector<SceneContentCounts> counts = CountSceneContents(session, registry);
     const std::vector<std::string>& surfaceNames = source.SurfaceNames(session, registry);
@@ -150,7 +150,7 @@ bool FillScenePanelFromSession(workspace::ScenePanelPresentation& panel, const L
     rows.reserve(counts.size());
     for (size_t index = 0; index < counts.size(); ++index) {
         workspace::ScenePanelRow row;
-        row.name_ = index < session.scenes.size() ? session.scenes[index].name : MakeNewSceneName(session.scenes);
+        row.name_ = index < session.scenes.size() ? session.scenes[index].name : MakeNewSceneName(session.scenes, localization);
         row.warpCount_ = counts[index].warps;
         row.trainCount_ = counts[index].trains;
         row.current_ = index == session.activeIndex;
@@ -163,7 +163,7 @@ bool FillScenePanelFromSession(workspace::ScenePanelPresentation& panel, const L
         // 走査の結果が届くまでは、今の環境だけを選択肢にする(「選べない環境」と誤って出さないため)。
         std::vector<SceneChoice> pendingEnvs;
         if (!source.ChoicesReady() && !currentEnv.empty()) pendingEnvs.push_back({currentEnv, std::string()});
-        row.envOptions_ = BuildEnvOptions(currentEnv, source.ChoicesReady() ? source.Choices().envs : pendingEnvs, selected);
+        row.envOptions_ = BuildEnvOptions(currentEnv, source.ChoicesReady() ? source.Choices().envs : pendingEnvs, selected, localization);
         row.env_ = std::to_string(selected);
         row.surface_ = index < surfaceNames.size() ? surfaceNames[index] : std::string();
         rows.push_back(std::move(row));

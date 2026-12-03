@@ -95,7 +95,7 @@ LaidTracksPlan PlanLaidTracks(const rs::world::TrackGraph& graph, const LaidTrac
 // 計画した全 edge(実レールと中心線)の形を作れるかを確かめる。作れれば空文字、作れない線が
 // あれば、どの線かを含む理由を返す。確定とプレビューが同じ判定を使い、1本でも作れなければ
 // 全体を拒否する。
-std::string LaidTracksRejection(const LaidTracksPlan& plan);
+std::string LaidTracksRejection(const LaidTracksPlan& plan, int* trackNumber = nullptr);
 
 // 計画した edge を複線中心線(centerlineOnly)edge にする属性(guid・本数・間隔・プラグイン・
 // 平均元の実レール edge)を足す。curve/spline は持たない(形は AddEdgeCommand が作る)。

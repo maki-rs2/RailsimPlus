@@ -231,13 +231,13 @@ TrackGraph TrackGraphFromJson(const nlohmann::json& json,
     for (std::pair<const Guid, TrackEdge>& pair : result.edges) {
         const EdgeRebuildMethod method = RebuildEdgeSplineWithFallback(result, pair.second);
         if (method == EdgeRebuildMethod::Relaxed) {
-            warnings.push_back({"線路の形が通常の条件で作れません",
+            warnings.push_back({"layout.warning.track.relaxed_shape",
                                 GuidToHex(pair.first), true});
         } else if (method == EdgeRebuildMethod::Straight) {
-            warnings.push_back({"形を作れない線路があります(直線で表示)",
+            warnings.push_back({"layout.warning.track.straight_fallback",
                                 GuidToHex(pair.first), true});
         } else if (method == EdgeRebuildMethod::Failed) {
-            warnings.push_back({"形を作れない線路があります", "TrackGraph " + GuidToHex(pair.first), true});
+            warnings.push_back({"layout.warning.track.shape_failed", "TrackGraph " + GuidToHex(pair.first), true});
         }
     }
     //自動カントの edge は、隣の curve が出そろってからつなぎ目の値を決め直す。

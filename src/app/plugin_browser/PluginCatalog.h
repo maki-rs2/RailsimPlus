@@ -14,8 +14,8 @@
 #include <unordered_map>
 #include <vector>
 
-#include "../../plugins/load/PluginHeaderRead.h"
 #include "BrowserKindCatalog.h"
+#include "PluginScanResult.h"
 
 namespace rs::app::plugin_browser {
 
@@ -25,6 +25,7 @@ using EntryId = std::size_t;
 struct PluginCatalogEntry {
     BrowserKind kind = BrowserKind::Rail; // Rail〜Struct(SignalにはしないでhasSignalで表す)
     bool hasSignal = false;
+    rs::legacy_plugin::PluginCatalogFacts facts;
     std::string relativeKey;              // "Rail/foo"(区切りは'/'、綴りは見つかったまま)
     std::string folderUtf8;               // 採用したルートでの絶対パス
     std::size_t rootIndex = 0;            // 採用したルートの添字
@@ -32,16 +33,6 @@ struct PluginCatalogEntry {
     std::string name, author, description;
     std::string iconPathUtf8;             // 空なら無し
     float iconRect[4] = {0.0f, 0.0f, 1.0f, 1.0f}; // IconRect(u, v, 幅, 高さ。0〜1の比率)
-};
-
-// ワーカーが1フォルダを調べた結果。
-struct PluginScanResult {
-    std::uint64_t generation = 0;
-    std::size_t rootIndex = 0;
-    BrowserKind kind = BrowserKind::Rail;
-    std::string relativeKey;
-    std::string folderUtf8;
-    rs::legacy_plugin::PluginHeaderReadResult header;
 };
 
 class PluginCatalog {

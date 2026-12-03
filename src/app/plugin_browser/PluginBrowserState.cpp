@@ -1,6 +1,7 @@
 #include "PluginBrowserState.h"
 
 #include <algorithm>
+#include <cassert>
 #include <cctype>
 #include <cmath>
 
@@ -16,9 +17,9 @@ using rs::platform_text::SplitSearchTerms;
 using rs::platform_text::ToAsciiLower;
 
 // お気に入りタブの表示名。
-constexpr const char* kFavoritesTabLabel = "お気に入り";
+constexpr const char* kFavoritesTabLabel = "workspace.browser.favorite";
 
-// 検索の対象文字列(名前・作者・種別の表示名)。語が名前と作者にまたがって当たらないよう改行でつなぐ。
+// 検索の対象文字列(名前・作者・種類の表示名)。語が名前と作者にまたがって当たらないよう改行でつなぐ。
 std::string SearchHaystack(const PluginCatalogEntry& entry) {
     return ToAsciiLower(entry.name + "\n" + entry.author + "\n" + GetBrowserKind(entry.kind).displayName);
 }
@@ -74,13 +75,13 @@ std::size_t RowEndCovering(const std::vector<double>& tops, std::size_t rows, do
 } // namespace
 
 bool EntryMatchesKind(const PluginCatalogEntry& entry, BrowserKind tabKind) {
-    // 信号用の種別は走査の単位ではなく、Stationの結果のうち信号つきのものを出す。
+    // 信号用の種類は走査の単位ではなく、Stationの結果のうち信号つきのものを出す。
     if (GetBrowserKind(tabKind).signalOnly) return entry.hasSignal && entry.kind == BrowserKind::Station;
     return entry.kind == tabKind;
 }
 
 const char* PluginBrowserState::TabLabel(BrowserTab tab) {
-    if (tab.all) return "すべて";
+    if (tab.all) return "workspace.dia.match_all";
     if (tab.templates) {
         for (const BrowserProfileTraits& profile : kBrowserProfiles) {
             for (std::size_t i = 0; i < profile.templateTabCount; ++i) {
@@ -95,7 +96,7 @@ const char* PluginBrowserState::TabLabel(BrowserTab tab) {
             if (profile.tabs[i] == tab.kind && profile.tabLabels[i] != nullptr) return profile.tabLabels[i];
         }
     }
-    return GetBrowserKind(tab.kind).displayName;
+    return GetBrowserKind(tab.kind).displayKey;
 }
 
 std::vector<BrowserTab> PluginBrowserState::Tabs() const {
@@ -103,7 +104,7 @@ std::vector<BrowserTab> PluginBrowserState::Tabs() const {
     const BrowserProfileTraits& traits = GetBrowserProfile(profile_);
     if (traits.tabCount == 0) return tabs;
     tabs.push_back(BrowserTab::Favorites());
-    if (traits.allTrains) tabs.push_back(BrowserTab::AllTrains());
+    if (traits.hasAllTab) tabs.push_back(BrowserTab::All());
     for (std::size_t i = 0; i < traits.tabCount; ++i) tabs.push_back(BrowserTab::OfKind(traits.tabs[i]));
     for (std::size_t i = 0; i < traits.templateTabCount; ++i) {
         const BrowserTemplateTab& tab = traits.templateTabs[i];
@@ -121,7 +122,7 @@ void PluginBrowserState::SetProfile(BrowserProfile profile) {
     if (remembered.has_value()) {
         tab_ = *remembered;
     } else {
-        tab_ = traits.allTrains ? BrowserTab::AllTrains()
+        tab_ = traits.hasAllTab ? BrowserTab::All()
              : traits.tabCount > 0 ? BrowserTab::OfKind(traits.tabs[0]) : BrowserTab::Favorites();
     }
     dirty_ = true;
@@ -175,6 +176,8 @@ void PluginBrowserState::ToggleFilter(BrowserFilter filter) {
 }
 
 void PluginBrowserState::ClearFilters() {
+    valueFilters_.clear();
+    dirty_ = true;
     if (filters_ == 0) return;
     filters_ = 0;
     dirty_ = true;
@@ -190,10 +193,11 @@ bool PluginBrowserState::EntryInProfile(const PluginCatalogEntry& entry) const {
 
 const std::vector<std::string>& PluginBrowserState::Path() const {
     static const std::vector<std::string> kNoPath;
-    return tab_.favorites ? kNoPath : paths_[rs::app::workspace::EnumIndex(tab_.kind)];
+    return tab_.SupportsHierarchy() ? paths_[rs::app::workspace::EnumIndex(tab_.kind)] : kNoPath;
 }
 
 std::vector<std::string>& PluginBrowserState::MutablePath() {
+    assert(tab_.SupportsHierarchy());
     return paths_[rs::app::workspace::EnumIndex(tab_.kind)];
 }
 
@@ -205,13 +209,17 @@ std::vector<std::string> PluginBrowserState::PathLabels() const {
 }
 
 void PluginBrowserState::EnterFolder(std::size_t folderIndex) {
-    if (!showsHierarchy_ || folderIndex >= folders_.size()) return;
-    MutablePath().push_back(folders_[folderIndex].name);
+    if (!ShowsHierarchy() || folderIndex >= folders_.size()) return;
+    if (listView_) {
+        std::set<std::vector<std::string>>& collapsed = collapsedFolders_[static_cast<std::size_t>(tab_.kind) * 2 + tab_.templates];
+        const std::vector<std::string>& path = folders_[folderIndex].path;
+        if (!collapsed.erase(path)) collapsed.insert(path);
+    } else MutablePath().push_back(folders_[folderIndex].name);
     dirty_ = true;
 }
 
 void PluginBrowserState::NavigateToDepth(std::size_t depth) {
-    if (!showsHierarchy_ || depth >= Path().size()) return;
+    if (!ShowsHierarchy() || depth >= Path().size()) return;
     MutablePath().resize(depth);
     dirty_ = true;
 }
@@ -247,7 +255,7 @@ void PluginBrowserState::CollectFlatResults(const PluginCatalog& catalog, const 
         const PluginCatalogEntry& entry = Entry(catalog, id);
         const bool inTab = tab_.favorites
                                ? (EntryInProfile(entry) && favoriteKeys_.count(ToAsciiLower(entry.relativeKey)) > 0)
-                               : EntryMatchesKind(entry, tab_.kind);
+                               : tab_.all ? EntryInProfile(entry) : EntryMatchesKind(entry, tab_.kind);
         if (!inTab) continue;
         if (!terms.empty() && !ContainsAllTerms(SearchHaystack(entry), terms)) continue;
         results_.push_back(id);
@@ -260,11 +268,12 @@ bool PluginBrowserState::Refilter(const PluginCatalog& catalog, const std::vecto
     const bool favoritesChanged = favorites != lastFavorites_;
     if (!dirty_ && !favoritesChanged && catalog.Revision() == lastRevision_ &&
         catalog.Generation() == lastGeneration_ && treesRevision == lastTreesRevision_ &&
-        filterContext.setRevision == lastSetRevision_) {
+        filterContext.setRevision == lastSetRevision_ && filterContext.usageRevision == lastUsageRevision_) {
         return false;
     }
     dirty_ = false;
     lastSetRevision_ = filterContext.setRevision;
+    lastUsageRevision_ = filterContext.usageRevision;
     lastRevision_ = catalog.Revision();
     lastGeneration_ = catalog.Generation();
     lastTreesRevision_ = treesRevision;
@@ -276,13 +285,14 @@ bool PluginBrowserState::Refilter(const PluginCatalog& catalog, const std::vecto
 
     results_.clear();
     items_.clear();
+    itemDepths_.clear();
     folders_.clear();
     showsHierarchy_ = false;
     if (GetBrowserProfile(profile_).tabCount == 0) return true; // タブが無いプロファイルは何も出さない
 
     const std::vector<std::string> terms = SplitSearchTerms(search_);
-    if (!tab_.favorites) UpdateTreeIndex(catalog, trees, treesRevision);
-    showsHierarchy_ = !tab_.favorites && terms.empty() && index_.HasTree();
+    if (tab_.SupportsHierarchy()) UpdateTreeIndex(catalog, trees, treesRevision);
+    showsHierarchy_ = tab_.SupportsHierarchy() && terms.empty() && index_.HasTree();
     if (showsHierarchy_) {
         // 木の読み直しなどで今の階層が無くなっていたら最上位へ戻す。
         if (!index_.Contains(Path())) MutablePath().clear();
@@ -294,16 +304,30 @@ bool PluginBrowserState::Refilter(const PluginCatalog& catalog, const std::vecto
 
     // 絞り込み。セットを扱わないプロファイルでは、セットの項目は無いものとして扱う。
     const BrowserFilterSet activeFilters = UsableFilters(filters_, static_cast<bool>(filterContext.inSet));
-    if (activeFilters != 0) {
-        std::erase_if(results_, [&](EntryId id) {
-            return !EntryMeetsFilters(activeFilters, id, Entry(catalog, id), filterContext);
-        });
+    const auto accepts = [&](EntryId id) {
+        const PluginCatalogEntry& entry = Entry(catalog, id);
+        return EntryMeetsFilters(activeFilters, id, entry, filterContext) &&
+               MeetsValueFilters(valueFilters_, entry, filterContext.inUse && filterContext.inUse(entry), FilterKinds());
+    };
+    if (activeFilters != 0 || !valueFilters_.empty()) {
+        std::erase_if(results_, [&](EntryId id) { return !accepts(id); });
     }
     const BrowserSortTraits& sort = GetBrowserSort(sortOrder_);
-    std::sort(results_.begin(), results_.end(),
-              [this, &catalog, &sort](EntryId a, EntryId b) { return EntryLess(Entry(catalog, a), Entry(catalog, b), sort); });
+    const auto less = [this, &catalog, &sort](EntryId a, EntryId b) { return EntryLess(Entry(catalog, a), Entry(catalog, b), sort); };
+    if (listView_ && showsHierarchy_) {
+        BrowserTreeListing listing = index_.List(collapsedFolders_[static_cast<std::size_t>(tab_.kind) * 2 + tab_.templates],
+                                                 accepts, less);
+        folders_ = std::move(listing.folders);
+        items_ = std::move(listing.items);
+        itemDepths_ = std::move(listing.depths);
+        results_.clear();
+        for (EntryId item : items_) if (!IsFolderItem(item)) results_.push_back(item);
+        return true;
+    }
+    std::sort(results_.begin(), results_.end(), less);
     for (std::size_t i = 0; i < folders_.size(); ++i) items_.push_back(FolderItem(i));
     items_.insert(items_.end(), results_.begin(), results_.end());
+    itemDepths_.resize(items_.size());
     return true;
 }
 

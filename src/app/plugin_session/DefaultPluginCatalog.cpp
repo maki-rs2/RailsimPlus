@@ -49,9 +49,10 @@ std::optional<std::string> ResolveDefaultPlugin(rs::legacy_pi::PluginType type,
     return folder;
 }
 
-std::vector<std::string> ResolveConfigTrackPluginFolders(const std::vector<std::string>& rootsUtf8) {
+std::vector<std::string> ResolveConfigTrackPluginFolders(const std::vector<std::string>& rootsUtf8,
+                                                        ErrorDetail* failure) {
     std::vector<std::string> folders;
-    const std::map<std::string, std::string> selected = plugin_browser::LoadConfigSelectedPlugins(rootsUtf8);
+    const std::map<std::string, std::string> selected = plugin_browser::LoadConfigSelectedPlugins(rootsUtf8, failure);
     std::set<std::string> warnedConflicts;
     for (const DefaultPluginTraits& row : kDefaultPluginKinds) {
         if (!row.trackPlugin) continue;
@@ -86,13 +87,15 @@ std::vector<rs::world::SceneEntity> MakeSurfaceEntitiesFromFolder(const std::str
 
 std::size_t EnsureDefaultPlacements(rs::world::SceneRegistry& sceneRegistry,
                                     const UserSettingsData& settings,
-                                    const std::vector<std::string>& rootsUtf8) {
+                                    const std::vector<std::string>& rootsUtf8,
+                                    std::vector<std::string>* missingPlugins) {
     std::size_t placedCount = 0;
     for (const DefaultPluginTraits& row : kDefaultPluginKinds) {
         if (!row.autoPlace) continue;
         const std::optional<std::string> folder = ResolveDefaultPlugin(row.pluginType, settings, rootsUtf8);
         if (!folder) {
             spdlog::warn("[default_plugin] {}の既定プラグインが見つからないため、配置を省略します", row.folderName);
+            if (missingPlugins != nullptr) missingPlugins->push_back(DefaultRelativePath(row, settings));
             continue;
         }
         for (rs::world::SceneEntity& entity : MakeSurfaceEntitiesFromFolder(*folder, row.folderName, "default")) {

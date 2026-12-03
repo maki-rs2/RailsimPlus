@@ -6,15 +6,17 @@
 namespace rs::app {
 class App;
 class Localization;
+struct UserSettingsData;
 namespace rmlui { class RmlUiCameraScreenView; }
 
 class CameraPhotoCapture {
 public:
     // 撮影を描画側へ頼んだフレームだけ true。
     bool BeforeRender(App& app, rmlui::RmlUiCameraScreenView& view, bool otherCaptureRequested);
-    void AfterRender(App& app, rmlui::RmlUiCameraScreenView& view, const Localization& localization);
+    void AfterRender(App& app, rmlui::RmlUiCameraScreenView& view, const Localization& localization,
+                     const UserSettingsData& settings);
 private:
-    std::optional<workspace::CameraFinderRect> finder_;
+    std::optional<workspace::CameraPhotoRequest> finder_;
 };
 
 // ファインダーのクリックでフォーカス。クリックの点の奥行きを描画側へ頼み、読めたらフォーカス欄へ入れる。

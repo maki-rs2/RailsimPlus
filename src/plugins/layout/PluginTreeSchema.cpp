@@ -22,7 +22,7 @@ void ReadFileLine(const rs::legacy_pi::PiAssignment& a, PluginTreeDir& dir,
     const bool valid = a.values.size() >= 2 && a.values[0].kind == PiValue::Kind::Ident &&
                        a.values[1].kind == PiValue::Kind::String;
     if (!valid) {
-        warnings.push_back({"プラグイン一覧の書式が正しくありません", "PluginTree: File", false});
+        warnings.push_back({"layout.warning.plugin_tree.invalid_format", "PluginTree: File", false});
         return;
     }
     dir.files.push_back({a.values[0].text, a.values[1].text});

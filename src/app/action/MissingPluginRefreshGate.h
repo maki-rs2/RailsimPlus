@@ -37,6 +37,7 @@ struct MissingPluginSignature {
     std::size_t formationCount = 0;
     std::size_t carCount = 0;
     std::size_t unresolvedCarCount = 0;
+    std::vector<std::string> formationFolders; // 同じ両数のまま参照先を替えた場合も検知する。
     std::uint64_t rootsHash = 0;          // プラグインルートの並び
     bool operator==(const MissingPluginSignature&) const = default;
 };

@@ -34,18 +34,17 @@ void HandleStationDiaInput(const EditorViewportContext& ctx, const rs::app::View
     EdgePickInput pick;
     pick.reportPlainClick = true;
     pick.boxSelect = ctx.diaCardSelection != nullptr;
-    pick.shiftBoxSelect = pick.boxSelect;
     if (platform != nullptr) {
         pick.hoveredEdge = editor.PickEdge(ray, mouse.x, mouse.y, vpr.viewProj, ctx.width, ctx.height);
     }
     if (ctx.diaCardSelection != nullptr) {
         pick.selectInBox = [&](double startX, double startY, double endX, double endY) {
-            ctx.diaCardSelection->SelectInRect(startX, startY, endX, endY,
-                ctx.input.MatchesPointer(rs::app::input::PointerAction::SelectionExtend));
+            ctx.diaCardSelection->SelectInRect(startX, startY, endX, endY, false);
         };
     }
     const EdgePickEvent event = UpdateEdgePick(ctx, vpr, mouse, pick);
     if (!event.Any()) return;
+    if (ctx.diaCardSelection != nullptr) ctx.diaCardSelection->CloseStation();
     // 空き地を動かさずにクリックしたら、選択中の番線と分岐を外す。
     if (event.kind == EdgePickEvent::Kind::EmptyTap) {
         if (ctx.input.MatchesPointer(rs::app::input::PointerAction::SelectionExtend)) return;

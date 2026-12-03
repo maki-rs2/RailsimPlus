@@ -153,7 +153,7 @@
   "shadowCascadeBlendFraction": 0.1,
   "shadowFarCascadeSunAngleDeg": 0.25,
   "shadowThinCascadeCount": 2,
-  "shadowStrength": 0.65,
+  "shadowStrength": 0.8,
   "shadowNormalOffsetTexels": 1.5,
   "shadowBlurRadiusM": 0.30,
   "shadowBlurRadiusNarrowM": 0.10,

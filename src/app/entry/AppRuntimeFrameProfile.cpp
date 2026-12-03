@@ -5,6 +5,11 @@
 
 #include <chrono>
 
+#include <spdlog/spdlog.h>
+
+#include "../action/FormationAction.h"
+#include "../../world/alignment/GuidJson.h"
+
 namespace rs::app {
 
 namespace {
@@ -81,6 +86,70 @@ void RecordFrameProfile(FrameLoopState& loopState, FrameScratch& scratch) {
     for (const CpuRenderColumn& column : kCpuRenderColumns) record[column.metric] = cpuRender.*column.value;
     for (const AppTimingColumn& column : kAppTimingColumns) record[column.metric] = (app.*column.value)();
     loopState.frameProfiler.Record(record);
+}
+
+namespace {
+
+// --train-view: 列車が出るのを待つ上限のフレーム数。
+constexpr int kStartupTrainViewMaxWaitFrames = 600;
+
+// アクティブSceneの最初の列車へ、画面の操作と同じ関数で視点を切り替える。
+// 列車がまだ無いか、まだ描かれていない(編成情報カードを出せない)ときはfalse。
+bool ApplyStartupTrainView(FrameLoopState& loopState) {
+    AppRuntimeGlobals& globals = loopState.globals;
+    AppRuntimeState& state = loopState.state;
+    FormationAction action({state.pluginSelector, state.sceneRegistry, state.sceneRenderer,
+                            state.modePanels.TrainPlacementUi(), state.layoutDocument, globals.cabinCamera,
+                            globals.camera, state.localization});
+    const FormationViewModel viewModel = action.ViewModel();
+    for (const PlacedGroupViewModel& group : viewModel.placedGroups) {
+        if (!group.sceneIndex.has_value() || *group.sceneIndex != state.layoutSession.activeIndex) continue;
+        rs::core::Vec3 anchor;
+        if (!action.ResolveLeadCarAnchor(group.trainId, anchor)) return false;
+        if (*state.cli.startupTrainView == AppCommandLine::StartupTrainView::Cabin) {
+            action.SetCabinViewActive(group.trainId, true);
+        } else if (!rs::world::GuidIsNil(group.sourceFormationId)) {
+            action.FollowFormation(group.sourceFormationId);
+        } else {
+            action.FollowTrain(group.trainId);
+        }
+        spdlog::info("[train_view] 列車 {} (編成 {}): 運転台視点={} 追従={}", rs::world::GuidToHex(group.trainId),
+                     rs::world::GuidToHex(group.sourceFormationId), globals.cabinCamera.active,
+                     globals.camera.IsFollowing());
+        return true;
+    }
+    return false;
+}
+
+} // namespace
+
+void TickStartupDrivers(FrameLoopState& loopState) {
+    AppRuntimeState& state = loopState.state;
+    // --screen と --profile-frames の画面への入口は、同じ関数を通す。
+    const auto enterScreen = [&state](const workspace::StartupScreen& screen) {
+        if (rmlui::RmlUiWorkspaceView* const view = state.rmlUiIntegration.WorkspaceView()) view->EnterStartupScreen(screen);
+    };
+    const bool loadSettled = loopState.frame > 0 && !state.startupLayoutPending &&
+                             !state.LayoutAction().HasPendingLoad() && !state.LayoutAction().IsLoading() &&
+                             !state.sceneRenderer.LoadSettling();
+    // --screen: 読込が落ち着いたら1回だけ入る。
+    if (loopState.startupScreenPending && loadSettled) {
+        loopState.startupScreenPending = false;
+        enterScreen(*state.cli.startupScreen);
+    }
+    // --train-view: 画面に入ったあと、列車が出たら1回だけ切り替える。
+    if (loopState.startupTrainViewPending && loadSettled && !loopState.startupScreenPending) {
+        if (ApplyStartupTrainView(loopState)) {
+            loopState.startupTrainViewPending = false;
+        } else if (++loopState.startupTrainViewWaitFrames >= kStartupTrainViewMaxWaitFrames) {
+            loopState.startupTrainViewPending = false;
+            spdlog::warn("[train_view] アクティブSceneに描かれた列車が無いので切り替えません");
+        }
+    }
+    // --profile-frames: 読込が落ち着いたら次のレイアウトを開く。全部終えたら終了する。
+    loopState.profileRun.Tick(state.startupLayoutPending, state.LayoutAction(), state.sceneRenderer,
+                              loopState.frameProfiler, enterScreen);
+    if (loopState.profileRun.Finished()) PostQuitMessage(0);
 }
 
 } // namespace rs::app

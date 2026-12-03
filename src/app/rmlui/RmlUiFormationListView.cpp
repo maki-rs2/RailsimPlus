@@ -1,4 +1,5 @@
 #include "RmlUiFormationListView.h"
+#include "../locale/Localization.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -29,6 +30,7 @@
 #include "../../world/alignment/GuidJson.h"
 #include "../action/FormationAction.h"
 #include "../plugin_browser/PluginBrowserService.h"
+#include "../plugin_session/PluginSelector.h"
 #include "../ui/FormationPanel.h"
 
 namespace rs::app::rmlui {
@@ -40,7 +42,7 @@ constexpr const char* kSectionClass = "formation-section";
 constexpr const char* kEditingInputSelector = ".formation-card.is-editing .formation-card-name-input";
 
 Rml::Vector<FormationCardModel> ToCardModels(const FormationViewModel& viewModel, RmlUiFormationImages& images,
-                                              int focusedCarIndex) {
+                                              int focusedCarIndex, const std::vector<Formation>& formations) {
     Rml::Vector<FormationCardModel> cards;
     cards.reserve(viewModel.defs.size());
     for (std::size_t defIndex = 0; defIndex < viewModel.defs.size(); ++defIndex) {
@@ -65,11 +67,11 @@ Rml::Vector<FormationCardModel> ToCardModels(const FormationViewModel& viewModel
             const plugin_browser::ThumbnailView view =
                 car.reversed ? plugin_browser::ThumbnailView::SideOpposite : plugin_browser::ThumbnailView::Side;
             card.cars.push_back({car.displayName, car.reversed, def.selected && static_cast<int>(carIndex) == focusedCarIndex,
-                                 images.Want(car.folderUtf8, view)});
+                                 images.Want(car.folderUtf8, view, formations[defIndex].cars[carIndex].switchOptions)});
         }
         if (!def.cars.empty()) {
-            const FormationCarViewModel& head = def.cars.front();
-            card.icon = images.WantHeadIcon(head.folderUtf8, head.reversed);
+            const FormationCar& head = formations[defIndex].cars.front();
+            card.icon = images.WantHeadIcon(head.folderUtf8, head.reversed, head.switchOptions);
         }
         cards.push_back(std::move(card));
     }
@@ -156,14 +158,14 @@ void RmlUiFormationListView::RequestRemove(const std::string& cardId) {
     const std::optional<std::size_t> defIndex = action.FindFormationIndex(*guid);
     if (!defIndex.has_value()) return;
 
-    std::string message = "「" + action.ViewModel().defs[*defIndex].name + "」を削除しますか?";
+    std::string message = ExpandLocalizedText(refs_->localization.Text("formation.confirm.remove"), {{"{name}", action.ViewModel().defs[*defIndex].name}});
     const std::size_t placedCount = action.PlacedTrainCount(*guid);
     if (placedCount > 0) {
-        message += "\n配置済みの列車(" + std::to_string(placedCount) + "編成)のタグが空になります。";
+        message += ExpandLocalizedText(refs_->localization.Text("formation.confirm.clear_placed_tags"), {{"{count}", std::to_string(placedCount)}});
     }
     // 確認の間に編成の並びが変わっても取り違えないよう、guidで覚えて確定時に添字を引き直す。
     const rs::world::Guid target = *guid;
-    confirmDialog_->Open(message, "削除", true, [this, target]() {
+    confirmDialog_->Open(message, refs_->localization.Text("layout.document.delete"), true, [this, target]() {
         if (!refs_) return;
         FormationAction confirmedAction(*refs_);
         const std::optional<std::size_t> index = confirmedAction.FindFormationIndex(target);
@@ -172,7 +174,6 @@ void RmlUiFormationListView::RequestRemove(const std::string& cardId) {
 }
 
 void RmlUiFormationListView::OnBeginRename(Rml::Event& event, const std::string& cardId) {
-    if (templateSave_ != nullptr && templateSave_->IsUsingNameInput(workspace::ContextMenuKind::FormationCard)) return;
     if (!refs_) return;
     const std::optional<rs::world::Guid> guid = ParseCardId(cardId);
     if (!guid.has_value()) return;
@@ -200,10 +201,6 @@ void RmlUiFormationListView::FocusEditingInput() {
 }
 
 void RmlUiFormationListView::OnCommitName(Rml::Event& event) {
-    if (templateSave_ != nullptr && templateSave_->IsUsingNameInput(workspace::ContextMenuKind::FormationCard)) {
-        templateSave_->OnEdit(event);
-        return;
-    }
     if (!refs_ || model_->editingId.empty()) return;
     Rml::ElementFormControl* const control = rmlui_dynamic_cast<Rml::ElementFormControl*>(event.GetCurrentElement());
     if (control == nullptr) return;
@@ -224,10 +221,6 @@ void RmlUiFormationListView::OnCommitName(Rml::Event& event) {
 }
 
 void RmlUiFormationListView::OnKeyName(Rml::Event& event) {
-    if (templateSave_ != nullptr && templateSave_->IsUsingNameInput(workspace::ContextMenuKind::FormationCard)) {
-        templateSave_->OnEdit(event);
-        return;
-    }
     if (event.GetParameter<int>("key_identifier", 0) != static_cast<int>(Rml::Input::KI_ESCAPE)) return;
     EndEditing();
     event.StopPropagation();
@@ -258,7 +251,8 @@ void RmlUiFormationListView::Refresh(bool sectionVisible, bool panelVisible, Rml
         EndEditing();
     }
     if (pendingFocus_) FocusEditingInput();
-    const Rml::Vector<FormationCardModel> cards = ToCardModels(viewModel, images, cars_.FocusedCarIndex());
+    const Rml::Vector<FormationCardModel> cards =
+        ToCardModels(viewModel, images, cars_.FocusedCarIndex(), refs_->selector.Formations());
     UpdateVariable(modelHandle_, kFormationCardsKey, model_->cards, cards);
     tags_->Refresh(sectionVisible);
     UpdateVariable(modelHandle_, kPlacementReversedHeadKey, model_->placementReversedHead,

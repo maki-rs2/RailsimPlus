@@ -14,11 +14,11 @@ namespace rs::render {
 class Overlay2DPass {
 public:
     struct Settings {
-        float occludedAlphaScale = 0.25f;
+        float occludedAlphaScale = 0.4f;
         float aaSmoothingWidthPx = 1.0f;
         float dashDuty = 0.5f;
         float attenuationReferenceDistance = 100.0f;
-        float attenuationMinScale = 0.35f;
+        float attenuationMinScale = 0.6f;
         uint32_t textPixelSize = 14;
         uint32_t atlasInitialSize = 1024;
     };

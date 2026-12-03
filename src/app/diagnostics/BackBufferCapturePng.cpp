@@ -8,14 +8,16 @@
 #include <wincodec.h>
 
 #include "../../platform/text/Encoding.h"
+#include "../../platform/file/ErrorCode.h"
 
 namespace rs::app {
 
-bool SaveBackBufferPng(const std::string& pathUtf8, const std::vector<uint8_t>& pixels,
+long SaveBackBufferPng(const std::string& pathUtf8, const std::vector<uint8_t>& pixels,
                        UINT width, UINT height, UINT rowPitch) {
-    if (pixels.empty() || width == 0 || height == 0) {
+    if (pixels.empty() || width == 0 || height == 0 ||
+        rowPitch < static_cast<std::size_t>(width) * 4 || pixels.size() < static_cast<std::size_t>(rowPitch) * height) {
         spdlog::error("[capture-png] バックバッファが空です");
-        return false;
+        return E_INVALIDARG;
     }
     DirectX::Image image{};
     image.width = width;
@@ -31,11 +33,12 @@ bool SaveBackBufferPng(const std::string& pathUtf8, const std::vector<uint8_t>& 
     const HRESULT hr = DirectX::SaveToWICFile(image, DirectX::WIC_FLAGS_NONE,
                                               GUID_ContainerFormatPng, pathWide.c_str());
     if (FAILED(hr)) {
-        spdlog::error("[capture-png] PNG保存失敗: {}", pathUtf8);
-        return false;
+        spdlog::error("[capture-png] PNG保存に失敗しました: path={} code={}", pathUtf8,
+                      rs::platform_file::FormatHResult(static_cast<std::uint32_t>(hr)));
+        return hr;
     }
     spdlog::info("[capture-png] 保存しました: {}", pathUtf8);
-    return true;
+    return hr;
 }
 
 } // namespace rs::app

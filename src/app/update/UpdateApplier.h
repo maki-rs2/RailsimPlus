@@ -27,7 +27,8 @@ struct UpdateApplyOptions {
     // 空き容量の取得。空なら QueryFreeDiskBytes。
     std::function<std::optional<std::uint64_t>(const std::filesystem::path&)> queryFreeBytes;
     // 実行ファイルの起動(第1引数=実行ファイル、第2引数=作業フォルダ)。空なら LaunchProcess。
-    std::function<bool(const std::filesystem::path&, const std::filesystem::path&)> launchProcess;
+    // 第3引数に Win32 のエラーコードを返す。
+    std::function<bool(const std::filesystem::path&, const std::filesystem::path&, std::uint32_t&)> launchProcess;
     // リネームをやり直す前に呼ぶ。
     std::function<void()> onRenameRetry;
 };
@@ -47,18 +48,27 @@ enum class UpdateApplyStatus {
     RollbackIncomplete, // 失敗して戻そうとしたが、戻しきれなかった(マーカーは残る)
 };
 
-// 計画どおりに差し替える。失敗の理由は outError(英語の診断文言)。
+enum class UpdateResultKind {
+    Succeeded, ApplyFailed, RelaunchRolledBack, RollbackFailed, StartupRollbackFailed, StartupRelaunchFailed
+};
+
+struct UpdateResult {
+    UpdateResultKind kind = UpdateResultKind::Succeeded;
+    ErrorDetail detail;
+};
+
+// 計画どおりに差し替える。失敗した操作・対象・コードを outError に返す。
 UpdateApplyStatus ApplyUpdate(const UpdateApplyRequest& request, const UpdateApplyOptions& options,
-                              std::string& outError);
+                              ErrorDetail& outError);
 
 // マーカーの計画にある全ファイルを元に戻す。1ファイルが失敗しても残りを続ける。何度呼んでも同じ結果になる。
 // 全部戻せたらマーカーを rolledBack にして真を返す。戻しきれなかったときはマーカーをそのままにして偽。
 bool RollbackUpdate(const std::filesystem::path& installDirectory, UpdateMarker marker,
-                    const UpdateApplyOptions& options);
+                    const UpdateApplyOptions& options, ErrorDetail& outError);
 
 // 実行ファイルを起動する(options.launchProcess があればそれ、無ければ LaunchProcess)。
 bool LaunchExecutable(const std::filesystem::path& executable, const std::filesystem::path& workingDirectory,
-                      const UpdateApplyOptions& options);
+                      const UpdateApplyOptions& options, ErrorDetail& outError);
 
 // 計画にあるファイルの `.bak` `.new` `.failed` を消す。消せないものがあれば偽(失敗扱いにはせず、残るだけ)。
 bool CleanupUpdateFiles(const std::filesystem::path& installDirectory, const UpdatePlan& plan);

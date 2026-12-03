@@ -2,6 +2,7 @@
 // LayoutSession.cpp
 //
 #include "LayoutSession.h"
+#include "../locale/Localization.h"
 
 #include <algorithm>
 #include <numeric>
@@ -90,10 +91,10 @@ void CopyBackActiveScene(LayoutSession& session, const rs::editor::Editor& edito
     cache.manualScenery = std::move(manual);
 }
 
-std::string MakeNewSceneName(const std::vector<LayoutSceneCache>& scenes) {
+std::string MakeNewSceneName(const std::vector<LayoutSceneCache>& scenes, const Localization& localization) {
     size_t number = scenes.size() + 1;
     for (;;) {
-        const std::string name = "シーン(" + std::to_string(number) + ")";
+        const std::string name = ExpandLocalizedText(localization.Text("scene.name.automatic"), {{"{number}", std::to_string(number)}});
         bool used = false;
         for (const LayoutSceneCache& scene : scenes) {
             if (scene.name == name) { used = true; break; }
@@ -105,12 +106,12 @@ std::string MakeNewSceneName(const std::vector<LayoutSceneCache>& scenes) {
 
 void EnsureLayoutScene(LayoutSession& session, const rs::editor::Editor& editor,
                        const rs::world::SceneRegistry& registry, const CameraController& camera,
-                       const std::vector<ImportedWireSpan>& wireSpans) {
+                       const std::vector<ImportedWireSpan>& wireSpans, const Localization& localization) {
     if (!session.scenes.empty()) return;
     LayoutSceneCache cache;
     if (rs::world::GuidIsNil(session.liveSceneGuid)) session.liveSceneGuid = rs::world::GenerateGuid();
     cache.guid = session.liveSceneGuid;
-    cache.name = MakeNewSceneName(session.scenes);
+    cache.name = MakeNewSceneName(session.scenes, localization);
     session.scenes.push_back(std::move(cache));
     session.activeIndex = 0;
     CopyBackActiveScene(session, editor, registry, camera, &wireSpans);
@@ -118,20 +119,20 @@ void EnsureLayoutScene(LayoutSession& session, const rs::editor::Editor& editor,
 
 size_t SwitchLayoutScene(int direction, rs::editor::Editor& editor, rs::world::SceneRegistry& sceneRegistry,
                          CameraController& camera, std::vector<ImportedWireSpan>& importedWireSpans,
-                         LayoutSession& session) {
-    EnsureLayoutScene(session, editor, sceneRegistry, camera, importedWireSpans);
+                         LayoutSession& session, const Localization& localization) {
+    EnsureLayoutScene(session, editor, sceneRegistry, camera, importedWireSpans, localization);
 
     const long long n = static_cast<long long>(session.scenes.size());
     long long next = static_cast<long long>(session.activeIndex) + direction;
     next = ((next % n) + n) % n;  // ラップアラウンド(C++の%は負値を返しうるため補正)
     return SwitchLayoutSceneTo(static_cast<size_t>(next), editor, sceneRegistry, camera,
-                               importedWireSpans, session);
+                               importedWireSpans, session, localization);
 }
 
 size_t SwitchLayoutSceneTo(size_t nextIndex, rs::editor::Editor& editor, rs::world::SceneRegistry& sceneRegistry,
                            CameraController& camera, std::vector<ImportedWireSpan>& importedWireSpans,
-                           LayoutSession& session) {
-    EnsureLayoutScene(session, editor, sceneRegistry, camera, importedWireSpans);
+                           LayoutSession& session, const Localization& localization) {
+    EnsureLayoutScene(session, editor, sceneRegistry, camera, importedWireSpans, localization);
     if (nextIndex >= session.scenes.size() || nextIndex == session.activeIndex) return session.activeIndex;
 
     WriteBackActiveScene(session, editor, sceneRegistry, camera, &importedWireSpans);
@@ -164,8 +165,8 @@ void RemapSessionSceneIndices(LayoutSession& session, rs::world::SceneRegistry& 
 
 bool RenameLayoutScene(size_t index, const std::string& name, rs::editor::Editor& editor,
                        rs::world::SceneRegistry& registry, CameraController& camera,
-                       std::vector<ImportedWireSpan>& wireSpans, LayoutSession& session) {
-    EnsureLayoutScene(session, editor, registry, camera, wireSpans);
+                       std::vector<ImportedWireSpan>& wireSpans, LayoutSession& session, const Localization& localization) {
+    EnsureLayoutScene(session, editor, registry, camera, wireSpans, localization);
     if (name.empty() || index >= session.scenes.size()) return false;
     if (session.scenes[index].name == name) return false;
     session.scenes[index].name = name;
@@ -174,15 +175,15 @@ bool RenameLayoutScene(size_t index, const std::string& name, rs::editor::Editor
 
 bool AddLayoutScene(const std::string& surfaceFolderUtf8, rs::editor::Editor& editor,
                     rs::world::SceneRegistry& registry, CameraController& camera,
-                    std::vector<ImportedWireSpan>& wireSpans, LayoutSession& session) {
+                    std::vector<ImportedWireSpan>& wireSpans, LayoutSession& session, const Localization& localization) {
     if (surfaceFolderUtf8.empty()) return false;
     // ライブ状態だけのセッションは、まずライブのSceneをキャッシュにして残す。
-    EnsureLayoutScene(session, editor, registry, camera, wireSpans);
+    EnsureLayoutScene(session, editor, registry, camera, wireSpans, localization);
     // 現在のSceneのライブ状態をキャッシュへ戻してから末尾へ足す(切替側で二重に書き戻さない)。
     WriteBackActiveScene(session, editor, registry, camera, &wireSpans);
     LayoutSceneCache newScene;
     newScene.guid = rs::world::GenerateGuid();
-    newScene.name = MakeNewSceneName(session.scenes);
+    newScene.name = MakeNewSceneName(session.scenes, localization);
     // 配置物のguidをシーンごとに一意にして、他のSceneの配置物と衝突させない。
     newScene.manualScenery = MakeSurfaceEntitiesFromFolder(surfaceFolderUtf8, "Surface",
                                                            rs::world::GuidToHex(newScene.guid));
@@ -194,8 +195,8 @@ bool AddLayoutScene(const std::string& surfaceFolderUtf8, rs::editor::Editor& ed
 
 bool SetLayoutSceneEnv(size_t index, const std::string& envPlugin, const std::string& envFolderUtf8,
                        rs::editor::Editor& editor, rs::world::SceneRegistry& registry, CameraController& camera,
-                       std::vector<ImportedWireSpan>& wireSpans, LayoutSession& session) {
-    EnsureLayoutScene(session, editor, registry, camera, wireSpans);
+                       std::vector<ImportedWireSpan>& wireSpans, LayoutSession& session, const Localization& localization) {
+    EnsureLayoutScene(session, editor, registry, camera, wireSpans, localization);
     if (index >= session.scenes.size()) return false;
     LayoutSceneCache& scene = session.scenes[index];
     if (scene.envPlugin == envPlugin) return false;
@@ -206,8 +207,8 @@ bool SetLayoutSceneEnv(size_t index, const std::string& envPlugin, const std::st
 
 std::vector<size_t> ReorderLayoutScene(size_t source, size_t destination, rs::editor::Editor& editor,
                                       rs::world::SceneRegistry& registry, CameraController& camera,
-                                      std::vector<ImportedWireSpan>& wireSpans, LayoutSession& session) {
-    EnsureLayoutScene(session, editor, registry, camera, wireSpans);
+                                      std::vector<ImportedWireSpan>& wireSpans, LayoutSession& session, const Localization& localization) {
+    EnsureLayoutScene(session, editor, registry, camera, wireSpans, localization);
     const size_t count = session.scenes.size();
     if (source >= count || destination >= count || source == destination) return {};
     std::vector<size_t> order(count);

@@ -27,8 +27,9 @@ namespace rs::app::plugin_browser {
 using LayingPreviewKey = std::uint64_t;
 
 // フォルダの列から、合成のキーを作る。定義ファイルの更新時刻を調べるので、毎フレームは呼ばず、
-// フォルダの列か読込結果の世代が変わったときだけ呼ぶこと。
-LayingPreviewKey MakeLayingPreviewKey(const std::vector<std::string>& folders);
+// フォルダの列・読込結果の世代・本数・間隔が変わったときだけ呼ぶこと。
+LayingPreviewKey MakeLayingPreviewKey(const std::vector<std::string>& folders, int trackCount = 1,
+                                    float trackSpacing = 4.0f);
 
 // RmlUiのテクスチャの名前。画像の番号と相互に変換する。名前でなければ nullopt。
 std::string MakeLayingImageName(std::uint64_t imageNumber);
@@ -41,7 +42,7 @@ class LayingSetPreviewStore {
 public:
     explicit LayingSetPreviewStore(std::size_t maxCached = kMaxCachedLayingPreviews) : maxCached_(maxCached) {}
 
-    // いま出したい合成を渡す。request は layingFolders・layingHeights だけ埋めておく
+    // いま出したい合成を渡す。request は layingFolders・layingHeights・本数・間隔を埋めておく
     // (種類・通し番号はここで決める)。
     //   - 今出している画像と同じキー: 何もしない
     //   - LRUにある: すぐ切り替える

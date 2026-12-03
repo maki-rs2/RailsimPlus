@@ -186,7 +186,7 @@ bool BeginPlan(const TrackGraph& graph, const NodePoseChange& primary,
     isCenterline = NodeHasCenterlineEdge(graph, nodeGuid);
     if (isCenterline ? !IsCenterlineNodeMovable(graph, nodeGuid)
                      : !CanMovePlainNode(graph, nodeGuid)) {
-        error = "このノードは動かせない";
+        error = "editor.node.cannot_move";
         return false;
     }
     state.graph = &graph;
@@ -194,7 +194,7 @@ bool BeginPlan(const TrackGraph& graph, const NodePoseChange& primary,
     if (isCenterline) {
         std::vector<NodePoseChange> followers;
         if (!PlanCenterlineMemberFollow(graph, nodeGuid, primary, followers)) {
-            error = "中心線のメンバーを追従させられない";
+            error = "editor.node.centerline_follow_failed";
             return false;
         }
         for (const NodePoseChange& follower : followers) state.Add(follower);
@@ -213,11 +213,11 @@ NodeDragPlan PlanNodeMove(const TrackGraph& graph, const Guid& nodeGuid, const V
     Vec3 newPos = requestedPos;
     newPos.y = std::clamp(newPos.y, kMinNodeElevationM, kMaxNodeElevationM);
     const auto nit = graph.nodes.find(nodeGuid);
-    if (nit == graph.nodes.end()) return Fail("ノードが無い");
+    if (nit == graph.nodes.end()) return Fail("editor.node.missing");
     const TrackNode& node = nit->second;
     Vec3 tangent = node.tangent;
     if (node.links.size() == 1 && !TerminusTangent(graph, nodeGuid, node, newPos, tangent))
-        return Fail("曲線が急すぎる(半径が最小半径未満)");
+        return Fail("editor.node.radius_too_small");
 
     PlanState state;
     bool isCenterline = false;
@@ -231,7 +231,7 @@ NodeDragPlan PlanNodeMove(const TrackGraph& graph, const Guid& nodeGuid, const V
 
 NodeDragPlan PlanNodeElevation(const TrackGraph& graph, const Guid& nodeGuid, float elevation) {
     const auto nit = graph.nodes.find(nodeGuid);
-    if (nit == graph.nodes.end()) return Fail("ノードが無い");
+    if (nit == graph.nodes.end()) return Fail("editor.node.missing");
     const TrackNode& node = nit->second;
     Vec3 newPos = node.pos;
     newPos.y = std::clamp(elevation, kMinNodeElevationM, kMaxNodeElevationM);
@@ -255,9 +255,9 @@ NodeDragPlan PlanNodeElevation(const TrackGraph& graph, const Guid& nodeGuid, fl
 NodeDragPlan PlanNodeTangent(const TrackGraph& graph, const Guid& nodeGuid,
                                const Vec3& newTangent) {
     const auto nit = graph.nodes.find(nodeGuid);
-    if (nit == graph.nodes.end()) return Fail("ノードが無い");
+    if (nit == graph.nodes.end()) return Fail("editor.node.missing");
     const TrackNode& node = nit->second;
-    if (node.links.empty() || node.links.size() > 2) return Fail("孤立・分岐ノードの接線は変えられない");
+    if (node.links.empty() || node.links.size() > 2) return Fail("editor.node.tangent_locked");
 
     PlanState state;
     bool isCenterline = false;

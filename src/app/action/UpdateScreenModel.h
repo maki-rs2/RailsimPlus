@@ -65,4 +65,8 @@ std::optional<UpdateToast> BuildUpdateToast(const Localization& localization, co
 // 画面の分岐(RML)と、イベントの処理が共有するボタンの名前。
 std::string_view UpdateButtonName(UpdateButton button);
 
+struct UpdateResult;
+// 成功時は空文字列。失敗時は本文の次の行に詳細を付ける。
+std::string UpdateFailureMessage(const UpdateResult& result, const Localization& localization);
+
 } // namespace rs::app

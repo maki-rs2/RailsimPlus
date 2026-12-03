@@ -30,19 +30,19 @@ std::optional<Rs2TrainRestore> BuildRs2TrainRestore(
     const std::string& groupName, std::vector<rs::core::LayoutWarning>& warnings) {
     if (!runState.present) return std::nullopt;
     if (runState.state == kStateBraking) {
-        warnings.push_back({"停車前の減速状態を復元できません", "列車「" + groupName + "」: State=1", false});
+        warnings.push_back({"layout.warning.train.braking_restore_failed", rs::core::LayoutWarningSubject("train_named", groupName) + ": State=1", false});
         return std::nullopt;
     }
     if (!IsStoppedRunState(runState)) return std::nullopt;
 
     rs::world::Guid platformId = rs::world::NilGuid();
     if (platform == nullptr) {
-        warnings.push_back({"停車中の列車の番線が見つかりません", "列車「" + groupName + "」", false});
+        warnings.push_back({"layout.warning.train.stopped_platform_missing", rs::core::LayoutWarningSubject("train_named", groupName), false});
     } else {
         platformId = platform->id;
         // ドアを開ける指定は、番線の指定から減速開始時に入る。食い違うなら番線の特定を疑う。
         if (RunStateOpensAnyDoor(runState) != platform->OpensAnyDoor()) {
-            warnings.push_back({"ドアの状態が番線の設定と合いません", "列車「" + groupName + "」 / 番線「" + platform->name + "」", false});
+            warnings.push_back({"layout.warning.train.door_state_mismatch", rs::core::LayoutWarningSubject("train_named", groupName) + " / " + rs::core::LayoutWarningSubject("platform_named", platform->name), false});
         }
     }
 

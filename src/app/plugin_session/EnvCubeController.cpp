@@ -57,7 +57,7 @@ EnvCubeController::Result EnvCubeController::Load(const Request& request, std::s
         result.photoStats = rs::render::ComputeEnvPhotoStats(result.images.specular);
         result.photoStatsMs = ElapsedMs(statsStart);
     }
-    if (result.error.empty() && stopToken.stop_requested()) result.error = "キャンセルされました";
+    if (result.error.empty() && stopToken.stop_requested()) result.error = "Cancelled";
     return result;
 }
 

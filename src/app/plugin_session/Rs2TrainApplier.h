@@ -14,6 +14,7 @@
 #include "../../plugins/layout/Rs2Import.h"
 #include "../../plugins/layout/Rs2Types.h"
 #include "../../world/alignment/WarpLinkTable.h"
+#include "../../world/alignment/TrackPosition.h"
 #include "../../world/scene/SceneEntity.h"
 #include "RslRuntimeState.h"
 
@@ -30,6 +31,11 @@ struct TrainSpeedSeed {
     TrainId trainId;
     double targetKmh = 0.0;
     double currentKmh = 0.0;
+};
+
+struct TrainPointSeekSeed {
+    TrainId trainId;
+    rs::world::NodeSlotOverride decisions;
 };
 
 class PluginSelector;
@@ -76,6 +82,7 @@ Rs2TrainApplyResult ApplyRs2TrainGroups(const rs::legacy_layout::Rs2Layout& layo
                                         std::vector<TrainId>* placedTrainIds = nullptr,
                                         std::vector<TrainSpeedSeed>* speedSeeds = nullptr,
                                         rs::world::TrainTagRegistry* trainFormationLinks = nullptr,
-                                        const Rs2TrainRestoreContext& restoreContext = {});
+                                        const Rs2TrainRestoreContext& restoreContext = {},
+                                        std::vector<TrainPointSeekSeed>* pointSeekSeeds = nullptr);
 
 } // namespace rs::app

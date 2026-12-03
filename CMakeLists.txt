@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.28)
 
-project(RailsimPlus VERSION 0.1.2 LANGUAGES CXX)
+project(RailsimPlus VERSION 0.1.3 LANGUAGES CXX)
 
 # アイコンなどのリソース(.rc)を使うのはWindowsだけ。Linuxには RC コンパイラが無く、project() に書くと構成で止まる。
 if(WIN32)
@@ -517,6 +517,7 @@ add_library(RailsimPlusCore STATIC
     src/plugins/load/PluginPaths.cpp
     src/plugins/load/ProfileMaterial.cpp
     src/plugins/load/PluginHeaderRead.cpp
+    src/plugins/load/ModelFolderPbrScan.cpp
     src/plugins/load/EnvPluginLoad.cpp
     src/plugins/load/PierMeshBuilder.cpp
     src/plugins/load/PierShaftMeshBuilder.cpp
@@ -820,6 +821,7 @@ add_library(RailsimPlusCore STATIC
     src/app/plugin_browser/BrowserTuning.cpp
     src/app/plugin_browser/PluginCatalog.cpp
     src/app/plugin_browser/PluginCatalogScanner.cpp
+    src/app/plugin_browser/PluginCatalogDiskCache.cpp
     src/app/plugin_browser/PluginBrowserState.cpp
     src/app/plugin_browser/PluginTreeIndex.cpp
     src/app/plugin_browser/PluginTreeConfigSource.cpp
@@ -875,6 +877,7 @@ add_library(RailsimPlusCore STATIC
     src/app/workspace/RailLabelHoverTuning.cpp
     src/app/workspace/RailLabelPresentation.cpp
     src/app/workspace/WorkspaceShell.cpp
+    src/app/workspace/StartupScreen.cpp
     src/app/workspace/HelpWindowPresentation.cpp
     src/app/workspace/GameSettingsPresentation.cpp
     src/app/workspace/InputSettingsPresentation.cpp
@@ -957,6 +960,7 @@ add_library(RailsimPlusCore STATIC
     src/app/audio/UiSoundPlayer.cpp
     src/app/action/PluginBrowserCardSizeAction.cpp
     src/app/action/PluginRootAction.cpp
+    src/app/action/ErrorDetail.cpp
     src/app/action/LayoutActionResult.cpp
     # アプリ層のうちテストからも使うもの。アプリとテストで二重にコンパイルしないよう、ここに置く
     src/app/plugin_browser/LayingSetPreviewStore.cpp
@@ -1040,6 +1044,9 @@ target_include_directories(RailsimPlusCore PUBLIC ${RS_EMBEDDED_CONFIG_DIR})
 target_include_directories(RailsimPlusCore PRIVATE ${RS_EMBEDDED_ASSET_DIR})
 target_compile_definitions(RailsimPlusCore PRIVATE $<$<CONFIG:Debug>:RS_ASSETS_FROM_DISK>)
 target_sources(RailsimPlusCore PRIVATE ${RS_EMBEDDED_HEADERS})
+# 埋め込みヘッダーだけを作る入口。clang-tidy 用のコンパイルDB(build-lint/)は、これを作っておかないと
+# Embedded*.h を include する翻訳単位が解析できない(tools/Lint.py --setup が呼ぶ)。
+add_custom_target(RailsimPlusEmbeddedHeaders DEPENDS ${RS_EMBEDDED_HEADERS})
 target_link_libraries(RailsimPlusCore PUBLIC d3d12 dxgi d3dcompiler windowscodecs dxcompiler ole32 uuid version winhttp bcrypt shell32
     nlohmann_json::nlohmann_json
     spdlog::spdlog
@@ -1070,6 +1077,7 @@ add_executable(RailsimPlus
     src/app/entry/main.cpp
     src/app/entry/LogSetup.cpp
     src/app/entry/AppRuntime.cpp
+    src/app/entry/StartupFailureInjection.cpp
     src/app/entry/AppRuntimeShutdown.cpp
     src/app/entry/FramePacer.cpp
     src/app/entry/OpenedPlugin.cpp
@@ -1130,6 +1138,7 @@ add_executable(RailsimPlus
     src/app/rmlui/RmlUiWindowResize.cpp
     src/app/rmlui/RmlUiTheme.cpp
     src/app/rmlui/RmlUiWorkspaceView.cpp
+    src/app/rmlui/RmlUiLocalizedText.cpp
     src/app/rmlui/RmlUiWorkspaceViewActions.cpp
     src/app/rmlui/RmlUiWorkspaceViewInput.cpp
     src/app/rmlui/RmlUiToastView.cpp
@@ -1231,6 +1240,7 @@ add_executable(RailsimPlus
     src/app/ui/ViewportSceneryInstances.cpp
     src/app/ui/ViewportPierBatchPlan.cpp
     src/app/entry/MainWindow.cpp
+    src/app/entry/MainWindowDragCursor.cpp
     src/app/diagnostics/PluginTools.cpp
     src/app/diagnostics/CompatScan.cpp
     src/app/diagnostics/LayoutDigest.cpp
@@ -1358,6 +1368,7 @@ add_executable(RailsimPlusTests
     tests/UpdateCheckerTests.cpp
     tests/UpdateMarkerTests.cpp
     tests/UpdateApplierTests.cpp
+    tests/UpdateRestartTests.cpp
     tests/UpdateDownloaderTests.cpp
     tests/PlatformFileTests.cpp
     tests/RuntimeSettingOverridesTests.cpp
@@ -1488,7 +1499,7 @@ add_executable(RailsimPlusTests
 )
 target_link_libraries(RailsimPlusTests PRIVATE RailsimPlusCore Catch2::Catch2WithMain)
 target_sources(RailsimPlusTests PRIVATE src/app/rmlui/RmlUiFileInterface.cpp
-    src/app/rmlui/RmlUiSystemInterface.cpp src/platform/font/UiFont.cpp)
+    src/app/rmlui/RmlUiSystemInterface.cpp src/app/rmlui/RmlUiLocalizedText.cpp src/platform/font/UiFont.cpp)
 target_include_directories(RailsimPlusTests PRIVATE ${RS_EMBEDDED_ASSET_DIR})
 target_link_libraries(RailsimPlusTests PRIVATE RmlUi::Core Freetype::Freetype imm32)
 rs_link_embedded_assets(RailsimPlusTests)
@@ -1498,7 +1509,7 @@ target_compile_definitions(RailsimPlusTests PRIVATE UNICODE _UNICODE NOMINMAX WI
 target_compile_definitions(RailsimPlusTests PRIVATE
     RS_TEST_DATA_DEFAULT="${CMAKE_CURRENT_SOURCE_DIR}/../Railsim_test")
 if(MSVC)
-    target_compile_options(RailsimPlusTests PRIVATE /W4 /utf-8)
+    target_compile_options(RailsimPlusTests PRIVATE /W4 /utf-8 /bigobj)
 endif()
 add_test(NAME RailsimPlusTests COMMAND RailsimPlusTests)
 endif()

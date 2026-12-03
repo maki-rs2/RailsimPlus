@@ -4,12 +4,8 @@ namespace rs::legacy_layout {
 
 TemplateWriteResult WriteTrainGroupTemplate(const TrainGroupTemplateDef& def) {
     TemplateWriteResult result;
-    for (const TrainTemplateEntry& train : def.trains) {
-        if (!IsWritableTemplateString(train.trainPlugin)) {
-            result.badField = "TrainPlugin";
-            return result;
-        }
-    }
+    for (std::size_t index = 0; index < def.trains.size(); ++index)
+        if (!CheckTemplateField(result, def.trains[index].trainPlugin, "TrainPlugin", index)) return result;
 
     std::string& out = result.text;
     out += "DatafileHeader{\r\n"

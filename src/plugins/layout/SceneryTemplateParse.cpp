@@ -18,7 +18,7 @@ SceneryTemplateParseResult ParseSceneryTemplateFile(const std::string& pathUtf8,
     rs::legacy_pi::Diagnostics diagnostics;
     const rs::legacy_pi::PiDocument document = rs::legacy_pi::ParseFile(path.wstring(), diagnostics);
     if (diagnostics.HasErrors()) {
-        result.warnings.push_back({"ファイルを読み取れません", pathUtf8, true});
+        result.warnings.push_back({"layout.warning.file.unreadable", pathUtf8, true});
         return result;
     }
     result.def = ParseSceneryTemplate(document, result.warnings);

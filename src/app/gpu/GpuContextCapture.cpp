@@ -23,6 +23,10 @@ void GpuContext::RecordCaptureCopy(ID3D12GraphicsCommandList* cmdList) {
     UINT64 totalBytes = 0;
     device_->GetCopyableFootprints(&bbDesc, 0, 1, 0, &captureLayout_, nullptr, nullptr,
                                    &totalBytes);
+    captured_.result.bytes = totalBytes;
+    captured_.result.width = captureLayout_.Footprint.Width;
+    captured_.result.height = captureLayout_.Footprint.Height;
+    captured_.result.rowPitch = captureLayout_.Footprint.RowPitch;
     D3D12_HEAP_PROPERTIES hp = {};
     hp.Type = D3D12_HEAP_TYPE_READBACK;
     D3D12_RESOURCE_DESC rd = {};
@@ -33,9 +37,14 @@ void GpuContext::RecordCaptureCopy(ID3D12GraphicsCommandList* cmdList) {
     rd.MipLevels = 1;
     rd.SampleDesc.Count = 1;
     rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-    if (FAILED(device_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd,
-                                                D3D12_RESOURCE_STATE_COMMON, nullptr,
-                                                IID_PPV_ARGS(&captureBuf_)))) {
+    // READBACKヒープのリソースはCOPY_DESTで作る決まり。COMMONを受け付けないランタイムでは作成に失敗する
+    const HRESULT hr = device_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd,
+                                                        D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+                                                        IID_PPV_ARGS(&captureBuf_));
+    if (FAILED(hr)) {
+        captured_.result.status = BackBufferCaptureStatus::CreateFailed;
+        captured_.result.code = hr;
+        spdlog::error("[capture] 読み戻しバッファを作れませんでした(hr=0x{:08X})", static_cast<unsigned>(hr));
         captureBuf_.Reset();
         return;
     }
@@ -69,20 +78,19 @@ void GpuContext::ReadBackCapture() {
     captureRequested_ = false;
     if (!captureBuf_) return; // 記録されなかった(captured_は無効のまま)
     WaitForGpu(); // コピー完了を待たないとMapした内容が不定になる
-    captured_ = CapturedFrame{};
     void* mapped = nullptr;
     D3D12_RANGE readRange = {0, SIZE_T(captureLayout_.Footprint.RowPitch) *
                                     captureLayout_.Footprint.Height};
-    if (SUCCEEDED(captureBuf_->Map(0, &readRange, &mapped))) {
+    const HRESULT hr = captureBuf_->Map(0, &readRange, &mapped);
+    if (SUCCEEDED(hr)) {
         const uint8_t* src = static_cast<const uint8_t*>(mapped);
-        captured_.width = captureLayout_.Footprint.Width;
-        captured_.height = captureLayout_.Footprint.Height;
-        captured_.rowPitch = captureLayout_.Footprint.RowPitch;
         captured_.pixels.assign(src, src + readRange.End);
-        captured_.valid = true;
+        captured_.result.status = BackBufferCaptureStatus::Ready;
         D3D12_RANGE noWrite = {0, 0};
         captureBuf_->Unmap(0, &noWrite);
     } else {
+        captured_.result.status = BackBufferCaptureStatus::MapFailed;
+        captured_.result.code = hr;
         spdlog::error("[capture] 読み戻しバッファのMapに失敗しました");
     }
     captureBuf_.Reset();

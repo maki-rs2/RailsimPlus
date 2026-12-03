@@ -4,8 +4,27 @@
 #include <cmath>
 #include <cstdio>
 
+#include "../locale/Localization.h"
+
 namespace rs::app::workspace {
 namespace {
+
+struct PointHandText {
+    int hand;
+    bool random;
+    const char* value;
+    const char* labelKey;
+};
+
+constexpr std::array<PointHandText, 3> kPointHandTexts = {{
+    {0, false, "left", "common.left"},
+    {1, false, "right", "common.right"},
+    {0, true, "random", "workspace.dia.random"},
+}};
+
+const PointHandText& PointHandTextOf(int hand, bool random) {
+    return random ? kPointHandTexts.back() : kPointHandTexts[hand == 0 ? 0 : 1];
+}
 
 std::string_view Trim(std::string_view text) {
     while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) text.remove_prefix(1);
@@ -21,20 +40,15 @@ bool ParseInt(std::string_view text, int& out) {
 
 } // namespace
 
-std::string DiaRunInfoFieldLabel(rs::world::RunInfoChange::Field field) {
+std::string DiaRunInfoFieldLabel(const Localization& localization, rs::world::RunInfoChange::Field field) {
     for (const DiaRunInfoFieldName& name : kDiaRunInfoFieldNames) {
-        if (name.key == static_cast<int>(field)) return name.label;
+        if (name.key == static_cast<int>(field)) return localization.Text(name.labelKey);
     }
     return {};
 }
 
-const char* DiaActionLabel(rs::world::DiaAction action) {
-    switch (action) {
-    case rs::world::DiaAction::Stop: return "停車";
-    case rs::world::DiaAction::Reverse: return "折返";
-    case rs::world::DiaAction::Pass: return "通過";
-    }
-    return "停車";
+std::string DiaActionLabel(const Localization& localization, rs::world::DiaAction action) {
+    return localization.Text("workspace.dia." + std::string(rs::world::DiaActionKey(action)));
 }
 
 std::string FormatDiaTime(const rs::world::DiaTimeOfDay& time) {
@@ -83,24 +97,22 @@ bool ParseDiaSeconds(std::string_view text, double& out) {
     return true;
 }
 
-std::string FormatPointHand(int hand, bool random) {
-    if (random) return "ランダム";
-    return hand == 0 ? "左" : "右";
+std::string FormatPointHand(const Localization& localization, int hand, bool random) {
+    return localization.Text(PointHandTextOf(hand, random).labelKey);
+}
+
+std::string PointHandValue(int hand, bool random) {
+    return PointHandTextOf(hand, random).value;
 }
 
 bool ParsePointHand(std::string_view text, int& hand, bool& random) {
-    if (text == "左") {
-        hand = 0;
-        random = false;
-    } else if (text == "右") {
-        hand = 1;
-        random = false;
-    } else if (text == "ランダム") {
-        random = true;
-    } else {
-        return false;
+    for (const PointHandText& entry : kPointHandTexts) {
+        if (text != entry.value) continue;
+        if (!entry.random) hand = entry.hand;
+        random = entry.random;
+        return true;
     }
-    return true;
+    return false;
 }
 
 } // namespace rs::app::workspace

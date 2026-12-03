@@ -67,8 +67,8 @@ bool SetupSceneInstanceSmoke(App& app, CameraController& camera,
     for (int gy = 0; gy < gridSide && placed < clampedCount; ++gy) {
         for (int gx = 0; gx < gridSide && placed < clampedCount; ++gx) {
             const rs::core::Mat4 world = rs::core::MakeTranslation(
-                smokeView.target[0] + (gx - gridSide * 0.5f) * spacing, smokeView.target[1],
-                smokeView.target[2] + (gy - gridSide * 0.5f) * spacing);
+                smokeView.target[0] + (static_cast<float>(gx) - static_cast<float>(gridSide) * 0.5f) * spacing, smokeView.target[1],
+                smokeView.target[2] + (static_cast<float>(gy) - static_cast<float>(gridSide) * 0.5f) * spacing);
             app.InstanceBatches().AddInstance(folderUtf8, world.m);
             ++placed;
         }
@@ -134,8 +134,8 @@ bool SetupSceneInstanceSmokeBatch(App& app, CameraController& camera,
         }
 
         const int ex = int(i) % outerSide, ey = int(i) / outerSide;
-        const float bandX = smokeView.target[0] + (ex - outerSide * 0.5f) * outerSpacing;
-        const float bandZ = smokeView.target[2] + (ey - outerSide * 0.5f) * outerSpacing;
+        const float bandX = smokeView.target[0] + (static_cast<float>(ex) - static_cast<float>(outerSide) * 0.5f) * outerSpacing;
+        const float bandZ = smokeView.target[2] + (static_cast<float>(ey) - static_cast<float>(outerSide) * 0.5f) * outerSpacing;
 
         const int clampedCount = std::max(1, count);
         const int innerSide = int(std::ceil(std::sqrt(double(clampedCount))));
@@ -143,8 +143,8 @@ bool SetupSceneInstanceSmokeBatch(App& app, CameraController& camera,
         for (int gy = 0; gy < innerSide && placed < clampedCount; ++gy) {
             for (int gx = 0; gx < innerSide && placed < clampedCount; ++gx) {
                 const rs::core::Mat4 world = rs::core::MakeTranslation(
-                    bandX + (gx - innerSide * 0.5f) * innerSpacing, smokeView.target[1],
-                    bandZ + (gy - innerSide * 0.5f) * innerSpacing);
+                    bandX + (static_cast<float>(gx) - static_cast<float>(innerSide) * 0.5f) * innerSpacing, smokeView.target[1],
+                    bandZ + (static_cast<float>(gy) - static_cast<float>(innerSide) * 0.5f) * innerSpacing);
                 app.InstanceBatches().AddInstance(folderUtf8, world.m);
                 ++placed;
             }

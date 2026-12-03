@@ -1,4 +1,7 @@
 {
+  "listRowHeightDp": 32,
+  "listIconSizeDp": 24,
+  "listIndentDp": 16,
   "railThumbnailLengthM": 9.0,
   "girderThumbnailLengthM": 40.0,
   "lineThumbnailLengthM": 8.0,
@@ -13,8 +16,8 @@
   "trainPhotoShortLengthM": 60,
   "trainPhotoLongLengthM": 300,
   "trainPhotoLongAzimuthDeg": 5,
-  "trainPhotoFrontHeightRatio": 0.6,
+  "trainPhotoFrontHeightRatio": 0.45,
   "trainPhotoSideMargin": 0.08,
   "trainPhotoFrontCenterY": 0.04,
-  "trainPhotoMaxDistanceM": 150
+  "trainPhotoMaxDistanceM": 250
 }

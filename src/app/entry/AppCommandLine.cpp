@@ -10,9 +10,11 @@
 
 #include <cstdio>
 #include <filesystem>
+#include <string>
 #include <string_view>
 #include <vector>
 
+#include "../action/GameSettingsScreenModel.h"
 #include "../../platform/text/AsciiCase.h"
 #include "../../platform/text/Encoding.h"
 
@@ -126,9 +128,13 @@ AppCommandLine ParseCommandLine(int argc, char** argv) {
                  "--profile-framesの記録を、読込の開始から始める(助走を待たない。読込直後の引っかかりを見るとき)");
     app.add_flag("--profile-fixed-step", result.profileFixedStep,
                  "--profile-framesの時間の刻みを1/60秒に固定する(既定は実時間。固定すると毎回同じtick数になる)");
-    app.add_option("--profile-mode", result.profileModeName,
-                   "--profile-framesと併用: 読込が落ち着いたら、下部バーのボタンと同じ経路でこの作業モードへ入ってから"
-                   "助走と記録をする(Rail/Train/Signal/Dia/Scenery/Terrain、大文字小文字は問わない)");
+    app.add_option("--screen", result.screenName,
+                   "読込が落ち着いたら、下部バーのボタンと同じ経路でこの画面へ入る(" +
+                       rs::app::workspace::StartupScreenNameList() +
+                       "。大文字小文字は問わない)。--profile-framesと併用すると、入ってから助走と記録をする");
+    app.add_option("--train-view", result.trainViewName,
+                   "読込が落ち着いたら、アクティブSceneの最初の列車を画面の操作と同じ経路で見る"
+                   "(cabin=運転台視点、follow=列車一覧のダブルクリックと同じ追従)");
     app.add_option("--save-layout", result.saveLayoutPath,
                    "スモーク終了時に現在のレイアウトを .rsl として保存する");
     app.add_option("--layout-digest", result.layoutDigestPath,
@@ -138,6 +144,8 @@ AppCommandLine ParseCommandLine(int argc, char** argv) {
                    "\"名前=値\"または\"添字=値\"(添字は定義順の0始まり)。複数指定可");
     app.add_option("--setting", result.settingOverrides,
                    "起動時の描画設定を上書きする(key=value)。複数指定可。設定ファイルには保存しない");
+    app.add_option("--language", result.languageCode,
+                   "起動時の表示言語を上書きする(ja・en)。設定ファイルには保存しない");
     app.add_option("--switch-flip-smoke", result.switchFlipSmokeFrames,
                    "--openlayoutと併用: N フレーム描画する間にスロット経路のSceneryエンティティの"
                    "スイッチ値を複数回変更し、スイッチ変更→スロット再利用経路をヘッドレスで"
@@ -191,8 +199,8 @@ AppCommandLine ParseCommandLine(int argc, char** argv) {
 
     // 計測のオプションの組み合わせ。起動するだけの計測は、刻みと終わる時期を自分で決めるので、
     // スモーク(同じく自分で決める)とは一緒に使えない。
-    const auto reject = [&result](const char* message) {
-        std::fprintf(stderr, "%s\n", message);
+    const auto reject = [&result](const std::string& message) {
+        std::fprintf(stderr, "%s\n", message.c_str());
         result.shouldExit = true;
         result.exitCode = 2;
     };
@@ -203,13 +211,31 @@ AppCommandLine ParseCommandLine(int argc, char** argv) {
         reject("--profile-frames には --openlayout でレイアウトを指定してください");
     } else if (result.profileFrames > 0 && otherSmoke) {
         reject("--profile-frames はスモーク(--smoke など)と一緒には使えません");
-    } else if ((result.profileFromLoad || result.profileFixedStep || !result.profileModeName.empty()) &&
-               result.profileFrames <= 0) {
-        reject("--profile-from-load・--profile-fixed-step・--profile-mode は --profile-frames と一緒に指定してください");
-    } else if (!result.profileModeName.empty()) {
-        result.profileMode = magic_enum::enum_cast<rs::app::workspace::WorkMode>(
-            result.profileModeName, magic_enum::case_insensitive);
-        if (!result.profileMode.has_value()) reject("--profile-mode の作業モード名が違います(Rail/Train/Signal/Dia/Scenery/Terrain)");
+    } else if ((result.profileFromLoad || result.profileFixedStep) && result.profileFrames <= 0) {
+        reject("--profile-from-load・--profile-fixed-step は --profile-frames と一緒に指定してください");
+    }
+    if (!result.languageCode.empty() && !result.shouldExit) {
+        Language language = Language::Japanese;
+        if (FindLanguageByKey(result.languageCode, language)) {
+            result.language = language;
+        } else {
+            reject("--language には ja か en を指定してください");
+        }
+    }
+    if (!result.screenName.empty() && !result.shouldExit) {
+        result.startupScreen = rs::app::workspace::ParseStartupScreen(result.screenName);
+        if (!result.startupScreen.has_value()) {
+            reject("--screen の画面名が違います(" + rs::app::workspace::StartupScreenNameList() + ")");
+        }
+    }
+    if (!result.trainViewName.empty() && !result.shouldExit) {
+        if (result.trainViewName == "cabin") {
+            result.startupTrainView = AppCommandLine::StartupTrainView::Cabin;
+        } else if (result.trainViewName == "follow") {
+            result.startupTrainView = AppCommandLine::StartupTrainView::Follow;
+        } else {
+            reject("--train-view には cabin か follow を指定してください");
+        }
     }
     if (result.shouldExit) return result;
 

@@ -2,13 +2,12 @@
 // MainWindow.cpp - MainWindow の実装(main.cppから分離)
 //
 #include "MainWindow.h"
-
 #include <windowsx.h>
 #include <dwmapi.h>
-
 #include <spdlog/spdlog.h>
-
 #include "AppIconResource.h"
+#include "../locale/Localization.h"
+#include "../../platform/text/Encoding.h"
 #include "../gpu/App.h"
 #include "../rmlui/RmlUiIntegration.h"
 
@@ -44,7 +43,7 @@ void MainWindow::ApplyTitleBarTheme() {
 
 MainWindow* MainWindow::s_instance = nullptr;
 
-bool MainWindow::Create(CameraController& camera, bool viewerMode, UINT width, UINT height) {
+bool MainWindow::Create(CameraController& camera, bool viewerMode, UINT width, UINT height, const Localization& localization) {
     camera_ = &camera;
     width_ = width;
     height_ = height;
@@ -65,9 +64,10 @@ bool MainWindow::Create(CameraController& camera, bool viewerMode, UINT width, U
 
     RECT wr = {0, 0, LONG(width), LONG(height)};
     AdjustWindowRect(&wr, WS_OVERLAPPEDWINDOW, FALSE);
+    const std::wstring title = rs::platform_text::Utf8ToWide(localization.Text(
+        viewerMode ? "app.window.viewer_title" : "app.window.title"));
     hwnd_ = CreateWindowExW(0, wc_.lpszClassName,
-                            viewerMode ? L"Railsim Plus プラグインビューワー"
-                                       : L"Railsim Plus",
+                            title.c_str(),
                             WS_OVERLAPPEDWINDOW, 100, 100, wr.right - wr.left,
                             wr.bottom - wr.top, nullptr, nullptr, wc_.hInstance, nullptr);
     if (!hwnd_) {
@@ -146,17 +146,26 @@ LRESULT MainWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
     switch (msg) {
     case WM_SETCURSOR:
-        if (IsLayingPointerActive()) {
+        if (IsLayingPointerActive() || dragCursorLocked_) {
             SetCursor(nullptr);
             return TRUE;
         }
         break;
     case WM_ACTIVATE:
-        if (LOWORD(wp) == WA_INACTIVE) ExitLayingArrowMode();
+        if (LOWORD(wp) == WA_INACTIVE) {
+            ExitLayingArrowMode();
+            CancelCameraDrag();
+        }
         break;
     case WM_KILLFOCUS:
     case WM_CANCELMODE:
         ExitLayingArrowMode();
+        CancelCameraDrag();
+        break;
+    case WM_CAPTURECHANGED:
+        // ほかのウィンドウへ捕捉が移ると、外で離したボタンの通知が届かずドラッグが残る。
+        // 残ったまま戻ると、その間の移動量が一度に角度へ入るので、ここで打ち切る。
+        if (reinterpret_cast<HWND>(lp) != hwnd) CancelCameraDrag();
         break;
     case WM_ENABLE:
         if (wp == FALSE) ExitLayingArrowMode();
@@ -248,19 +257,15 @@ LRESULT MainWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (button == input::GetPointerBinding(PointerAction::CameraRotate).button) {
             camera_->OnRightUp();
             if (cabinCamera_ != nullptr) cabinCamera_->OnRightUp();
-            ReleaseCapture();
         }
         if (button == input::GetPointerBinding(PointerAction::CameraHeight).button) {
-            if (cabinCamera_ != nullptr && cabinCamera_->active) {
-                if (cabinCamera_->HeightDragging()) ReleaseCapture();
-                cabinCamera_->OnLeftUp();
-            } else if (camera_->OnLeftUp()) {
-                ReleaseCapture();
-            }
+            if (cabinCamera_ != nullptr && cabinCamera_->active) cabinCamera_->OnLeftUp();
+            else camera_->OnLeftUp();
         }
-        if (button == input::GetPointerBinding(PointerAction::CameraPan).button && camera_->OnMiddleUp()) {
-            ReleaseCapture();
-        }
+        if (button == input::GetPointerBinding(PointerAction::CameraPan).button) camera_->OnMiddleUp();
+        // ほかのボタンでドラッグが続いている間は捕捉を外さない(外すと、画面外で離した通知が届かない)。
+        if ((wp & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON)) == 0 && GetCapture() == hwnd) ReleaseCapture();
+        if (!camera_->PointerDragging()) ReleaseDragCursor();
         return 0;
     }
     case WM_MOUSEMOVE:
@@ -269,8 +274,10 @@ LRESULT MainWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             cabinCamera_->OnMouseMove(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
         } else {
             const input::KeyModifiers modifiers{(wp & MK_CONTROL) != 0, (wp & MK_SHIFT) != 0, false};
-            camera_->OnMouseMove(GET_X_LPARAM(lp), GET_Y_LPARAM(lp),
+            const POINT cursor = DragCursorClientPos(lp);
+            camera_->OnMouseMove(cursor.x, cursor.y,
                                  input::MatchesPointerBinding(PointerAction::CameraDash, modifiers));
+            if (camera_->PointerDragging()) KeepDragCursorAtCenter();
         }
         return 0;
     case WM_MOUSEWHEEL:
@@ -348,6 +355,13 @@ void MainWindow::ExitLayingArrowMode() {
     inputRecorder_.SetRelativeMouseActive(false);
     camera_->CancelPointerDrags();
     if (GetCapture() == hwnd_) ReleaseCapture();
+}
+
+void MainWindow::CancelCameraDrag() {
+    // カメラ未設定(生成の途中)のときもフォーカスの通知が来る。
+    if (camera_ != nullptr) camera_->CancelPointerDrags();
+    if (cabinCamera_ != nullptr) cabinCamera_->CancelDrags();
+    ReleaseDragCursor();
 }
 
 void MainWindow::CloseNow() {

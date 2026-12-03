@@ -29,6 +29,7 @@ public:
     void AttachBrowser(plugin_browser::PluginBrowserService& browser);
     void Refresh(plugin_browser::BrowserProfile profile);
     void RegisterModel(Rml::DataModelConstructor& constructor);
+    void OpenBrowser() { SetPage("browser"); }
 
 private:
     void SetPage(const char* page);

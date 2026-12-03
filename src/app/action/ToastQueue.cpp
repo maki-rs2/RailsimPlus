@@ -78,8 +78,8 @@ void ToastQueue::PostWithAction(ToastSeverity severity, std::string text, std::s
 
 void ToastQueue::PostWithOptions(ToastSeverity severity, std::string text, ToastPostOptions options) {
     const std::vector<ActiveToast>::iterator existing =
-        std::find_if(activeItems_.begin(), activeItems_.end(), [severity, &text](const ActiveToast& item) {
-            return item.item.severity == severity && item.item.text == text;
+        std::find_if(activeItems_.begin(), activeItems_.end(), [severity, &text, &options](const ActiveToast& item) {
+            return item.item.severity == severity && item.item.text == text && item.item.detail == options.detail;
         });
     if (existing != activeItems_.end()) {
         if (!existing->item.sticky) existing->remainingSeconds = Duration(severity);
@@ -93,6 +93,7 @@ ToastItem ToastQueue::MakeItem(ToastSeverity severity, std::string text, ToastPo
     ToastItem item;
     item.severity = severity;
     item.text = std::move(text);
+    item.detail = std::move(options.detail);
     item.actionLabel = std::move(options.actionLabel);
     item.onAction = std::move(options.onAction);
     item.style = options.style;
@@ -127,6 +128,7 @@ void ToastQueue::UpsertKeyed(ToastSeverity severity, std::string text, ToastPost
     }
     const ToastItem& current = existing->item;
     const bool same = current.severity == item.severity && current.text == item.text &&
+                      current.detail == item.detail &&
                       current.actionLabel == item.actionLabel && current.style == item.style &&
                       current.sticky == item.sticky && current.closable == item.closable &&
                       current.keepOpenOnAction == item.keepOpenOnAction;

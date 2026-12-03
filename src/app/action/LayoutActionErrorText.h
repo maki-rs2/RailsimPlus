@@ -9,5 +9,6 @@ struct LayoutActionResult;
 class Localization;
 
 std::string LayoutActionErrorMessage(const LayoutActionResult& result, const Localization& localization);
+std::string LayoutActionErrorDetail(const LayoutActionResult& result, const Localization& localization);
 
 } // namespace rs::app

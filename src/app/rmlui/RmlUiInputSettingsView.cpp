@@ -72,6 +72,7 @@ void RmlUiInputSettingsView::RegisterModel(Rml::DataModelConstructor& constructo
     row.RegisterMember("binding", &InputSettingsRow::binding_);
     row.RegisterMember("warning", &InputSettingsRow::warning_);
     row.RegisterMember("waiting", &InputSettingsRow::waiting_);
+    row.RegisterMember("disabled", &InputSettingsRow::disabled_);
     constructor.RegisterArray<std::vector<InputSettingsRow>>();
     Rml::StructHandle<InputSettingsPresentation> handle = constructor.RegisterStruct<InputSettingsPresentation>();
     handle.RegisterMember("mouseMode", &InputSettingsPresentation::mouseMode_);
@@ -99,6 +100,7 @@ void RmlUiInputSettingsView::RegisterModel(Rml::DataModelConstructor& constructo
         const ViewOperationMode mode = ViewOperationModeFromKey(FirstEventArgument<std::string>(arguments, ""));
         GameSettingsAction(*refs_).SetViewOperation(mode);
         presentation_.mouseMode_ = ViewOperationModeKey(refs_->userSettings.viewOperation);
+        presentation_.SetMoveKeysEnabled(ViewOperationUsesMoveKeys(refs_->userSettings.viewOperation));
         modelHandle_.DirtyVariable("gsInput");
     });
     constructor.BindEventCallback("gs_camera_follow_rotation", [this](Rml::DataModelHandle, Rml::Event& event,
@@ -125,6 +127,7 @@ void RmlUiInputSettingsView::RefreshTexts(const Localization& localization) {
     presentation_ = BuildInputSettingsPresentation(
         presentation_, localization, InputBindingAction(refs_->userSettings, refs_->inputSource).Bindings());
     presentation_.mouseMode_ = ViewOperationModeKey(refs_->userSettings.viewOperation);
+    presentation_.SetMoveKeysEnabled(ViewOperationUsesMoveKeys(refs_->userSettings.viewOperation));
     presentation_.followRotationMode_ = CameraFollowRotationModeKey(refs_->userSettings.cameraFollowRotation);
     if (modelHandle_) modelHandle_.DirtyVariable("gsInput");
 }
@@ -146,7 +149,7 @@ void RmlUiInputSettingsView::Assign() {
 }
 
 void RmlUiInputSettingsView::Reset(int row) {
-    if (!refs_.has_value()) return;
+    if (!refs_.has_value() || presentation_.RowDisabled(row)) return;
     CancelCapture();
     InputBindingAction(refs_->userSettings, refs_->inputSource).Reset(row);
     Rebuild();

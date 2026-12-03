@@ -9,7 +9,7 @@
 
 #include <array>
 #include <cstdint>
-#include <functional>
+#include <cstddef>
 #include <vector>
 
 #include "../../core/Math.h"
@@ -38,12 +38,27 @@ std::array<float, 3> LitEmissive(const rs::render::Material& material);
 // (描画と同じ材質の評価 PartMaterialRuntime::Apply を通す)。
 std::vector<std::array<float, 3>> ResolveSessionEmissive(const SessionMaterialState& state);
 
-// partWorld は組立の配置の番号(頂点の partIndex)から部品の行列を返す。無ければ nullptr(そのまとまりは出さない)。
-// Emissive が0の材質のまとまりは出さない。
+// まとまり1件(clusters の clusterIndex 番目)を、部品の行列 world と材質の発光で光源の元にする。
+EmissiveSource MakeClusterEmissiveSource(const rs::render::EmissiveCluster& cluster, std::uint32_t clusterIndex,
+                                         const std::array<float, 3>& emissive, const rs::core::Mat4& world);
+
+// clusterWorld(まとまりの番号, まとまり) は、そのまとまりの部品(組立の配置の番号 cluster.partIndex)の行列を返す。
+// nullptr ならそのまとまりは出さない(部品が無いときと、呼び出し側が先に外したまとまり)。
+// Emissive が0の材質のまとまりは、clusterWorld を呼ぶ前に外す。
+template <typename ClusterWorld>
 void AppendEmissiveSources(const std::vector<rs::render::EmissiveCluster>& clusters,
-                           const std::vector<std::array<float, 3>>& emissiveOfMaterial,
-                           const std::function<const rs::core::Mat4*(std::uint32_t partIndex)>& partWorld,
-                           std::vector<EmissiveSource>& out);
+                           const std::vector<std::array<float, 3>>& emissiveOfMaterial, ClusterWorld&& clusterWorld,
+                           std::vector<EmissiveSource>& out) {
+    for (std::size_t i = 0; i < clusters.size(); ++i) {
+        const rs::render::EmissiveCluster& cluster = clusters[i];
+        if (cluster.materialIndex >= emissiveOfMaterial.size()) continue;
+        const std::array<float, 3>& emissive = emissiveOfMaterial[cluster.materialIndex];
+        if (emissive[0] <= 0.0f && emissive[1] <= 0.0f && emissive[2] <= 0.0f) continue;
+        const rs::core::Mat4* world = clusterWorld(i, cluster);
+        if (world == nullptr) continue;
+        out.push_back(MakeClusterEmissiveSource(cluster, static_cast<std::uint32_t>(i), emissive, *world));
+    }
+}
 
 // 光源の元を world の行き先の座標へ移す(world は拡大を持たない前提)。
 EmissiveSource TransformEmissiveSource(const EmissiveSource& source, const rs::core::Mat4& world);

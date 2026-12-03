@@ -22,12 +22,12 @@ bool LayoutPersistenceAction::DeleteScene(size_t index) {
     DeletedSceneBackup backup;
     const std::vector<size_t> oldToNew =
         DeleteLayoutScene(index, trainIds, refs_.editor, refs_.sceneRegistry, refs_.camera,
-                          refs_.importedWireSpans, refs_.layoutSession, backup);
+                          refs_.importedWireSpans, refs_.layoutSession, backup, refs_.localization);
     if (oldToNew.empty()) return false;
     // 走行状態は、編成を消す前に控える。編成の撤去は、編成パネルの撤去と同じ経路を通す。
     backup.trainRuntime = refs_.sceneRenderer.TrainRuntime().SnapshotOf(trainIds);
     FormationAction formation({refs_.selector, refs_.sceneRegistry, refs_.sceneRenderer, refs_.trainPlacementUi,
-                               refs_.document, refs_.cabinCamera, refs_.camera});
+                               refs_.document, refs_.cabinCamera, refs_.camera, refs_.localization});
     for (const rs::world::TrainId& trainId : trainIds) formation.RemoveGroup(trainId);
     refs_.sceneRenderer.RemapTrainSceneIndices(oldToNew);
     refs_.warpAuthoring.RemapScenes(oldToNew);
@@ -59,7 +59,7 @@ bool LayoutPersistenceAction::RestoreDeletedScene() {
     deletedScene_.reset();
     const std::vector<size_t> oldToNew =
         RestoreLayoutScene(backup, refs_.editor, refs_.sceneRegistry, refs_.camera, refs_.importedWireSpans,
-                           refs_.layoutSession);
+                           refs_.layoutSession, refs_.localization);
     if (oldToNew.empty()) return false;
     // 今ある編成の番号を戻してから、消していた編成の走行状態(削除前の番号のまま)を足す。
     refs_.sceneRenderer.RemapTrainSceneIndices(oldToNew);

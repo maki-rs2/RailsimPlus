@@ -6,11 +6,18 @@
 #include "ViewerMode.h"
 
 #include <utility>
+#include <format>
+#include <iterator>
+
+#include <magic_enum/magic_enum.hpp>
 
 #include <spdlog/spdlog.h>
 
 #include "../action/LayoutPersistenceAction.h"
 #include "../action/SceneAction.h"
+#include "../action/ErrorDetail.h"
+#include "../settings/UserSettings.h"
+#include "../workspace/CatalogCheck.h"
 #include "../ui/LoadProgressText.h"
 #include "../../editor/tool/Editor.h"
 
@@ -72,7 +79,29 @@ void RunUiSound(FrameLoopState& loopState) {
 }
 
 void TickAudio(FrameLoopState& loopState) {
-    loopState.state.audioEngine.Update();
+    AppRuntimeState& state = loopState.state;
+    state.audioEngine.Update();
+    ToastQueue* const toasts = state.rmlUiIntegration.Toasts();
+    if (toasts == nullptr) return;
+    ReportUserSettingsWarnings(state.userSettings, *toasts, state.localization);
+    const std::optional<rs::sim::AudioDeviceFailure> failure = state.audioEngine.ConsumeDeviceFailure();
+    if (!failure.has_value()) return;
+    using Kind = rs::sim::AudioDeviceFailureKind;
+    struct FailureRow { Kind kind; const char* messageKey; const char* detailKey; };
+    constexpr FailureRow kFailures[] = {
+        {Kind::Fallback, "audio.output_device_failed", "error.detail.audio_fallback"},
+        {Kind::Initialization, "audio.initialize_failed", "error.detail.audio_api"},
+        {Kind::Reinitialization, "audio.reinitialize_failed", "error.detail.audio_api"}};
+    static_assert(std::size(kFailures) == magic_enum::enum_count<Kind>());
+    static_assert(workspace::IsCatalogInEnumOrder(kFailures, &FailureRow::kind));
+    const FailureRow& row = kFailures[static_cast<std::size_t>(failure->kind)];
+    ToastPostOptions options;
+    options.key = "audio.device";
+    options.detail = FormatErrorDetail({{}, {}, 0,
+        std::format("{}, device={}, ALC=0x{:04X}", failure->operation,
+                    DiagnosticValue(failure->deviceName), static_cast<unsigned int>(failure->code)), row.detailKey},
+        state.localization);
+    toasts->UpsertKeyed(ToastSeverity::Warning, state.localization.Text(row.messageKey), std::move(options));
 }
 
 void RunDeferredStartupLoadIfDue(FrameLoopState& loopState) {
@@ -134,8 +163,8 @@ void HandleSceneSwitchHotkey(FrameLoopState& loopState) {
     if (!scenePrev && !sceneNext) return;
     if (rmlui::RmlUiWorkspaceView* workspace = state.rmlUiIntegration.WorkspaceView()) {
         if (workspace->IsModalOverlayVisible() || !workspace->Snapshot().bottomBarVisible) return;
-        if (scenePrev) scene_action::PreviousScene(state.LayoutAction(), workspace->Toasts());
-        else scene_action::NextScene(state.LayoutAction(), workspace->Toasts());
+        if (scenePrev) scene_action::PreviousScene(state.LayoutAction(), workspace->Toasts(), state.localization);
+        else scene_action::NextScene(state.LayoutAction(), workspace->Toasts(), state.localization);
     } else {
         state.LayoutAction().SwitchScene(scenePrev ? -1 : +1);
     }

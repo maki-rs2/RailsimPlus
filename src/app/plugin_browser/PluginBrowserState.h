@@ -13,11 +13,13 @@
 #include <limits>
 #include <optional>
 #include <span>
+#include <set>
 #include <string>
 #include <unordered_set>
 #include <vector>
 
 #include "BrowserFilterCatalog.h"
+#include "BrowserValueFilters.h"
 #include "BrowserKindCatalog.h"
 #include "BrowserProfileCatalog.h"
 #include "BrowserSortCatalog.h"
@@ -43,19 +45,20 @@ constexpr bool IsTemplateItem(EntryId item) { return !IsFolderItem(item) && (ite
 constexpr EntryId TemplateItem(std::size_t index) { return index | kTemplateItemFlag; }
 constexpr std::size_t TemplateIndexOf(EntryId item) { return item & ~kTemplateItemFlag; }
 
-// タブ1つ。お気に入り・種別・列車の統合一覧とテンプレート。
+// タブ1つ。お気に入り・種類・プロファイル全体の統合一覧とテンプレート。
 struct BrowserTab {
     bool favorites = false;
-    BrowserKind kind = BrowserKind::Rail; // favoritesが偽のときだけ意味を持つ
+    BrowserKind kind = BrowserKind::Rail; // favoritesとallが偽のときだけ意味を持つ
     bool all = false;
     bool templates = false;
 
     static BrowserTab Favorites() { return {true, BrowserKind::Rail}; }
     static BrowserTab OfKind(BrowserKind tabKind) { return {false, tabKind}; }
-    static BrowserTab AllTrains() { return {false, BrowserKind::Train, true, false}; }
+    static BrowserTab All() { return {false, BrowserKind::Rail, true, false}; }
     static BrowserTab Templates(BrowserKind kind) { return {false, kind, false, true}; }
     static BrowserTab TrainTemplates() { return Templates(BrowserKind::Train); }
     bool IncludesTemplates() const { return all || templates; }
+    bool SupportsHierarchy() const { return !favorites && !all; }
     bool operator==(const BrowserTab&) const = default;
 };
 
@@ -63,12 +66,14 @@ struct BrowserTab {
 struct BrowserFilterContext {
     std::function<bool(EntryId, const PluginCatalogEntry&)> inSet; // 空ならセットを扱わない(セットの項目は無視)
     std::uint64_t setRevision = 0; // セットの内容が変わるたびに増える版
+    std::function<bool(const PluginCatalogEntry&)> inUse;
+    std::uint64_t usageRevision = 0;
 };
 
 class PluginBrowserState {
 public:
     // モードが変わったときに呼ぶ。プロファイルごとに前回選んでいたタブを覚えていて戻す
-    // (起動中だけ、保存しない)。初回は最初の種別タブ、列車は「すべて」。
+    // (起動中だけ、保存しない)。初回は「すべて」、無ければ最初の種類タブ。
     void SetProfile(BrowserProfile profile);
     BrowserProfile Profile() const { return profile_; }
 
@@ -82,8 +87,24 @@ public:
     void ToggleFilter(BrowserFilter filter);
     void ClearFilters();
     BrowserFilterSet Filters() const { return filters_; }
+    void SetListView(bool enabled) { if (listView_ != enabled) { listView_ = enabled; dirty_ = true; } }
+    bool ListView() const { return listView_; }
+    void ToggleFilter(BrowserFilterValue value) {
+        const auto found = std::find(valueFilters_.begin(), valueFilters_.end(), value);
+        if (found == valueFilters_.end()) valueFilters_.push_back(value);
+        else valueFilters_.erase(found);
+        dirty_ = true;
+    }
+    const std::vector<BrowserFilterValue>& ValueFilters() const { return valueFilters_; }
+    std::uint32_t FilterKinds() const {
+        if (!tab_.favorites && !tab_.all) return KindBit(tab_.kind);
+        std::uint32_t kinds = 0;
+        const BrowserProfileTraits& profile = GetBrowserProfile(profile_);
+        for (std::size_t i = 0; i < profile.tabCount; ++i) kinds |= KindBit(profile.tabs[i]);
+        return kinds;
+    }
 
-    // タブの並びはBrowserProfileTraitsの種別列とテンプレートの挿入位置に従う。Noneなら空。
+    // タブの並びはBrowserProfileTraitsの種類列とテンプレートの挿入位置に従う。Noneなら空。
     std::vector<BrowserTab> Tabs() const;
     BrowserTab CurrentTab() const { return tab_; }
     const std::string& Search() const { return search_; }
@@ -106,12 +127,13 @@ public:
 
     // グリッドの項目(先頭に今の階層のフォルダ、その後ろにResults())。
     const std::vector<EntryId>& Items() const { return items_; }
+    const std::vector<std::size_t>& ItemDepths() const { return itemDepths_; }
 
-    // 階層を出すか(お気に入りタブでなく、検索語が空で、そのタブの木がある)。Refilter後の値。
-    bool ShowsHierarchy() const { return showsHierarchy_; }
+    // 階層を出すか(階層対応のタブで、検索語が空で、そのタブの木がある)。Refilter後の値。
+    bool ShowsHierarchy() const { return tab_.SupportsHierarchy() && showsHierarchy_; }
     // 今の階層のフォルダ(木のファイル順)。階層を出していないときは空。
     const std::vector<PluginTreeFolder>& Folders() const { return folders_; }
-    // 今の階層(最上位からのフォルダ名の列)。種別タブごとに覚える(起動中だけ)。
+    // 今の階層(最上位からのフォルダ名の列)。種類タブごとに覚える(起動中だけ)。
     const std::vector<std::string>& Path() const;
     // パンくず用の名前(最上位はタブの表示名、その後ろにPath())。
     std::vector<std::string> PathLabels() const;
@@ -120,15 +142,15 @@ public:
     // 最上位から数えてdepth番目の階層へ戻る(0=最上位)。今より深い指定は何もしない。
     void NavigateToDepth(std::size_t depth);
 
-    // タブ表示用の名前(お気に入りは専用の文、種別はBrowserKindCatalogの表示名)。
+    // タブ表示用の名前(お気に入りは専用の文、種類はBrowserKindCatalogの表示名)。
     static const char* TabLabel(BrowserTab tab);
 
 private:
-    // 今のプロファイルのどれかの種別タブに入るか。
+    // 今のプロファイルのどれかの種類タブに入るか。
     bool EntryInProfile(const PluginCatalogEntry& entry) const;
     // 階層を出さないときの結果(今のタブ全体から、検索語で絞る)をresults_へ入れる。
     void CollectFlatResults(const PluginCatalog& catalog, const std::vector<std::string>& terms);
-    // 今の種別の索引を、入力が変わったときだけ作り直す。
+    // 今の種類の索引を、入力が変わったときだけ作り直す。
     void UpdateTreeIndex(const PluginCatalog& catalog, const rs::legacy_layout::PluginTreeSet* trees,
                          std::uint64_t treesRevision);
     std::vector<std::string>& MutablePath();
@@ -140,19 +162,24 @@ private:
     std::string search_;
     BrowserSortOrder sortOrder_ = kDefaultBrowserSortOrder;
     BrowserFilterSet filters_ = 0;
+    std::vector<BrowserFilterValue> valueFilters_;
 
     bool dirty_ = true; // タブ・検索語・プロファイルが変わった
     std::uint64_t lastSetRevision_ = 0;
+    std::uint64_t lastUsageRevision_ = 0;
     std::uint64_t lastRevision_ = 0;
     std::uint64_t lastGeneration_ = 0;
     std::vector<std::string> lastFavorites_;
     std::unordered_set<std::string> favoriteKeys_; // ASCII小文字化したrelativeKey
     std::vector<EntryId> results_;
     std::vector<EntryId> items_;
+    std::vector<std::size_t> itemDepths_;
+    bool listView_ = false;
+    std::array<std::set<std::vector<std::string>>, kBrowserKindCount * 2> collapsedFolders_;
     std::vector<BrowserTemplateCard> templates_;
     std::uint64_t templatesRevision_ = 0;
 
-    // 階層。索引は作ったときの入力(種別・カタログの版・木の版・木の有無)を覚え、変わったときだけ作り直す。
+    // 階層。索引は作ったときの入力(種類・カタログの版・木の版・木の有無)を覚え、変わったときだけ作り直す。
     struct IndexKey {
         bool valid = false;
         BrowserKind kind = BrowserKind::Rail;
@@ -168,12 +195,12 @@ private:
     PluginTreeIndex index_;
     IndexKey indexKey_;
     std::uint64_t lastTreesRevision_ = 0;
-    std::array<std::vector<std::string>, kBrowserKindCount> paths_{}; // 種別ごとの今の階層
+    std::array<std::vector<std::string>, kBrowserKindCount> paths_{}; // 種類ごとの今の階層
     bool showsHierarchy_ = false;
     std::vector<PluginTreeFolder> folders_;
 };
 
-// エントリが種別タブtabKindに入るか(信号用の種別はStationのうち信号つきだけ)。
+// エントリが種類タブtabKindに入るか(信号用の種類はStationのうち信号つきだけ)。
 bool EntryMatchesKind(const PluginCatalogEntry& entry, BrowserKind tabKind);
 
 // ---- 窓の範囲 ----

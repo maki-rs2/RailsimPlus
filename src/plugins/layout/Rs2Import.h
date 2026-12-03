@@ -13,11 +13,13 @@
 
 #include "../../core/LayoutWarning.h"
 
+#include <functional>
 #include <string>
 #include <vector>
 
 #include "Rs2NodeBuild.h"
 #include "Rs2DiaImport.h"
+#include "Rs2PlatformParent.h"
 #include "Rs2Types.h"
 #include "../../world/alignment/TrackGraph.h"
 #include "../../world/scene/ScenePlacement.h"
@@ -64,10 +66,20 @@ std::vector<ImportedPlacement> ImportPlacements(const Rs2Scene& scene,
 // outAddresses が非nullなら、この呼び出しで構築したAddress→Guid解決マップを書き戻す
 // (WarpList取り込み(Rs2WarpImport)がAddress→Guidをレイアウト横断で引くために使う)。
 // outPendingTrainRoutines が非nullなら、TrainGroup別ポイント・停車ルーチンの未解決参照を書き戻す。
+// stationDisplayName は駅名を持たない駅の配置に付ける名前(駅プラグインの表示名)を返す。
+// 空の関数か空文字列なら、プラグインのフォルダ名を使う。
+// platformName は駅の中の番線(1から数える)に付ける名前を返す。空の関数なら数字だけにする。
+// 警告の詳細で配置物(種類 "Struct"/"Station" など)をアドレスで指す印。知らない種類は英語のまま。
+std::string Rs2PlacementSubject(const std::string& kind, const Rs2Address& address);
+// 警告の詳細で列車を指す印。名前があれば名前、無ければアドレスで呼ぶ。
+std::string Rs2TrainGroupSubject(const std::string& name, const Rs2Address& address);
+
 rs::world::TrackGraph ImportTrackGraph(const Rs2Scene& scene, const std::string& installRootUtf8,
                                        std::vector<rs::core::LayoutWarning>& warnings,
                                        AddressMap* outAddresses = nullptr,
-                                       Rs2PendingTrainRoutines* outPendingTrainRoutines = nullptr);
+                                       Rs2PendingTrainRoutines* outPendingTrainRoutines = nullptr,
+                                       const StationNameLookup& stationDisplayName = {},
+                                       const std::function<std::string(std::size_t)>& platformName = {});
 
 // RailWay のプラグイン参照名(フォルダ名のみ)を installRootUtf8 配下の絶対パスへ解決する。
 // kindDir は "Rail"/"Tie"/"Girder"/"Pier"/"Line"/"Pole" のいずれか。pluginName が空なら
@@ -79,7 +91,7 @@ std::string ResolveTrackPluginFolder(const std::string& installRootUtf8, const c
 
 // 線路の形を通常の条件で作れず、代わりの方法で復元したときの固定文言。
 inline constexpr const char* kShapeBuildFallbackWarning =
-    "線路の形が通常の方法で作れません";
+    "layout.warning.track.shape_fallback";
 
 // Splitter列(疎なサンプル点)を3次エルミートで再サンプリングし、
 // TrackNodeSample列(密なサンプル点)を生成する。直線区間(隣接Splitterの接線が

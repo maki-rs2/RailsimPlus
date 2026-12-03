@@ -25,6 +25,8 @@ constexpr UINT kRawElementBytes = 4;
 struct LocalLightBuffer::Impl {
     std::array<ComPtr<ID3D12Resource>, kRingSize> buffers;
     std::array<std::uint8_t*, kRingSize> mapped = {};
+    // リングごとに、前に光の入ったマスとして書いたマスの番号(次にそのリングへ書くとき0件へ戻す)。
+    std::array<std::vector<std::uint32_t>, kRingSize> writtenCells;
     std::uint32_t firstSrvIndex = 0;
 };
 
@@ -45,6 +47,8 @@ bool LocalLightBuffer::Init(const rs::rhi::Device& device, const rs::rhi::SrvHea
             return false;
         }
         impl->mapped[i] = static_cast<std::uint8_t*>(mapped);
+        // マスの見出しは、光の入ったマスだけを書き換える。ほかのマスが0件になるよう、最初に全部を0にしておく。
+        std::memset(impl->mapped[i] + kCellsOffset, 0, kLocalLightCellCount * sizeof(LocalLightCell));
 
         D3D12_SHADER_RESOURCE_VIEW_DESC view = {};
         view.Format = DXGI_FORMAT_R32_TYPELESS;
@@ -68,8 +72,13 @@ std::uint32_t LocalLightBuffer::Upload(std::uint32_t frameIndex, const std::vect
     if (!impl_) return 0;
     const std::uint32_t ring = frameIndex % kRingSize;
     if (!lights.empty()) {
-        std::memcpy(impl_->mapped[ring], lights.data(), lights.size() * sizeof(LocalLightGpu));
-        std::memcpy(impl_->mapped[ring] + kCellsOffset, grid.cells.data(), grid.cells.size() * sizeof(LocalLightCell));
+        std::uint8_t* base = impl_->mapped[ring];
+        std::memcpy(base, lights.data(), lights.size() * sizeof(LocalLightGpu));
+        LocalLightCell* cells = reinterpret_cast<LocalLightCell*>(base + kCellsOffset);
+        std::vector<std::uint32_t>& written = impl_->writtenCells[ring];
+        for (const std::uint32_t c : written) cells[c] = {};
+        for (const std::uint32_t c : grid.touched) cells[c] = grid.cells[c];
+        written.assign(grid.touched.begin(), grid.touched.end());
         if (!grid.indices.empty()) {
             std::memcpy(impl_->mapped[ring] + kIndicesOffset, grid.indices.data(),
                         grid.indices.size() * sizeof(std::uint32_t));

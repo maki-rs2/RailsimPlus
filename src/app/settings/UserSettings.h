@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -16,11 +17,14 @@
 #include "../../render/postprocess/PostProcessPlan.h"
 #include "../../render/postprocess/TonemapMath.h"
 #include "../locale/Localization.h"
+#include "../action/ErrorDetail.h"
 #include "../plugin_browser/BrowserCardSizeCatalog.h"
 #include "ViewOperationMode.h"
 #include "CameraFollowRotationMode.h"
 
 namespace rs::app {
+
+class ToastQueue;
 
 struct UserSettingsData {
     // 音量倍率は無音から等倍まで。画面では百分率で表示する。
@@ -42,16 +46,18 @@ struct UserSettingsData {
     // プラグインブラウザのお気に入り。ルートからの相対パス("Rail/foo"の形)。
     // ルートを入れ替えても同じプラグインを指せるよう、絶対パスでは持たない。
     std::vector<std::string> favoritePlugins;
-    // 種別ごとの既定プラグイン。キーは種別名(PluginTypeName、"Surface"の形)、値はルートからの
+    // 種類ごとの既定プラグイン。キーは種類名(PluginTypeName、"Surface"の形)、値はルートからの
     // 相対パス("Surface/Default"の形)。favoritePluginsと同じく絶対パスでは持たない。
     std::map<std::string, std::string> defaultPlugins;
     // プラグインブラウザのカードの大きさ(settings.datには表のキー"large"/"medium"/"small"で保存)。
     plugin_browser::BrowserCardSize browserCardSize = plugin_browser::kDefaultBrowserCardSize;
+    bool browserListView = false;
     // 画面(RmlUi)のUIテーマ名(settings.datには"uiTheme"で保存。名前はassets/config/ui_theme.jsonのthemesのキー)。
     // 空 = 既定(ui_theme.jsonのbaseTheme)。テーマの一覧はRmlUi層が持つので、読めない名前はここでは
     // そろえず、使う側(ResolveUiThemeName)が既定にする。
     std::string uiTheme;
     std::string layoutSaveDirectory;
+    std::string photoSaveDirectory;
     // 最近使ったレイアウトの絶対パス(使った順)。
     std::vector<std::string> recentLayouts;
     bool autoRecoverEnabled = true;
@@ -125,6 +131,9 @@ struct UserSettingsData {
     nlohmann::json loadedDocument = nlohmann::json::object();
     // JSONには保存せず、設定を読み込んだファイルを次回の保存先として保持する。
     std::filesystem::path sourcePath;
+    // 通知できる時点まで失敗の詳細を保持し、設定ファイルには保存しない。
+    std::optional<ErrorDetail> loadFailure;
+    mutable std::optional<ErrorDetail> saveFailure;
 };
 
 class UserSettings {
@@ -132,6 +141,7 @@ public:
     static std::filesystem::path DefaultPath();
     static std::filesystem::path ExecutableDirectory();
     static std::filesystem::path DefaultLayoutSaveDirectory();
+    static std::filesystem::path DefaultPhotoSaveDirectory();
     static UserSettingsData Load(const std::filesystem::path& path);
     static bool Save(const std::filesystem::path& path, const UserSettingsData& data);
 };
@@ -144,5 +154,6 @@ rs::render::PostProcessSettings PostProcessSettingsFrom(const UserSettingsData& 
 
 // 保存に失敗したらfailureMessageを警告ログへ出す。Actionが設定を変えた直後の保存に使う。
 bool SaveUserSettingsOrWarn(const UserSettingsData& data, const char* failureMessage);
+void ReportUserSettingsWarnings(UserSettingsData& data, ToastQueue& queue, const Localization& localization);
 
 } // namespace rs::app

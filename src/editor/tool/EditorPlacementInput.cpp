@@ -21,13 +21,13 @@ namespace {
 // Noneは「判定は通ったが中心線グループの同期分割などで失敗した」場合の汎用文。
 const char* SplitRefusalReasonJa(rs::world::EdgeSplitRefusal refusal) {
     switch (refusal) {
-    case rs::world::EdgeSplitRefusal::OutOfRange: return "分割できません: この位置はedgeの端に近すぎます";
-    case rs::world::EdgeSplitRefusal::MultiTrackInvolved: return "分割できません: 複線の中心線に関わるedgeです";
-    case rs::world::EdgeSplitRefusal::ShapeUnsolvable: return "分割できません: 分割後の形を両端の姿勢から作れません";
-    case rs::world::EdgeSplitRefusal::HasSeam: return "分割できません: 駅の番線につながる継ぎ目を持つedgeです";
+    case rs::world::EdgeSplitRefusal::OutOfRange: return "editor.split.near_end";
+    case rs::world::EdgeSplitRefusal::MultiTrackInvolved: return "editor.split.centerline";
+    case rs::world::EdgeSplitRefusal::ShapeUnsolvable: return "editor.split.shape_failed";
+    case rs::world::EdgeSplitRefusal::HasSeam: return "editor.split.platform_seam";
     case rs::world::EdgeSplitRefusal::None: break;
     }
-    return "分割できません: この位置では分割できませんでした";
+    return "editor.split.failed";
 }
 
 }  // namespace

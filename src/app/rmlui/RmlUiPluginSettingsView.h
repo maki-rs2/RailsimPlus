@@ -21,6 +21,7 @@
 
 namespace rs::app {
 class SceneRenderer;
+class Localization;
 } // namespace rs::app
 
 namespace rs::world {
@@ -45,6 +46,7 @@ public:
     // 個体の置き場と、スイッチ定義を引く描画側、信号モデルの書き込み先(Undo付きのEditor)を渡す。
     // どれも呼び出し側が所有し、このビューより長く生きること。
     void Attach(rs::world::SceneRegistry& sceneRegistry, SceneRenderer& sceneRenderer, rs::editor::Editor& editor);
+    void AttachLocalization(const Localization& localization) { localization_ = &localization; }
 
     // データモデルの構築中(RmlUiWorkspaceView::CreateDataModel)に呼ぶ。
     void RegisterModel(Rml::DataModelConstructor& constructor);
@@ -59,6 +61,7 @@ private:
     rs::world::SceneRegistry* sceneRegistry_ = nullptr;
     SceneRenderer* sceneRenderer_ = nullptr;
     rs::editor::Editor* editor_ = nullptr;
+    const Localization* localization_ = nullptr;
     Rml::DataModelHandle modelHandle_;
     std::unique_ptr<PluginSwitchesModel> model_;
     // 一覧を作った対象の個体ID(書き込み先)。

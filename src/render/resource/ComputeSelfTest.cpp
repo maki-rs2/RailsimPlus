@@ -131,9 +131,9 @@ struct ComputeSelfTest::Impl {
                 const std::uint16_t* row = reinterpret_cast<const std::uint16_t*>(base);
                 for (std::uint32_t x = 0; x < kWidth; ++x) {
                     const std::uint16_t* texel = row + static_cast<size_t>(x) * 4;
-                    const bool ok = NearlyEqual(DirectX::PackedVector::XMConvertHalfToFloat(texel[0]), x * 2.0f) &&
-                                    NearlyEqual(DirectX::PackedVector::XMConvertHalfToFloat(texel[1]), y * 2.0f) &&
-                                    NearlyEqual(DirectX::PackedVector::XMConvertHalfToFloat(texel[2]), z * 2.0f) &&
+                    const bool ok = NearlyEqual(DirectX::PackedVector::XMConvertHalfToFloat(texel[0]), static_cast<float>(x) * 2.0f) &&
+                                    NearlyEqual(DirectX::PackedVector::XMConvertHalfToFloat(texel[1]), static_cast<float>(y) * 2.0f) &&
+                                    NearlyEqual(DirectX::PackedVector::XMConvertHalfToFloat(texel[2]), static_cast<float>(z) * 2.0f) &&
                                     NearlyEqual(DirectX::PackedVector::XMConvertHalfToFloat(texel[3]), 2.0f);
                     if (!ok) ++mismatches;
                 }

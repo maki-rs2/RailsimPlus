@@ -31,6 +31,7 @@ class WarpLinkTable;
 } // namespace rs::world
 namespace rs::app {
 class SignalBlockAction;
+class Localization;
 class ToastQueue;
 } // namespace rs::app
 
@@ -40,6 +41,7 @@ namespace rs::app::rmlui {
 class RmlUiSignalPanelView {
 public:
     explicit RmlUiSignalPanelView(ToastQueue& queue);
+    void AttachLocalization(const Localization& localization) { localization_ = &localization; }
     void RegisterModel(Rml::DataModelConstructor& constructor);
     // 書き込み先を呼び出し側のActionへつなぐ。createBlockは3D上の「閉塞にする」(選んでいるレールから閉塞を作る)、
     // withActionは渡した関数へ信号のActionを貸して呼ぶ(信号ごとの操作はこれを通す)。
@@ -67,6 +69,7 @@ private:
     void OnAction(Rml::Event& event, const Rml::VariantList& arguments);
 
     ToastQueue& queue_;
+    const Localization* localization_ = nullptr;
     workspace::SignalPanelPresentation presentation_;
     Rml::DataModelHandle modelHandle_;
     const rs::world::TrackGraph* graph_ = nullptr;

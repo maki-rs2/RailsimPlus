@@ -36,6 +36,15 @@ struct StationParentInfo {
     std::vector<rs::core::Mat4> partRestMatrices;  // 部品の添字 → 休止行列(ModelPart::worldMat)
 };
 
+// 駅名を持たない駅の配置に付ける名前(駅プラグインの表示名)を返す。読めなければ空文字列。
+using StationNameLookup = std::function<std::string(const Rs2PlacedInstance&)>;
+
+// 駅の配置の名前。DiaInst の駅名、駅プラグインの表示名、フォルダ名の順に使う。
+std::string Rs2StationName(const Rs2PlacedInstance& station, const StationNameLookup& displayName);
+// 警告の詳細で番線を指す文言(駅名と番線の番号、番号は1から)。
+std::string Rs2PlatformLabel(const Rs2PlacedInstance& station, size_t platformOrder,
+                             const StationNameLookup& displayName);
+
 // 駅の配置から親の情報を返す。親を持つ番線が1つも無い駅は nullopt。
 using StationParentLookup = std::function<std::optional<StationParentInfo>(const Rs2PlacedInstance&)>;
 
@@ -52,7 +61,8 @@ struct ParentedRailWay {
 // warnings に積む(そのレールは通常のレールとして取り込まれる)。
 std::vector<ParentedRailWay> FindParentedRailWays(const Rs2Scene& scene,
                                                   const StationParentLookup& lookup,
-                                                  std::vector<rs::core::LayoutWarning>& warnings);
+                                                  std::vector<rs::core::LayoutWarning>& warnings,
+                                                  const StationNameLookup& stationDisplayName = {});
 
 // FindParentedRailWays の結果で scene を書き換える。SplitList を休止ワールドへ変換し、両端の
 // コネクタの Splitter を変換後の端点にそろえる。同じ駅・同じ部品の親つきレールだけが刺さる

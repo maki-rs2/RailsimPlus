@@ -138,6 +138,9 @@ public:
     void Close();
     // どの画面からでも鑑賞へ戻る(レイアウトの読込開始など、利用者の操作によらない遷移用)。
     void ReturnToSpectate();
+    // 起動オプション(--screen)用: どの画面からでも指定の画面へ移る。すでにその画面(作業モードも同じ)なら何もしない。
+    // 入口は下部バーのボタンと同じ(SelectMode・EnterScreen)。modeは、screenが作業モードの画面のときだけ使う。
+    void EnterDirect(Screen screen, WorkMode mode);
 
     // 左右タブ上端のノッチ。中身(パネル/プラグインブラウザ)によらず、そのタブの開閉を
     // トグルする。

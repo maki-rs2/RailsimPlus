@@ -33,6 +33,8 @@ class ElementDocument;
 namespace rs::app {
 class GpuContext;
 class UiSoundPlayer;
+class Localization;
+struct ErrorDetail;
 }
 
 namespace rs::app::rmlui {
@@ -61,8 +63,10 @@ public:
     // gpu.Init()成功後に呼ぶこと(device/queue/コマンドリストが確定済みである必要がある)。
     // フォントと文書は仮想アセットパスから共通の FileInterface で読む。
     // themeNameは起動時に有効にするUIテーマ名(ユーザー設定の値。空や不明な名前はベーステーマ)。
+    // 失敗したら、初期化の段階・対象・コードを outError に返す。
     bool Init(rs::app::GpuContext& gpu, HWND hwnd, UINT width, UINT height, RmlUiDocumentKind kind,
-              const std::string& themeName);
+              const std::string& themeName, ErrorDetail& outError);
+    void AttachLocalization(const Localization& localization);
 
     // UIテーマの切替口(起動時のInitも、実行中の切替もここを通る)。空や不明な名前はベーステーマにする。
     // 読み込み済みの全文書へ反映される(Context::ActivateThemeが全文書のメディアクエリを更新する)。
@@ -130,12 +134,18 @@ public:
 
     // ワークスペース用ビュー。ワークスペース文書を読んでいない(Proto、または未初期化)ときはnullptr。
     RmlUiWorkspaceView* WorkspaceView() const { return workspaceView_.get(); }
+    ToastQueue* Toasts() const {
+        if (workspaceView_) return &workspaceView_->Toasts();
+        if (viewerView_) return &viewerView_->Toasts();
+        return nullptr;
+    }
     // プラグインビューアー用ビュー。ビューアー文書を読んでいないときはnullptr。
     RmlUiViewerView* ViewerView() const { return viewerView_.get(); }
     // 読み込み済みの文書(ワークスペースの毎フレームの更新でDOMの寸法を測るために使う)。無ければnullptr。
     Rml::ElementDocument* Document() const { return document_; }
 
 private:
+    bool rmlInitialized_ = false;
     bool ShouldRenderUi() const;
     bool uiHidden_ = false;
     // 文書が読み込まれるたび(Rml::Context::LoadDocument内、'load'イベント発火直前=
@@ -173,6 +183,7 @@ private:
     std::unique_ptr<RmlUiOutsideClickCloser> filterPanelCloser_;
     std::unique_ptr<RmlUiOutsideClickCloser> pluginSettingsCloser_;
     std::unique_ptr<RmlUiOutsideClickCloser> timeWindowCloser_;
+    std::unique_ptr<RmlUiOutsideClickCloser> diaStationCloser_;
     std::unique_ptr<RmlUiClickSound> clickSound_;
     // 文字入力欄の Enter・Esc(文書より先に破棄する)。
     std::unique_ptr<RmlUiFieldCommit> fieldCommit_;

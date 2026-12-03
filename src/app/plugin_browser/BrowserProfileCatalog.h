@@ -1,5 +1,5 @@
 //
-// BrowserProfileCatalog.h - 作業モードごとのブラウザの設定(種別タブの並び・カードの主操作・
+// BrowserProfileCatalog.h - 作業モードごとのブラウザの設定(種類タブの並び・カードの主操作・
 // 情景の配置設定の有無)を1つの表にまとめる
 //
 // モードごとの違いはこの表だけで持つ。
@@ -36,13 +36,13 @@ enum class BrowserSelectedFolder {
     SignalPlugin,     // editor.signalPluginFolder
 };
 
-// 1プロファイルの種別タブの最大数(今はRailの6種別)。
+// 1プロファイルの種類タブの最大数(今はRailの6種類)。
 inline constexpr std::size_t kMaxProfileTabs = 6;
 
 struct BrowserTemplateTab {
     BrowserKind kind;
     std::size_t position; // お気に入りを含めたタブ列への挿入位置
-    const char* label;
+    const char* label; // 表示名の翻訳キー
 };
 
 struct BrowserProfileTraits {
@@ -52,7 +52,7 @@ struct BrowserProfileTraits {
     BrowserCardAction cardAction;
     BrowserSelectedFolder selectedFolder;
     bool showPlacementOptions; // 情景の配置設定(連続配置・プラットフォームレール自動生成)を出すか
-    bool allTrains = false;
+    bool hasAllTab = false;
     std::array<BrowserTemplateTab, 2> templateTabs{};
     std::size_t templateTabCount = 0;
     std::array<const char*, kMaxProfileTabs> tabLabels{};
@@ -64,16 +64,16 @@ inline constexpr BrowserProfileTraits kBrowserProfiles[] = {
      {BrowserKind::Rail, BrowserKind::Tie, BrowserKind::Girder, BrowserKind::Pier, BrowserKind::Line,
       BrowserKind::Pole},
      6, BrowserCardAction::ToggleSet, BrowserSelectedFolder::None, false,
-     false, {{{BrowserKind::Rail, 1, "テンプレート"}}}, 1},
+     false, {{{BrowserKind::Rail, 1, "browser.tab.templates"}}}, 1},
     {BrowserProfile::Scenery, {BrowserKind::Station, BrowserKind::Struct}, 2, BrowserCardAction::Place,
      BrowserSelectedFolder::SceneryPlacement, true,
-     false, {{{BrowserKind::Station, 1, "駅テンプレート"}, {BrowserKind::Struct, 2, "施設テンプレート"}}}, 2,
-     {"駅", "施設"}},
+     true, {{{BrowserKind::Station, 4, "browser.tab.station_templates"}, {BrowserKind::Struct, 5, "browser.tab.struct_templates"}}}, 2,
+     {"browser.tab.station", "browser.tab.struct"}},
     {BrowserProfile::Signal, {BrowserKind::Signal}, 1, BrowserCardAction::SelectSignal,
      BrowserSelectedFolder::SignalPlugin, false},
     {BrowserProfile::Train, {BrowserKind::Train}, 1, BrowserCardAction::DragToFormation,
      BrowserSelectedFolder::None, false,
-     true, {{{BrowserKind::Train, 2, "テンプレート"}}}, 1},
+     false, {{{BrowserKind::Train, 2, "browser.tab.templates"}}}, 1},
 };
 
 static_assert(std::size(kBrowserProfiles) == kBrowserProfileCount, "kBrowserProfilesの行数がBrowserProfileと一致しない");
@@ -85,7 +85,7 @@ constexpr bool AreProfileTabCountsValid() {
         if (row.tabCount > kMaxProfileTabs) return false;
         if (row.templateTabCount > row.templateTabs.size()) return false;
         for (std::size_t i = 0; i < row.templateTabCount; ++i) {
-            if (row.templateTabs[i].position > row.tabCount + i + (row.allTrains ? 2 : 1)) return false;
+            if (row.templateTabs[i].position > row.tabCount + i + (row.hasAllTab ? 2 : 1)) return false;
         }
     }
     return true;

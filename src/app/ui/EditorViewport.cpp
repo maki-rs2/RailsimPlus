@@ -1,5 +1,6 @@
 #include "EditorViewport.h"
 
+#include <cmath>
 #include <iterator>
 
 #include "../../editor/tool/Editor.h"
@@ -186,7 +187,13 @@ void TickEditorViewport(const EditorViewportContext& ctx) {
                 rs::core::Vec3(ctx.view.target[0], ctx.view.target[1], ctx.view.target[2]);
         }
         const double centerHeight = pointer.centered ? static_cast<double>(ctx.view.target[1]) : 0.0;
-        gEditor.layingSettings.placeHeight = static_cast<float>(centerHeight + laying.placeHeightOffset);
+        double placeHeight = centerHeight + laying.placeHeightOffset;
+        // 注目点の高さは視点の上下ドラッグで連続に変わるので、スナップ中は合計の高さを刻みの倍数へ寄せる。
+        if (pointer.centered && laying.heightSnapEnabled) {
+            const double step = rs::editor::TrackLayingSettings::ClampHeightSnapM(laying.heightSnapM);
+            placeHeight = std::round(placeHeight / step) * step;
+        }
+        gEditor.layingSettings.placeHeight = static_cast<float>(placeHeight);
         gEditor.layingSettings.placeRailTopLift =
             ComputeRailTieHeights(laying.ActiveTrackPlugins(), ctx.selector).TopLift();
         gEditor.layingSettings.defaultCantAutoMax = rs::editor::TrackLayingSettings::kDefaultCantMm /

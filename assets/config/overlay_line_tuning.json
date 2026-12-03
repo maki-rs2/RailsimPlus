@@ -1,8 +1,12 @@
 {
+  "stationExpandSeconds": 0.15,
+  "diaCardWidthDp": 96,
+  "diaCardHeightDp": 32,
+  "stationHighlightAlpha": 80,
   "minWidthPx": 3.0,
   "selectedWidthPx": 4.0,
   "nodeLineWidthPx": 2.0,
-  "guideLineWidthPx": 1.5,
+  "guideLineWidthPx": 2.0,
   "sectionLineWidthPx": 5.0,
   "nodeRadiusPx": 4.0,
   "nodeHoverRadiusPx": 6.0,

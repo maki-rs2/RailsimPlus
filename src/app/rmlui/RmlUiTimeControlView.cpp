@@ -149,7 +149,7 @@ void RmlUiTimeControlView::ConfirmWindow() {
     if (refs_.has_value()) {
         GameSettingsAction action(*refs_);
         // 日付が読めないときは自転・公転も変えない(確定は全部反映するか、何もしないかのどちらか)。
-        if (time_control_action::ChangeDateTime(action, queue_, presentation_.DateDraft(), presentation_.TimeDraft())) {
+        if (time_control_action::ChangeDateTime(action, queue_, refs_->localization, presentation_.DateDraft(), presentation_.TimeDraft())) {
             time_control_action::SetSolarModes(action, presentation_.rotationDraft_, presentation_.revolutionDraft_);
         }
     }

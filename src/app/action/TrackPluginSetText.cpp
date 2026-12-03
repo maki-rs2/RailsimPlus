@@ -1,16 +1,17 @@
 #include "TrackPluginSetText.h"
+#include "../locale/Localization.h"
 #include "../plugin_browser/TemplateProfileCatalog.h"
 
 namespace rs::app {
 
-std::string TrackPluginSetErrorText(const TrackPluginSetResult& result) {
+std::string TrackPluginSetErrorText(const TrackPluginSetResult& result, const Localization& localization) {
     switch (result.status) {
     case TrackPluginSetStatus::Ok: return {};
     case TrackPluginSetStatus::LoadFailed: return result.detail;
     case TrackPluginSetStatus::RejectedMaterialized:
-        return "実体化済みのため変更できません(解除してからやり直してください)";
+        return localization.Text("laying.set.materialized");
     case TrackPluginSetStatus::TemplateLoadFailed:
-        return plugin_browser::GetTemplateProfile(plugin_browser::BrowserKind::Rail)->failureToast;
+        return localization.Text(plugin_browser::GetTemplateProfile(plugin_browser::BrowserKind::Rail)->failureToast);
     }
     return {};
 }

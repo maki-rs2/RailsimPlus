@@ -31,7 +31,7 @@ public:
     // 毎フレーム、カードの一覧を組み立てる前に呼ぶ。itemsはグリッドの項目(PluginBrowserState::Items())、scrollToTopは
     // このフレームにグリッドを先頭へ戻す指示。
     BrowserGridFrame Update(Rml::ElementDocument& document, const std::vector<plugin_browser::EntryId>& items,
-                            const plugin_browser::BrowserCardSizeTraits& traits, bool scrollToTop);
+                            const plugin_browser::BrowserCardSizeTraits& traits, bool scrollToTop, bool listView = false);
 
 private:
     // カードの幅の決定と、測定値が今の幅のものかの判定。

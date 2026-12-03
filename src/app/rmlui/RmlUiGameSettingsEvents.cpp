@@ -59,10 +59,20 @@ void RmlUiGameSettingsView::OnAudioDeviceChange(Rml::Event& event) {
     if (action.ViewModel().audioOutputDevice != name) action.SetAudioOutputDevice(name);
 }
 
-void RmlUiGameSettingsView::OnBrowseLayoutDirectory() {
+void RmlUiGameSettingsView::OnBrowseSaveDirectory(const Rml::VariantList& arguments) {
     if (!refs_.has_value() || picker_.Open()) return;
-    picker_.Start(ownerWindow_, refs_->localization.Text("game_settings.layout_save_picker_title"),
-                  GameSettingsAction(*refs_).ViewModel().layoutSaveDirectory);
+    const SaveDirectorySetting* setting =
+        FindSaveDirectorySetting(FirstEventArgument<Rml::String>(arguments, Rml::String()));
+    if (setting == nullptr) return;
+    if (picker_.Start(ownerWindow_, refs_->localization.Text(setting->pickerTitleKey),
+                      refs_->userSettings.*setting->member)) pickingDirectory_ = setting->kind;
+}
+
+void RmlUiGameSettingsView::OnResetSaveDirectory(const Rml::VariantList& arguments) {
+    if (!refs_.has_value()) return;
+    const SaveDirectorySetting* setting =
+        FindSaveDirectorySetting(FirstEventArgument<Rml::String>(arguments, Rml::String()));
+    if (setting != nullptr) GameSettingsAction(*refs_).SetSaveDirectory(setting->kind, "");
 }
 
 void RmlUiGameSettingsView::OnUpdateCheckEnabled(Rml::Event& event) {

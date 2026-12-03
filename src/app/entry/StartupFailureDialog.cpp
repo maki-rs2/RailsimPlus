@@ -6,6 +6,7 @@
 
 #include "../../platform/text/Encoding.h"
 #include "../locale/Localization.h"
+#include "../action/UpdateScreenModel.h"
 
 namespace rs::app {
 
@@ -36,6 +37,11 @@ void ShowStartupFailureDialog(const Localization& text, const std::string& reaso
     const std::string body =
         std::vformat(text.Text("app.startup_failed.body"), std::make_format_args(reason));
     ShowFatalErrorBox(text.Text("app.startup_failed.title"), body);
+}
+
+void ShowUpdateFailureDialog(const Localization& text, const UpdateResult& result) {
+    const std::string body = UpdateFailureMessage(result, text);
+    if (!body.empty()) ShowFatalErrorBox(text.Text("update.failed.title"), body);
 }
 
 } // namespace rs::app

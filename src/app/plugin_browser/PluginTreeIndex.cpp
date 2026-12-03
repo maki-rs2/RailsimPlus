@@ -8,6 +8,34 @@
 
 namespace rs::app::plugin_browser {
 
+BrowserTreeListing PluginTreeIndex::List(const std::set<std::vector<std::string>>& collapsed,
+                                         const std::function<bool(EntryId)>& accepts,
+                                         const std::function<bool(EntryId, EntryId)>& less) const {
+    BrowserTreeListing listing;
+    std::vector<std::string> path;
+    const auto visit = [&](const auto& self, const Node& node) -> void {
+        for (const Node& child : node.children) {
+            path.push_back(child.name);
+            const bool closed = collapsed.contains(path);
+            const std::size_t index = listing.folders.size();
+            listing.folders.push_back({child.name, child.count, path, closed});
+            listing.items.push_back(FolderItem(index));
+            listing.depths.push_back(path.size() - 1);
+            if (!closed) self(self, child);
+            path.pop_back();
+        }
+        std::vector<EntryId> entries;
+        for (EntryId entry : node.entries) if (accepts(entry)) entries.push_back(entry);
+        std::sort(entries.begin(), entries.end(), less);
+        for (EntryId entry : entries) {
+            listing.items.push_back(entry);
+            listing.depths.push_back(path.size());
+        }
+    };
+    visit(visit, root_);
+    return listing;
+}
+
 void PluginTreeIndex::FillNode(Node& node, const rs::legacy_layout::PluginTreeDir& dir, BrowserKind kind,
                                const PluginCatalog& catalog, std::unordered_set<EntryId>& listed,
                                std::span<const BrowserTemplateCard> templates, bool includePlugins) {

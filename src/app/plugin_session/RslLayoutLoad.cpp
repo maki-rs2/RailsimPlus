@@ -65,7 +65,7 @@ std::vector<rs::world::SceneEntity> RestoreCars(const nlohmann::json& world,
     std::vector<rs::world::SceneEntity> result;
     const nlohmann::json cars = world.value("cars", nlohmann::json::array());
     if (!cars.is_array()) {
-        warnings.push_back({"車両一覧の書式が正しくありません", "cars", true});
+        warnings.push_back({"layout.warning.rsl.invalid_car_list", "cars", true});
         return result;
     }
 
@@ -86,7 +86,7 @@ std::vector<rs::world::SceneEntity> RestoreCars(const nlohmann::json& world,
             }
         }
         if (!sceneIndex) {
-            warnings.push_back({"車両の線路があるシーンがわかりません",
+            warnings.push_back({"layout.warning.rsl.unknown_car_track_scene",
                                 rs::world::GuidToHex(entity.guid), true});
             continue;
         }
@@ -171,18 +171,18 @@ LayoutActionResult DecodeRsl(const std::string& pathUtf8, const RslPersistenceRe
         const std::filesystem::path path(rs::platform_text::Utf8ToWide(pathUtf8));
         std::ifstream stream(path, std::ios::binary);
         if (!stream.is_open()) {
-            result = LayoutActionResult::Failure(LayoutActionStatus::FileNotFound, pathUtf8, "レイアウトファイルを開けませんでした");
+            result = LayoutActionResult::Failure(LayoutActionStatus::FileNotFound, pathUtf8, "Could not open layout file");
             return result;
         }
         nlohmann::json document = nlohmann::json::parse(stream);
         if (!document.contains("info") || !document.at("info").is_object() ||
             !document.at("info").contains("appVersion") || !document.at("info").at("appVersion").is_string()) {
             result = LayoutActionResult::Failure(LayoutActionStatus::InvalidFormat, pathUtf8,
-                                                 "レイアウトファイルに info.appVersion がありません。");
+                                                 "Layout file has no info.appVersion");
             return result;
         }
         if (document.value("specVersion", 0) != kRslSpecVersion) {
-            result = LayoutActionResult::Failure(LayoutActionStatus::InvalidFormat, pathUtf8, "レイアウトのspecVersionが未対応です");
+            result = LayoutActionResult::Failure(LayoutActionStatus::InvalidFormat, pathUtf8, "Unsupported layout specVersion");
             return result;
         }
         ReplaceSceneGuidsWithIndices(document);
@@ -266,10 +266,10 @@ LayoutActionResult DecodeRsl(const std::string& pathUtf8, const RslPersistenceRe
             if (RslRuntimeStateFromJson(document.at("session"), trainHeads, runtimeState, &skippedTrains)) {
                 normalized.runtime = std::move(runtimeState);
             } else {
-                normalized.warnings.push_back({"走行状態の書式が正しくありません", "session", false});
+                normalized.warnings.push_back({"layout.warning.rsl.invalid_run_state", "session", false});
             }
             if (skippedTrains > 0) {
-                normalized.warnings.push_back({"列車の走行状態が線路と合いません", std::to_string(skippedTrains) + "本", false});
+                normalized.warnings.push_back({"layout.warning.rsl.inconsistent_train_state", rs::core::LayoutWarningSubject("train_count", std::to_string(skippedTrains)), false});
             }
         }
         result.nodeCount = normalized.scenes[normalized.activeIndex].graph.nodes.size();

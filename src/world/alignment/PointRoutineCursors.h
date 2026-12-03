@@ -26,6 +26,14 @@ struct PointConditionContext {
     Guid formationId = NilGuid();
 };
 
+// 保存する進行状態だけを持ち、乱数生成器は含めない。
+struct PointRoutineCursorsSnapshot {
+    std::unordered_map<Guid, std::unordered_map<int, int>, GuidHash> layerCursors;
+    std::unordered_map<Guid, std::unordered_map<TrainId, int, GuidHash>, GuidHash> trainCursors;
+    std::unordered_map<TrainId, NodeSlotOverride, GuidHash> seekDecisions;
+    std::unordered_map<TrainId, NodeSlotOverride, GuidHash> heldDecisions;
+};
+
 // ポイントルーチンのカーソル保持。DiaRuntimeのroutineCursor_/trainRoutineCursor_と
 // 同じ二本立て(層別/編成別)。編成別ルーチンを共有カーソルで消費すると他編成の順番が
 // 進むため分ける。

@@ -36,6 +36,7 @@ PluginImageResult MakeResult(const PluginImageRequest& request, ImageKind kind) 
     result.generation = request.generation;
     result.kind = kind;
     result.view = request.view;
+    result.switchHash = request.switchHash;
     result.layingSerial = request.layingSerial;
     result.templateKey = request.templateKey;
     result.ok = false;
@@ -133,7 +134,7 @@ PluginImageResult PluginImageWorker::RenderThumbnail(const PluginImageRequest& r
     if (renderer == nullptr) return result;
 
     ThumbnailRecipeResult recipe = BuildThumbnailRecipe(request.folderUtf8, request.browserKind, request.view,
-                                                        viewTraits.width, viewTraits.height);
+                                                        viewTraits.width, viewTraits.height, request.switchOptions);
     if (stopToken.stop_requested()) return result;
     if (recipe.noModel) {
         // 意図してモデルが無いプラグイン(定義は読めている)。背景だけの画像を成功として返す。
@@ -155,7 +156,8 @@ PluginImageResult PluginImageWorker::RenderLayingSet(const PluginImageRequest& r
     if (renderer == nullptr) return result;
 
     const ThumbnailRecipeResult recipe = BuildLayingSetRecipe(request.layingFolders, request.layingHeights,
-                                                              ThumbnailView::LayingSet, viewTraits.width, viewTraits.height, stopToken);
+                                                              ThumbnailView::LayingSet, viewTraits.width, viewTraits.height,
+                                                              stopToken, request.layingTrackCount, request.layingTrackSpacing);
     if (stopToken.stop_requested() || !recipe.ok) return result;
     Capture(*renderer, recipe, result);
     return result;

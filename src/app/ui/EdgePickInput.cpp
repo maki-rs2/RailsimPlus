@@ -29,10 +29,10 @@ EdgePickEvent UpdateEdgePick(const EditorViewportContext& ctx, const rs::app::Vi
 
     bool pressedOnEmpty = pick.pressedOnEmpty;
     if (pick.reportPlainClick) {
-        const bool pressed = ctx.input.ButtonClicked(ctx.input.ButtonFor(rs::app::input::PointerAction::Select)) &&
-                             (!shift || pick.shiftBoxSelect);
+        // Shift+ドラッグはカメラ操作に使うので、どのモードでも範囲選択を始めない。
+        const bool pressed = ctx.input.ButtonClicked(ctx.input.ButtonFor(rs::app::input::PointerAction::Select)) && !shift;
         pressedOnEmpty = pressed && !hasHovered;
-        if (pressed && hasHovered && !shift) {
+        if (pressed && hasHovered) {
             event.kind = EdgePickEvent::Kind::Click;
             event.edges.push_back(pick.hoveredEdge);
         }

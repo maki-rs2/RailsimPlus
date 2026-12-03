@@ -16,6 +16,7 @@
 #include "RmlUiUpdatePhase.h"
 #include "../action/DiaPanelPresentationBuilder.h"
 #include "../action/StationDiaAction.h"
+#include "../locale/Localization.h"
 #include "../camera/CameraControl.h"
 #include "../plugin_session/LayoutSession.h"
 #include "../plugin_session/PluginSelector.h"
@@ -60,8 +61,6 @@ T* At(std::vector<T>& values, int index) {
     return index >= 0 && static_cast<std::size_t>(index) < values.size() ? &values[index] : nullptr;
 }
 } // namespace
-
-RmlUiDiaPanelView::RmlUiDiaPanelView(ToastQueue& queue) : queue_(queue) {}
 
 void RmlUiDiaPanelView::RegisterModel(Rml::DataModelConstructor& constructor) {
     RegisterDiaPanelModel(constructor);
@@ -121,7 +120,7 @@ void RmlUiDiaPanelView::Tick() {
     if (!presentation_.active_ || !Attached()) return;
     ProcessNavigation();
     const std::size_t sceneCount = std::max<std::size_t>(1, session_->scenes.size());
-    if (!built_ || forceRebuild_ || builtRevision_ != editor_->DocumentRevision() ||
+    if (!built_ || forceRebuild_ || builtLanguage_ != localization_->CurrentLanguage() || builtRevision_ != editor_->DocumentRevision() ||
         builtActiveScene_ != session_->activeIndex || builtSceneCount_ != sceneCount) {
         Rebuild();
     }
@@ -129,7 +128,7 @@ void RmlUiDiaPanelView::Tick() {
 }
 
 void RmlUiDiaPanelView::Rebuild() {
-    DiaPanelBuildInput input;
+    DiaPanelBuildInput input{*localization_};
     if (session_->scenes.empty()) {
         input.scenes.push_back({std::string(), &editor_->graph});
     } else {
@@ -145,6 +144,7 @@ void RmlUiDiaPanelView::Rebuild() {
     CarryOverDiaPanelState(presentation_, next);
     presentation_ = std::move(next);
     built_ = true;
+    builtLanguage_ = localization_->CurrentLanguage();
     forceRebuild_ = false;
     builtRevision_ = editor_->DocumentRevision();
     builtActiveScene_ = session_->activeIndex;
@@ -367,19 +367,19 @@ void RmlUiDiaPanelView::OnAction(Rml::Event& event, const Rml::VariantList& argu
     if (!Attached()) return;
     for (const ActionBinding& binding : kActions) {
         if (binding.name != name) continue;
-        const DiaPanelActionRefs refs{queue_, *editor_, presentation_, navigation_, occupiedBlocks_};
+        const DiaPanelActionRefs refs{queue_, *editor_, presentation_, navigation_, occupiedBlocks_, *localization_};
         if (name == "DeleteStation" && confirmDialog_ != nullptr) {
             // 確認を待つ間に一覧が作り直されても別の駅を消さないよう、開いた時点の駅のGuidを覚えておく。
             const workspace::DiaPanelListRow* const row = At(presentation_.rows_, request.rowIndex_);
             if (row == nullptr) return;
-            confirmDialog_->Open("この駅を削除しますか? 番線とルーチン表は残ります。", "削除", true,
+            confirmDialog_->Open(localization_->Text("workspace.dia.delete_station_question"), localization_->Text("layout.document.delete"), true,
                                  [this, request, action = binding.action, id = row->id_, scene = row->sceneIndex_]() {
                                      const workspace::DiaPanelListRow* const current = At(presentation_.rows_, request.rowIndex_);
                                      if (current == nullptr || current->kind_ != "station" || current->id_ != id ||
                                          current->sceneIndex_ != scene) {
                                          return;
                                      }
-                                     action({queue_, *editor_, presentation_, navigation_, occupiedBlocks_}, request);
+                                     action({queue_, *editor_, presentation_, navigation_, occupiedBlocks_, *localization_}, request);
                                      forceRebuild_ = true;
                                  });
         } else {

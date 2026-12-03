@@ -21,7 +21,7 @@ void ApplyFormationCarSpec(PluginSelector& selector, size_t defIndex, size_t car
     // FormationCarへキャッシュ済みなので、ここで再読込はしない。
     const size_t pluginSwitchCount = selector.Formations()[defIndex].cars[carIndex].pluginSwitchCount;
     if (pluginSwitchCount != switchOptions.size()) {
-        warnings.push_back({"スイッチの保存値の数がプラグインと合いません", folder + ": 保存=" + std::to_string(switchOptions.size()) + " / プラグイン=" + std::to_string(pluginSwitchCount), false});
+        warnings.push_back({"layout.warning.train.switch_count_mismatch", folder + ": " + rs::core::LayoutWarningSubject("saved_count", std::to_string(switchOptions.size())) + " / " + rs::core::LayoutWarningSubject("plugin_count", std::to_string(pluginSwitchCount)), false});
     }
 }
 
@@ -33,7 +33,7 @@ bool AddFormationCar(PluginSelector& selector, size_t defIndex, const std::strin
     bool resolved = true;
     if (!selector.AddPath(folder, err)) {
         // 読めなかった車両も編成には残す。落とすと、次の保存で車両の参照が消える。
-        warnings.push_back(PluginLoadFailedWarning("読み込めない車両があります(仮の車両で表示)", folder + "(" + err + ")", folder));
+        warnings.push_back(PluginLoadFailedWarning("layout.warning.train.unreadable_car", folder + "(" + err + ")", folder));
         if (defIndex >= selector.Formations().size()) return false;
         selector.AddUnresolvedFormationCar(defIndex, folder);
         resolved = false;
@@ -44,7 +44,7 @@ bool AddFormationCar(PluginSelector& selector, size_t defIndex, const std::strin
         // Train種別以外を指している」ケースなので、添字計算をせずスキップする
         // (未増加のままsize()-1を計算するとsize()==0の場合にSIZE_MAXへ反転し
         // vector添字が範囲外になる)。
-        warnings.push_back({"車両用でないプラグインを車両に使っています", folder, true});
+        warnings.push_back({"layout.warning.train.invalid_plugin_type", folder, true});
         return false;
     }
     const size_t carIndex = selector.Formations()[defIndex].cars.size() - 1;

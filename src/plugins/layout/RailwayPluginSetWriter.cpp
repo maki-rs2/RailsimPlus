@@ -40,18 +40,13 @@ bool HasExtraPlugins(const RailwayPluginSetDef& def) { return !def.extraPlugins.
 
 TemplateWriteResult WriteRailwayPluginSet(const RailwayPluginSetDef& def) {
     TemplateWriteResult result;
-    const auto fail = [&result](const char* field) {
-        result.badField = field;
-        return result;
-    };
-
-    if (!IsWritableTemplateString(def.settingName)) return fail("SettingName");
+    if (!CheckTemplateField(result, def.settingName, "SettingName")) return result;
     for (const KindColumn& kind : kKinds)
-        if (!IsWritableTemplateString(def.*kind.plugin)) return fail(kind.pluginKey);
-    for (const std::string& extra : def.extraPlugins)
-        if (!IsWritableTemplateString(extra)) return fail("RailsimPlusExtra.Plugin");
+        if (!CheckTemplateField(result, def.*kind.plugin, kind.pluginKey)) return result;
+    for (std::size_t index = 0; index < def.extraPlugins.size(); ++index)
+        if (!CheckTemplateField(result, def.extraPlugins[index], "RailsimPlusExtra.Plugin", index)) return result;
 
-    // 改行はCRLF、字下げはタブ(FORMATS §2)。
+    // 互換形式の改行はCRLF、字下げはタブ。
     std::string& out = result.text;
     out += "DatafileHeader{\r\n"
            "\tRailSimVersion = 2.15;\r\n"

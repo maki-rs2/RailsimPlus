@@ -7,6 +7,7 @@
 #include "ScreenshotCapture.h"
 #include "../gpu/App.h"
 #include "../rmlui/RmlUiCameraScreenView.h"
+#include "../action/PhotoErrorText.h"
 
 namespace rs::app {
 bool CameraPhotoCapture::BeforeRender(App& app, rmlui::RmlUiCameraScreenView& view, bool otherCaptureRequested) {
@@ -27,19 +28,30 @@ bool CameraFocusProbe::AfterRender(App& app, rmlui::RmlUiCameraScreenView& view)
     return depthM && view.ApplyFocusDepth(*depthM);
 }
 
-void CameraPhotoCapture::AfterRender(App& app, rmlui::RmlUiCameraScreenView& view, const Localization& localization) {
-    const std::optional<workspace::CameraFinderRect> finder = std::exchange(finder_, std::nullopt);
+void CameraPhotoCapture::AfterRender(App& app, rmlui::RmlUiCameraScreenView& view, const Localization& localization,
+                                    const UserSettingsData& settings) {
+    const std::optional<workspace::CameraPhotoRequest> finder = std::exchange(finder_, std::nullopt);
     if (!finder) return;
-    std::vector<std::uint8_t> pixels;
-    UINT width = 0, height = 0, rowPitch = 0;
-    if (!app.TakeCapturedBackBuffer(pixels, width, height, rowPitch) ||
-        rowPitch < static_cast<std::size_t>(width) * 4 || pixels.size() < static_cast<std::size_t>(rowPitch) * height) {
-        view.CompletePhoto({}, "camera.photo.readback_failed", localization);
+    if (finder->failure != workspace::CameraFinderFailure::None) {
+        view.CompletePhoto({}, "camera.photo.readback_failed", PhotoFinderErrorDetail(finder->failure, *finder), localization);
         return;
     }
-    const workspace::CameraPhotoCrop crop = workspace::CalculateCameraPhotoCrop(*finder, width, height);
+    std::vector<std::uint8_t> pixels;
+    UINT width = 0, height = 0, rowPitch = 0;
+    BackBufferCaptureResult capture;
+    if (!app.TakeCapturedBackBuffer(pixels, width, height, rowPitch, &capture)) {
+        view.CompletePhoto({}, "camera.photo.readback_failed", PhotoReadbackErrorDetail(capture), localization);
+        return;
+    }
+    const ErrorDetail readback = ValidatePhotoReadback(width, height, rowPitch, pixels.size());
+    if (!readback.inspectionKey.empty()) {
+        view.CompletePhoto({}, "camera.photo.readback_failed", readback, localization);
+        return;
+    }
+    workspace::CameraFinderFailure cropFailure;
+    const workspace::CameraPhotoCrop crop = workspace::CalculateCameraPhotoCrop(finder->finder, width, height, &cropFailure);
     if (crop.width == 0 || crop.height == 0) {
-        view.CompletePhoto({}, "camera.photo.readback_failed", localization);
+        view.CompletePhoto({}, "camera.photo.readback_failed", PhotoFinderErrorDetail(cropFailure, *finder, width, height), localization);
         return;
     }
     const std::uint32_t croppedPitch = crop.width * 4;
@@ -48,7 +60,7 @@ void CameraPhotoCapture::AfterRender(App& app, rmlui::RmlUiCameraScreenView& vie
         const std::size_t source = static_cast<std::size_t>(crop.top + row) * rowPitch + static_cast<std::size_t>(crop.left) * 4;
         std::copy_n(pixels.data() + source, croppedPitch, cropped.data() + static_cast<std::size_t>(row) * croppedPitch);
     }
-    const ScreenshotSaveResult result = SaveScreenshotPng(cropped, crop.width, crop.height, croppedPitch);
-    view.CompletePhoto(result.pathUtf8, result.errorKey, localization);
+    const ScreenshotSaveResult result = SaveScreenshotPng(cropped, crop.width, crop.height, croppedPitch, settings);
+    view.CompletePhoto(result.pathUtf8, result.errorKey, result.failure, localization);
 }
 }

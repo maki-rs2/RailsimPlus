@@ -37,6 +37,7 @@ struct Formation {
     rs::world::Guid guid;
     std::string name;                 // 表示名(既定は "編成1", "編成2", ...)
     std::vector<FormationCar> cars;
+    bool autoName = false;
 };
 
 } // namespace rs::app

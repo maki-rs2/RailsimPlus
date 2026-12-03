@@ -74,7 +74,7 @@ void RmlUiScenePanelView::SetActive(bool active) {
 }
 
 void RmlUiScenePanelView::Refresh() {
-    if (action_ != nullptr && action_->FillScenePanel(presentation_)) modelHandle_.DirtyVariable("scene");
+    if (action_ != nullptr && action_->FillScenePanel(presentation_, *localization_)) modelHandle_.DirtyVariable("scene");
     if (!pendingFocus_ || document_ == nullptr) return;
     Rml::Element* const element = document_->QuerySelector(".scene-name-input.is-editing");
     Rml::ElementFormControlInput* const input = rmlui_dynamic_cast<Rml::ElementFormControlInput*>(element);
@@ -106,7 +106,7 @@ void RmlUiScenePanelView::OnUi(Rml::Event& event, const Rml::VariantList& argume
     } else if (kind == "add" && action_ != nullptr) {
         // ポップアップを開く前に、入っている地形を調べ直して選択肢へ反映する。
         action_->RescanSceneChoices();
-        action_->FillScenePanel(presentation_);
+        action_->FillScenePanel(presentation_, *localization_);
         presentation_.OpenAdd();
     } else if (kind == "addSelect") {
         presentation_.SelectAddSurface(row);
@@ -141,7 +141,7 @@ void RmlUiScenePanelView::OpenDelete(int row) {
 void RmlUiScenePanelView::ConfirmAdd() {
     const SceneSurfaceChoice* const surface = presentation_.SelectedAddSurface();
     if (surface == nullptr || action_ == nullptr) return;
-    if (scene_action::AddScene(*action_, queue_, surface->folderUtf8_)) presentation_.CloseAdd();
+    if (scene_action::AddScene(*action_, queue_, *localization_, surface->folderUtf8_)) presentation_.CloseAdd();
     modelHandle_.DirtyVariable("scene");
 }
 
@@ -151,9 +151,9 @@ void RmlUiScenePanelView::OnAction(Rml::Event& event, const Rml::VariantList& ar
     const int row = EventArgumentAt<int>(arguments, 1, -1);
     if (action_ == nullptr) return;
     if (kind == "switch" && presentation_.ValidRow(row)) {
-        scene_action::SwitchScene(*action_, queue_, row);
-    } else if (kind == "previous") scene_action::PreviousScene(*action_, queue_);
-    else if (kind == "next") scene_action::NextScene(*action_, queue_);
+        scene_action::SwitchScene(*action_, queue_, *localization_, row);
+    } else if (kind == "previous") scene_action::PreviousScene(*action_, queue_, *localization_);
+    else if (kind == "next") scene_action::NextScene(*action_, queue_, *localization_);
     else if (kind == "addConfirm") ConfirmAdd();
     else if (kind == "delete") OpenDelete(row);
     else if (kind == "env") {
@@ -162,12 +162,12 @@ void RmlUiScenePanelView::OnAction(Rml::Event& event, const Rml::VariantList& ar
         if (!presentation_.ValidRow(row) || !ParseIntText(event.GetParameter<std::string>("value", ""), index)) return;
         const std::vector<SceneEnvOption>& options = presentation_.rows_[row].envOptions_;
         if (index >= 0 && static_cast<size_t>(index) < options.size() && !options[index].disabled_) {
-            scene_action::ApplyEnvironment(*action_, queue_, row, options[index].value_);
+            scene_action::ApplyEnvironment(*action_, queue_, *localization_, row, options[index].value_);
         }
         modelHandle_.DirtyVariable("scene"); // 受け付けなかったときも、プルダウンを今の値へ戻す
     }
     else if (kind == "drop" && presentation_.ValidRow(row) && presentation_.ValidRow(presentation_.draggingRow_)) {
-        scene_action::ReorderScene(*action_, queue_, presentation_.draggingRow_, row);
+        scene_action::ReorderScene(*action_, queue_, *localization_, presentation_.draggingRow_, row);
         presentation_.draggingRow_ = -1;
     }
 }
@@ -188,7 +188,7 @@ void RmlUiScenePanelView::OnEdit(Rml::Event& event) {
     if (event.GetId() != Rml::EventId::Blur && !event.GetParameter<bool>("linebreak", false)) return;
     const std::optional<SceneRenameRequest> request = presentation_.CommitRename();
     pendingFocus_ = false;
-    if (request && action_ != nullptr) scene_action::RenameScene(*action_, queue_, request->row_, request->name_);
+    if (request && action_ != nullptr) scene_action::RenameScene(*action_, queue_, *localization_, request->row_, request->name_);
     input->Blur();
     modelHandle_.DirtyVariable("scene");
 }

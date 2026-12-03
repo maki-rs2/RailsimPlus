@@ -15,17 +15,21 @@
 #include <vector>
 
 #include "../../plugins/layout/PluginTreeSchema.h"
+#include "../action/ErrorDetail.h"
 
 namespace rs::app::plugin_browser {
 
 // 読むConfigファイルのパス。どのルートにも無ければnullopt。
-std::optional<std::filesystem::path> SelectPluginTreeConfigPath(const std::vector<std::string>& rootsUtf8);
+std::optional<std::filesystem::path> SelectPluginTreeConfigPath(const std::vector<std::string>& rootsUtf8,
+                                                              ErrorDetail* failure = nullptr);
 
 // 選んだConfigを読む。無い・読めないときはnullopt(読めないときは警告を1行出す)。
-std::optional<rs::legacy_layout::PluginTreeSet> LoadPluginTreeSet(const std::vector<std::string>& rootsUtf8);
+std::optional<rs::legacy_layout::PluginTreeSet> LoadPluginTreeSet(const std::vector<std::string>& rootsUtf8,
+                                                              ErrorDetail* failure = nullptr);
 
-// 選んだConfigのSelectedPlugin(RailSim2で選択中のプラグイン)。キーは種別名、値はプラグイン名。
+// 選んだConfigのSelectedPlugin(RailSim2で選択中のプラグイン)。キーは種類名、値はプラグイン名。
 // 無い・読めないときは空(読めないときは警告を1行出す)。
-std::map<std::string, std::string> LoadConfigSelectedPlugins(const std::vector<std::string>& rootsUtf8);
+std::map<std::string, std::string> LoadConfigSelectedPlugins(const std::vector<std::string>& rootsUtf8,
+                                                          ErrorDetail* failure = nullptr);
 
 } // namespace rs::app::plugin_browser

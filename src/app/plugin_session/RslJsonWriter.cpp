@@ -127,4 +127,26 @@ std::string DumpRslJson(const nlohmann::json& value) {
     return output;
 }
 
+std::string FindInvalidJsonString(const nlohmann::json& value, const std::string& path) {
+    if (value.is_string()) {
+        try { static_cast<void>(value.dump()); }
+        catch (const nlohmann::json::type_error&) { return path; }
+    }
+    if (value.is_array() || value.is_object()) {
+        for (nlohmann::json::const_iterator it = value.cbegin(); it != value.cend(); ++it) {
+            std::string key;
+            if (value.is_object()) {
+                key = it.key();
+                try { static_cast<void>(nlohmann::json(key).dump()); }
+                catch (const nlohmann::json::type_error&) { return path + "/<key>"; }
+            } else {
+                key = std::to_string(it - value.cbegin());
+            }
+            const std::string found = FindInvalidJsonString(it.value(), path + "/" + key);
+            if (!found.empty()) return found;
+        }
+    }
+    return {};
+}
+
 }  // namespace rs::app

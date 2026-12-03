@@ -86,20 +86,20 @@ void RenderSettingsAction::SetRenderDistance(float distance) {
 void RenderSettingsAction::SetAtmosphericPerspective(bool enabled) {
     refs_.userSettings.atmosphericPerspective = enabled;
     refs_.app.SetAtmosphericPerspective(enabled);
-    SaveUserSettingsOrWarn(refs_.userSettings, "ユーザー設定の保存に失敗しました(大気遠近法の選択後)");
+    SaveUserSettingsOrWarn(refs_.userSettings, "Failed to save user settings: context=SetAtmosphericPerspective");
 }
 
 void RenderSettingsAction::SetHeightFog(bool enabled) {
     refs_.userSettings.heightFog = enabled;
     refs_.app.SetHeightFog(enabled);
-    SaveUserSettingsOrWarn(refs_.userSettings, "ユーザー設定の保存に失敗しました(高さフォグの選択後)");
+    SaveUserSettingsOrWarn(refs_.userSettings, "Failed to save user settings: context=SetHeightFog");
 }
 
 void RenderSettingsAction::SetTonemapMode(int mode) {
     const rs::render::TonemapMode tonemapMode = static_cast<rs::render::TonemapMode>(mode);
     refs_.userSettings.tonemapMode = rs::render::TonemapModeName(tonemapMode);
     refs_.app.SetTonemapMode(tonemapMode);
-    SaveUserSettingsOrWarn(refs_.userSettings, "ユーザー設定の保存に失敗しました(トーンマップの選択後)");
+    SaveUserSettingsOrWarn(refs_.userSettings, "Failed to save user settings: context=SetTonemapMode");
 }
 
 void RenderSettingsAction::SetShadowQualityIndex(int choiceIndex) {
@@ -107,7 +107,7 @@ void RenderSettingsAction::SetShadowQualityIndex(int choiceIndex) {
     const rs::render::ShadowQuality quality = rs::render::kShadowQualityChoices[choiceIndex].quality;
     refs_.userSettings.shadowQuality = rs::render::ShadowQualityKey(quality);
     refs_.app.SetShadowQuality(quality);
-    SaveUserSettingsOrWarn(refs_.userSettings, "ユーザー設定の保存に失敗しました(影の品質の選択後)");
+    SaveUserSettingsOrWarn(refs_.userSettings, "Failed to save user settings: context=SetShadowQualityIndex");
 }
 
 void RenderSettingsAction::SetCloudQualityIndex(int choiceIndex) {
@@ -115,7 +115,7 @@ void RenderSettingsAction::SetCloudQualityIndex(int choiceIndex) {
     const rs::render::CloudQuality quality = rs::render::kCloudQualities[choiceIndex].quality;
     refs_.userSettings.cloudQuality = rs::render::CloudQualityKey(quality);
     refs_.app.SetCloudQuality(quality);
-    SaveUserSettingsOrWarn(refs_.userSettings, "ユーザー設定の保存に失敗しました(雲の品質の選択後)");
+    SaveUserSettingsOrWarn(refs_.userSettings, "Failed to save user settings: context=SetCloudQualityIndex");
 }
 
 void RenderSettingsAction::SetShadowDistanceIndex(int choiceIndex) {
@@ -123,12 +123,12 @@ void RenderSettingsAction::SetShadowDistanceIndex(int choiceIndex) {
     const rs::render::ShadowDistance distance = rs::render::kShadowDistanceChoices[choiceIndex].distance;
     refs_.userSettings.shadowDistance = rs::render::ShadowDistanceKey(distance);
     refs_.app.SetShadowDistance(distance);
-    SaveUserSettingsOrWarn(refs_.userSettings, "ユーザー設定の保存に失敗しました(影の距離の選択後)");
+    SaveUserSettingsOrWarn(refs_.userSettings, "Failed to save user settings: context=SetShadowDistanceIndex");
 }
 
 void RenderSettingsAction::ApplyLensFlareSwitches() {
     refs_.app.SetLensFlareSwitches(LensFlareSwitchesFrom(refs_.userSettings));
-    SaveUserSettingsOrWarn(refs_.userSettings, "ユーザー設定の保存に失敗しました(レンズフレアの選択後)");
+    SaveUserSettingsOrWarn(refs_.userSettings, "Failed to save user settings: context=ApplyLensFlareSwitches");
 }
 
 void RenderSettingsAction::SetSunLensFlare(bool enabled) {
@@ -148,43 +148,43 @@ void RenderSettingsAction::SetMiscLensFlare(bool enabled) {
 
 void RenderSettingsAction::SetMiscParticle(bool enabled) {
     refs_.userSettings.miscParticle = enabled;
-    SaveUserSettingsOrWarn(refs_.userSettings, "ユーザー設定の保存に失敗しました(パーティクルの選択後)");
+    SaveUserSettingsOrWarn(refs_.userSettings, "Failed to save user settings: context=SetMiscParticle");
 }
 
 void RenderSettingsAction::SetLocalLights(bool enabled) {
     refs_.userSettings.localLights = enabled;
-    SaveUserSettingsOrWarn(refs_.userSettings, "ユーザー設定の保存に失敗しました(灯りの照らし返しの選択後)");
+    SaveUserSettingsOrWarn(refs_.userSettings, "Failed to save user settings: context=SetLocalLights");
 }
 
 void RenderSettingsAction::SetPinkMissingTexture(bool enabled) {
     refs_.userSettings.pinkMissingTexture = enabled;
     rs::render::GetTextureManager().SetPlaceholderPink(enabled);
-    SaveUserSettingsOrWarn(refs_.userSettings, "ユーザー設定の保存に失敗しました(不明なテクスチャの色の選択後)");
+    SaveUserSettingsOrWarn(refs_.userSettings, "Failed to save user settings: context=SetPinkMissingTexture");
 }
 
 void RenderSettingsAction::SetBloom(bool enabled) {
     refs_.userSettings.bloom = enabled;
     refs_.app.SetPostProcessSettings(PostProcessSettingsFrom(refs_.userSettings));
-    SaveUserSettingsOrWarn(refs_.userSettings, "ユーザー設定の保存に失敗しました(ブルームの選択後)");
+    SaveUserSettingsOrWarn(refs_.userSettings, "Failed to save user settings: context=SetBloom");
 }
 
 void RenderSettingsAction::SetVolumetricFog(bool enabled) {
     refs_.userSettings.volumetricFog = enabled;
     refs_.app.SetPostProcessSettings(PostProcessSettingsFrom(refs_.userSettings));
-    SaveUserSettingsOrWarn(refs_.userSettings, "ユーザー設定の保存に失敗しました(ボリュメトリックフォグの選択後)");
+    SaveUserSettingsOrWarn(refs_.userSettings, "Failed to save user settings: context=SetVolumetricFog");
 }
 
 void RenderSettingsAction::SetMotionBlur(bool enabled) {
     refs_.userSettings.motionBlur = enabled;
     refs_.app.SetPostProcessSettings(PostProcessSettingsFrom(refs_.userSettings));
-    SaveUserSettingsOrWarn(refs_.userSettings, "ユーザー設定の保存に失敗しました(モーションブラーの選択後)");
+    SaveUserSettingsOrWarn(refs_.userSettings, "Failed to save user settings: context=SetMotionBlur");
 }
 
 void RenderSettingsAction::SetAntiAliasingIndex(int choiceIndex) {
     if (choiceIndex < 0 || choiceIndex >= static_cast<int>(rs::render::kAntiAliasingChoices.size())) return;
     refs_.userSettings.antiAliasing = rs::render::kAntiAliasingChoices[choiceIndex].key;
     refs_.app.SetPostProcessSettings(PostProcessSettingsFrom(refs_.userSettings));
-    SaveUserSettingsOrWarn(refs_.userSettings, "ユーザー設定の保存に失敗しました(アンチエイリアスの選択後)");
+    SaveUserSettingsOrWarn(refs_.userSettings, "Failed to save user settings: context=SetAntiAliasingIndex");
 }
 
 void RenderSettingsAction::SetAmbientOcclusionIndex(int choiceIndex) {
@@ -192,13 +192,13 @@ void RenderSettingsAction::SetAmbientOcclusionIndex(int choiceIndex) {
     const rs::render::AoQuality quality = rs::render::kAoQualityChoices[choiceIndex].quality;
     refs_.userSettings.ambientOcclusion = rs::render::AoQualityKey(quality);
     refs_.app.SetAmbientOcclusion(quality);
-    SaveUserSettingsOrWarn(refs_.userSettings, "ユーザー設定の保存に失敗しました(アンビエントオクルージョンの選択後)");
+    SaveUserSettingsOrWarn(refs_.userSettings, "Failed to save user settings: context=SetAmbientOcclusionIndex");
 }
 
 void RenderSettingsAction::SetVSync(bool enabled) {
     refs_.userSettings.vsync = enabled;
     refs_.app.SetVSync(enabled);
-    SaveUserSettingsOrWarn(refs_.userSettings, "ユーザー設定の保存に失敗しました(VSyncの選択後)");
+    SaveUserSettingsOrWarn(refs_.userSettings, "Failed to save user settings: context=SetVSync");
 }
 
 void RenderSettingsAction::SetFpsLimitIndex(int choiceIndex) {
@@ -206,7 +206,7 @@ void RenderSettingsAction::SetFpsLimitIndex(int choiceIndex) {
     const int fpsLimit = kFpsLimitChoices[choiceIndex];
     refs_.userSettings.fpsLimit = fpsLimit;
     refs_.app.SetFpsLimit(fpsLimit);
-    SaveUserSettingsOrWarn(refs_.userSettings, "ユーザー設定の保存に失敗しました(FPS上限の選択後)");
+    SaveUserSettingsOrWarn(refs_.userSettings, "Failed to save user settings: context=SetFpsLimitIndex");
 }
 
 RenderSettingsViewModel RenderSettingsAction::ViewModel() const {

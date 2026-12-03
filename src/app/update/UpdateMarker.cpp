@@ -1,10 +1,12 @@
 #include "UpdateMarker.h"
 
 #include <array>
+#include <windows.h>
 #include <nlohmann/json.hpp>
 
 #include "../../platform/file/AtomicFileWrite.h"
 #include "../../platform/file/FileRead.h"
+#include "../../platform/file/ErrorCode.h"
 #include "../../platform/text/Encoding.h"
 
 namespace rs::app {
@@ -84,19 +86,30 @@ std::filesystem::path UpdateMarkerPath(const std::filesystem::path& installDirec
 
 UpdateMarkerRead ReadUpdateMarker(const std::filesystem::path& markerPath) {
     UpdateMarkerRead result;
+    result.detail = {"error.operation.read", rs::platform_text::WideToUtf8(markerPath.wstring()),
+                     rs::platform_file::HResultFromWin32(ERROR_FILE_NOT_FOUND), {}, {}};
     std::error_code error;
-    if (!std::filesystem::exists(markerPath, error)) return result;
+    if (!std::filesystem::exists(markerPath, error)) {
+        if (error) result.detail.code = rs::platform_file::HResultFromErrorCode(error);
+        return result;
+    }
     result.status = UpdateMarkerReadStatus::Corrupt;
-    const std::optional<std::string> text = rs::platform_file::ReadFileText(markerPath);
-    if (!text) return result;
+    // JSON の検査には OS のエラーが無いため、内容が不正なことを表すコードを使う。
+    result.detail.code = rs::platform_file::HResultFromWin32(ERROR_INVALID_DATA);
+    const std::optional<std::string> text = rs::platform_file::ReadFileText(markerPath, &error);
+    if (!text) {
+        result.detail.code = rs::platform_file::HResultFromErrorCode(error);
+        return result;
+    }
     UpdateMarker marker;
     if (!ParseMarker(nlohmann::json::parse(*text, nullptr, false), marker)) return result;
     result.status = UpdateMarkerReadStatus::Ok;
+    result.detail = {};
     result.marker = std::move(marker);
     return result;
 }
 
-bool WriteUpdateMarker(const std::filesystem::path& markerPath, const UpdateMarker& marker, std::string& outError) {
+bool WriteUpdateMarker(const std::filesystem::path& markerPath, const UpdateMarker& marker, ErrorDetail& outError) {
     nlohmann::ordered_json operations = nlohmann::ordered_json::array();
     for (const UpdateOperation& operation : marker.plan.operations) {
         operations.push_back({{"path", operation.path}, {"kind", KindName(operation.kind)}});
@@ -109,7 +122,10 @@ bool WriteUpdateMarker(const std::filesystem::path& markerPath, const UpdateMark
     root["state"] = StateName(marker.state);
     root["attempts"] = marker.attempts;
     root["plan"] = operations;
-    return rs::platform_file::WriteFileAtomically(markerPath, root.dump(2), outError);
+    const rs::platform_file::AtomicFileWriteResult result =
+        rs::platform_file::WriteFileAtomically(markerPath, root.dump(2));
+    outError = result.ok ? ErrorDetail{} : FileWriteErrorDetail(result);
+    return result.ok;
 }
 
 StartupAction DecideStartupAction(const UpdateMarkerRead& read, std::string_view currentVersion) {

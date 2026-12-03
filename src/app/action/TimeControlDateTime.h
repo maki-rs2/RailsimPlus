@@ -17,7 +17,7 @@ struct DateTimeInput {
     int minute = 0;
 };
 
-// 読めた日時か、読めない理由(画面に出す日本語の文)。
+// 読めた日時か、読めない理由の翻訳キー。
 struct DateTimeParseResult {
     std::optional<DateTimeInput> value;
     std::string error;

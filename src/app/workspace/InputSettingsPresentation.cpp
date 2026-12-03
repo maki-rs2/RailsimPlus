@@ -6,11 +6,20 @@
 
 namespace rs::app::workspace {
 bool InputSettingsPresentation::BeginCapture(int row) {
-    if (row < 0 || static_cast<std::size_t>(row) >= rows_.size()) return false;
+    if (row < 0 || static_cast<std::size_t>(row) >= rows_.size() || RowDisabled(row)) return false;
     CancelCapture();
     waitingRow_ = row;
     rows_[static_cast<std::size_t>(row)].waiting_ = true;
     return true;
+}
+
+void InputSettingsPresentation::SetMoveKeysEnabled(bool enabled) {
+    for (InputSettingsRow& row : rows_) row.disabled_ = row.cameraMove_ && !enabled;
+    if (RowDisabled(waitingRow_)) CancelCapture();
+}
+
+bool InputSettingsPresentation::RowDisabled(int row) const {
+    return row >= 0 && static_cast<std::size_t>(row) < rows_.size() && rows_[static_cast<std::size_t>(row)].disabled_;
 }
 
 void InputSettingsPresentation::CancelCapture() {

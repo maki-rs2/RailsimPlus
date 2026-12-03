@@ -56,7 +56,7 @@ bool AddCenterlineEdge(Editor& ed, int n, float meanOff,
     input.refit = refit0;  // 単線の中心線と同じく、track0 の緩和曲線の指定を引き継ぐ
     const LaidEdgePlan plan = PlanLaidEdgePoses(ed.graph, input);
     if (!plan.valid || !BuildLaidEdgeShape(plan).ok) {  // 中心線も形を作れなければ全体拒否
-        reason = "複線の中心線の形を作れません";
+        reason = "editor.laying.centerline_failed";
         return false;
     }
 
@@ -75,7 +75,7 @@ void TrackLayingSession::CommitMultiTrackNodes(Editor& ed) {
     commitRejectReason_.clear();
     // どの線がなぜ敷けないかを理由に残して全体を拒否する(何も敷設しない)。
     const auto reject = [this](int lineIndex, const char* why) {
-        RejectOperation((std::to_string(lineIndex + 1) + "本目の線: " + why).c_str(), true);
+        RejectOperation(why, true, lineIndex + 1);
     };
 
     // 始点列: [0]=placeStartNode_, i>=1: parallelStartNodes_[i-1]。全て既存node。
@@ -90,7 +90,7 @@ void TrackLayingSession::CommitMultiTrackNodes(Editor& ed) {
     for (int i = 0; i < n; ++i) {
         auto it = ed.graph.nodes.find(startNodes[size_t(i)]);
         if (it == ed.graph.nodes.end()) {  // 始点nodeが無い: 敷設・選択状態維持で拒否
-            reject(i, "始点のノードが見つかりません");
+            reject(i, "editor.laying.start_node_missing");
             return;
         }
         startPos[size_t(i)] = it->second.pos;
@@ -104,28 +104,28 @@ void TrackLayingSession::CommitMultiTrackNodes(Editor& ed) {
         Vec3 t0raw(startDir[size_t(i)].x, 0.0f, startDir[size_t(i)].z);
         float t0Len = t0raw.Length();
         if (t0Len < rs::core::kDegenerateVectorEps) {
-            reject(i, "始点の向きが決まりません");
+            reject(i, "editor.laying.start_direction_missing");
             return;
         }
         Vec3 t0 = t0raw * (1.0f / t0Len);
 
         auto endIt = ed.graph.nodes.find(selectedEndNodes_[size_t(i)]);
         if (endIt == ed.graph.nodes.end()) {
-            reject(i, "終点のノードが見つかりません");
+            reject(i, "editor.laying.end_node_missing");
             return;
         }
         Vec3 p1 = endIt->second.pos;
         Vec3 endDirRaw(endIt->second.tangent.x, 0.0f, endIt->second.tangent.z);
         float endDirLen = endDirRaw.Length();
         if (endDirLen < rs::core::kDegenerateVectorEps) {
-            reject(i, "終点の向きが決まりません");
+            reject(i, "editor.laying.end_direction_missing");
             return;
         }
         Vec3 endDirNorm = endDirRaw * (1.0f / endDirLen);
 
         if (!SolveEndNodeConnection(p0, t0, p1, endDirNorm, ed.layingSettings.CurrentTransitionSpec(),
                                     slns[size_t(i)])) {  // 1ペアでも失敗: 全体拒否(敷設・選択状態維持)
-            reject(i, "始点と終点をなめらかに結べません");
+            reject(i, "editor.laying.cannot_connect_smoothly");
             return;
         }
     }
@@ -147,7 +147,7 @@ void TrackLayingSession::CommitMultiTrackNodes(Editor& ed) {
         input.cantAutoMax = ed.layingSettings.LayingCantAutoMax();
         const LaidEdgePlan plan = PlanLaidEdgePoses(ed.graph, input);
         if (!plan.valid || !BuildLaidEdgeShape(plan).ok) {  // 形を作れない: 全体拒否(敷設・選択状態維持)
-            reject(i, "形を作れません");
+            reject(i, "editor.laying.track_shape_failed");
             return;
         }
 

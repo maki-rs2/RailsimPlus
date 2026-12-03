@@ -30,6 +30,12 @@ struct InputBinding {
 
 std::vector<InputBinding> DefaultInputBindings();
 
+// 俯瞰カメラの基準点を水平に動かすキー操作(既定はWASD)。
+inline constexpr InputAction kCameraMoveActions[] = {
+    InputAction::CameraMoveForward, InputAction::CameraMoveBack,
+    InputAction::CameraMoveLeft, InputAction::CameraMoveRight,
+};
+
 enum class PointerAction {
     Select, Cancel, CameraRotate, CameraHeight, CameraFov, EditorHeight, CameraDash,
     EdgeSplit, SelectionExtend, PlacementReverse, TransformSnap, CameraPan,

@@ -31,6 +31,8 @@ namespace rs::editor {
 class Editor;
 }
 
+namespace rs::app { class Localization; }
+
 namespace rs::app::rmlui {
 
 struct DiaCardsModel;
@@ -47,9 +49,10 @@ public:
     RmlUiDiaCardView& operator=(const RmlUiDiaCardView&) = delete;
 
     void Attach(OpenCard open, RenameCard rename, GroupCards group);
+    void AttachLocalization(const Localization& localization) { localization_ = &localization; }
     void RegisterModel(Rml::DataModelConstructor& constructor);
     // 毎フレーム呼ぶ。activeはダイヤモードのとき。editorは開いているシーンの軌道と選択を持つ。
-    void Refresh(bool active, const rs::editor::Editor& editor, Rml::ElementDocument* document);
+    void Refresh(bool active, const rs::editor::Editor& editor, Rml::ElementDocument* document, double deltaSeconds);
     // カメラが決まったあとに呼ぶ。画面内の番線と分岐を選んで、カードの位置を決める。
     void UpdatePositions(const rs::core::Mat4& viewProj, double screenWidth, double screenHeight);
     workspace::DiaCardSelection& Selection() { return selection_; }
@@ -77,6 +80,7 @@ private:
     std::vector<workspace::DiaCardCandidate> shown_;
     Rml::DataModelHandle modelHandle_;
     std::unique_ptr<DiaCardsModel> model_;
+    const Localization* localization_ = nullptr;
 };
 
 } // namespace rs::app::rmlui

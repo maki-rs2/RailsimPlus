@@ -25,6 +25,8 @@ class ElementDocument;
 class Event;
 } // namespace Rml
 
+namespace rs::app { class Localization; }
+
 namespace rs::app::rmlui {
 
 using ConfirmCallback = std::function<void()>;
@@ -36,7 +38,7 @@ struct ConfirmDialogContent {
     ConfirmCallback onConfirm;
     std::string secondaryLabel; // 空なら第2のボタンを出さない
     ConfirmCallback onSecondary;
-    std::string cancelLabel = "キャンセル"; // 空ならキャンセルのボタンを出さない
+    std::string cancelLabel = "layout.document.cancel"; // 空ならキャンセルのボタンを出さない
     // キャンセルのボタン・Esc・フォーカスが外れて閉じたときに呼ぶ。後の処理を予約している呼び出し側が、
     // 予約を取り消すために使う。
     ConfirmCallback onCancel;
@@ -50,6 +52,8 @@ public:
     ~RmlUiConfirmDialog() override;
     RmlUiConfirmDialog(const RmlUiConfirmDialog&) = delete;
     RmlUiConfirmDialog& operator=(const RmlUiConfirmDialog&) = delete;
+
+    void AttachLocalization(const Localization& localization) { localization_ = &localization; }
 
     // 開く。開いている間に呼ぶと、前の内容を捨てて開き直す(前のコールバックは呼ばない)。
     void Open(ConfirmDialogContent content);
@@ -73,6 +77,7 @@ private:
     bool IsInside(Rml::Element* target, const Rml::Element* element) const;
 
     Rml::ElementDocument& document_;
+    const Localization* localization_ = nullptr;
     std::function<void()> onConfirmSound_;
     Rml::Element* root_ = nullptr; // 文書内に固定。nullなら無効
     Rml::Element* message_ = nullptr;

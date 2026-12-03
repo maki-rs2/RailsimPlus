@@ -128,7 +128,7 @@ void CollectParts(const PiBlock& container, const std::vector<std::string>& effe
         for (const ModelPart& p : collected) {
             if (p.label.empty()) continue;
             if (!seenLabels.insert(p.label).second) {
-                warnings.push_back({"部品の名前が重複しています", p.label, false});
+                warnings.push_back({"layout.warning.part.duplicate_name", p.label, false});
             }
         }
     }

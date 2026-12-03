@@ -3,17 +3,21 @@
     <link type="text/template" href="browser_template_badges.rml" />
 </head>
 <body>
-    <div class="browser-thumb" data-style-height="browserThumbHeight">
+    <div class="browser-thumb" data-style-height="browserThumbHeight" data-style-width="browserListView ? browserListIconSize : '100%'">
         <img class="browser-thumb-image" data-if="card.image != ''" data-attr-src="card.image" />
-        <button class="icon browser-card-button browser-card-favorite" title="お気に入り"
-                data-if="!card.isTemplate" data-class-is-on="card.favorite" data-event-click="toggle_favorite(card.id)"></button>
-        <button class="icon browser-card-button browser-card-set" data-if="browserSetButtons && !card.isTemplate"
-                title="敷設プラグインセットへ追加・外す" data-class-in-set="card.inSet" data-event-click="toggle_set(card.id)"></button>
-        <button class="icon browser-card-button browser-card-duplicate ic-status-warning" data-if="card.duplicate"
-                title="同じプラグインが複数のフォルダにあります" data-event-click="show_duplicate(card.id)"></button>
-        <template src="browser-template-badges" />
+        <div class="browser-folder-tab" data-if="card.isFolder"></div>
+        <div class="browser-folder-body" data-if="card.isFolder"></div>
     </div>
     <div class="browser-card-name" data-style-font-size="browserCardNameFontSize">{{ card.name }}</div>
-    <div class="browser-card-author" data-style-font-size="browserCardAuthorFontSize">{{ card.author }}</div>
+    <div class="browser-card-author" data-style-font-size="browserCardAuthorFontSize">{{ card.isFolder ? card.count : card.author }}</div>
+    <div class="browser-card-actions" data-if="!card.isFolder" data-style-height="browserThumbHeight">
+        <button class="icon browser-card-button browser-card-favorite" data-attr-title="lang | t('workspace.browser.favorite')"
+                data-if="!card.isTemplate" data-class-is-on="card.favorite" data-event-click="toggle_favorite(card.id)"></button>
+        <button class="icon browser-card-button browser-card-set" data-if="browserSetButtons && !card.isTemplate"
+                data-attr-title="lang | t('workspace.browser.toggle_laying_set')" data-class-in-set="card.inSet" data-event-click="toggle_set(card.id)"></button>
+        <button class="icon browser-card-button browser-card-duplicate ic-status-warning" data-if="card.duplicate"
+                data-attr-title="lang | t('workspace.browser.duplicate_plugin')" data-event-click="show_duplicate(card.id)"></button>
+        <template src="browser-template-badges" />
+    </div>
 </body>
 </template>

@@ -10,6 +10,7 @@
 #include "../../world/time/WorldRefs.h"
 #include "../locale/Localization.h"
 #include "../settings/UserSettings.h"
+#include "../settings/SaveDirectoryCatalog.h"
 
 namespace rs::sim {
 class AudioEngine;
@@ -52,7 +53,7 @@ struct GameSettingsViewModel {
     std::string uiTheme;
     int earthRotationMode = 0;
     int earthRevolutionMode = 0;
-    std::string layoutSaveDirectory;
+    SaveDirectoryValues saveDirectories;
     std::vector<std::string> pluginRoots;
     bool fullscreen = false;
     std::string audioOutputDevice;
@@ -87,7 +88,7 @@ public:
     void SetCameraFollowRotation(CameraFollowRotationMode mode);
     void SetEarthRotationMode(int mode);
     void SetEarthRevolutionMode(int mode);
-    void SetLayoutSaveDirectory(const std::string& directoryUtf8);
+    void SetSaveDirectory(SaveDirectoryKind kind, const std::string& directoryUtf8);
     // プラグインルートを足す(複数登録。同じフォルダや空はfalseで何もしない)。削除・並べ替えはPluginRootAction。
     bool AddPluginRoot(const std::string& rootUtf8);
     void SetAudioOutputDevice(const std::string& deviceNameUtf8);

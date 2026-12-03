@@ -90,6 +90,7 @@ RmlUiViewerView::~RmlUiViewerView() = default;
 bool RmlUiViewerView::CreateDataModel(Rml::Context& context) {
     Rml::DataModelConstructor constructor = context.CreateDataModel("viewer");
     if (!constructor) return false;
+    localizedText_.RegisterModel(constructor);
 
     if (Rml::StructHandle<ViewerSystemRowModel> handle = constructor.RegisterStruct<ViewerSystemRowModel>()) {
         handle.RegisterMember("name", &ViewerSystemRowModel::name);
@@ -121,6 +122,7 @@ bool RmlUiViewerView::CreateDataModel(Rml::Context& context) {
                                   });
     pluginSettings_.RegisterModel(constructor);
     loading_.RegisterModel(constructor);
+    toastView_.RegisterModel(constructor);
 
     modelHandle_ = constructor.GetModelHandle();
     return true;
@@ -133,7 +135,14 @@ void RmlUiViewerView::Attach(rs::world::SceneRegistry& sceneRegistry, SceneRende
     sessionProvider_ = std::move(sessionProvider);
 }
 
-void RmlUiViewerView::Refresh(const rs::world::Guid& pluginEntityId) {
+void RmlUiViewerView::AttachLocalization(const Localization& localization) {
+    localizedText_.Attach(localization);
+}
+
+void RmlUiViewerView::Refresh(const rs::world::Guid& pluginEntityId, double deltaSeconds) {
+    localizedText_.Refresh();
+    if (!loading_.Visible()) toastQueue_.Advance(deltaSeconds);
+    toastView_.Refresh(toastQueue_);
     if (viewer_ == nullptr || !sessionProvider_ || !modelHandle_) return;
     pluginSettings_.Refresh(pluginEntityId);
 

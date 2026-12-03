@@ -4,10 +4,12 @@
 #include "UserSettings.h"
 
 #include <cstdlib>
+#include <cerrno>
 #include <fstream>
 #include <limits>
 #include <algorithm>
 #include <string>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -18,6 +20,7 @@
 #include <spdlog/spdlog.h>
 
 #include "../../platform/file/AtomicFileWrite.h"
+#include "../../platform/file/ErrorCode.h"
 #include "../../platform/file/DirectoryWritable.h"
 #include "../../platform/file/ExecutableDirectory.h"
 #include "../../platform/file/UserDataDirectory.h"
@@ -27,6 +30,7 @@
 #include "../../render/shadow/ShadowQuality.h"
 #include "../../render/sky/CloudQuality.h"
 #include "FpsLimitChoices.h"
+#include "../action/ToastQueue.h"
 
 namespace rs::app {
 namespace {
@@ -89,6 +93,7 @@ struct VolumeSetting {
 };
 
 constexpr BoolSetting kBoolSettings[] = {
+    {"browserListView", &UserSettingsData::browserListView},
     {"updateCheckEnabled", &UserSettingsData::updateCheckEnabled},
     {"autoRecoverEnabled", &UserSettingsData::autoRecoverEnabled},
     {"atmosphericPerspective", &UserSettingsData::atmosphericPerspective},
@@ -113,6 +118,7 @@ constexpr StringSetting kStringSettings[] = {
     {"dismissedUpdateVersion", &UserSettingsData::dismissedUpdateVersion},
     {"uiTheme", &UserSettingsData::uiTheme},
     {"layoutSaveDirectory", &UserSettingsData::layoutSaveDirectory},
+    {"photoSaveDirectory", &UserSettingsData::photoSaveDirectory},
     {"audioOutputDeviceName", &UserSettingsData::audioOutputDeviceName},
     {"tonemap", &UserSettingsData::tonemapMode},
 };
@@ -253,6 +259,10 @@ std::filesystem::path UserSettings::DefaultLayoutSaveDirectory() {
     return ExecutableDirectory() / L"saves";
 }
 
+std::filesystem::path UserSettings::DefaultPhotoSaveDirectory() {
+    return ExecutableDirectory() / L"screenshots";
+}
+
 std::filesystem::path UserSettings::ExecutableDirectory() {
     return rs::platform_file::ExecutableDirectory();
 }
@@ -261,11 +271,30 @@ UserSettingsData UserSettings::Load(const std::filesystem::path& path) {
     UserSettingsData data;
     data.sourcePath = path;
     std::ifstream stream(path, std::ios::binary);
-    if (!stream.is_open()) return data;
+    if (!stream.is_open()) {
+        std::error_code openError(errno, std::generic_category());
+#ifdef _WIN32
+        unsigned long systemError = 0;
+        if (_get_doserrno(&systemError) == 0 && systemError != 0)
+            openError = std::error_code(static_cast<int>(systemError), std::system_category());
+#endif
+        std::error_code statusError;
+        if (std::filesystem::exists(path, statusError) || statusError) {
+            const std::error_code error = statusError ? statusError : openError;
+            data.loadFailure = ErrorDetail{"error.operation.read", rs::platform_text::WideToUtf8(path.wstring()),
+                rs::platform_file::HResultFromErrorCode(error), "category=" + std::string(error.category().name()), {}};
+        }
+        return data;
+    }
 
     try {
         const nlohmann::json document = nlohmann::json::parse(stream);
-        if (document.is_object()) data.loadedDocument = document;
+        if (!document.is_object()) {
+            data.loadFailure = ErrorDetail{{}, {}, 0,
+                rs::platform_text::WideToUtf8(path.wstring()) + ", type=" + document.type_name(), "settings.detail.invalid"};
+            return data;
+        }
+        data.loadedDocument = document;
         ReadTableSettings(document, data);
         ReadGeneralSettings(document, data);
         ReadAudioSettings(document, data);
@@ -282,6 +311,9 @@ UserSettingsData UserSettings::Load(const std::filesystem::path& path) {
                      copyError ? std::string("failed") : rs::platform_text::WideToUtf8(backup.wstring()));
         UserSettingsData defaults;
         defaults.sourcePath = path;
+        defaults.loadFailure = ErrorDetail{{}, {}, 0,
+            rs::platform_text::WideToUtf8(path.wstring()) + ", json_error=" + std::to_string(exception.id),
+            "settings.detail.invalid"};
         return defaults;
     }
     return data;
@@ -291,6 +323,8 @@ bool UserSettings::Save(const std::filesystem::path& path, const UserSettingsDat
     std::error_code error;
     std::filesystem::create_directories(path.parent_path(), error);
     if (error) {
+        data.saveFailure = FileWriteErrorDetail({false, rs::platform_file::FileWriteOperation::DirectoryCreate,
+            path.parent_path(), {}, error, 0});
         spdlog::warn("[settings] ユーザー設定のフォルダ'{}'を作成できませんでした: {}",
                      rs::platform_text::WideToUtf8(path.parent_path().wstring()), error.message());
         return false;
@@ -317,10 +351,11 @@ bool UserSettings::Save(const std::filesystem::path& path, const UserSettingsDat
     // 既定のままなら項目を書かない(読み込んだ文書に残っていた古い値も消す)。
     if (data.keyBindings.empty()) document.erase("keyBindings");
     else document["keyBindings"] = data.keyBindings;
-    std::string writeError;
-    if (!rs::platform_file::WriteFileAtomically(path, document.dump(2), writeError)) {
+    const rs::platform_file::AtomicFileWriteResult written = rs::platform_file::WriteFileAtomically(path, document.dump(2));
+    if (!written.ok) {
+        data.saveFailure = FileWriteErrorDetail(written);
         spdlog::warn("[settings] ユーザー設定'{}'の保存に失敗しました: {}",
-                     rs::platform_text::WideToUtf8(path.wstring()), writeError);
+                     rs::platform_text::WideToUtf8(path.wstring()), written.Diagnostic());
         return false;
     }
     return true;
@@ -343,6 +378,19 @@ bool SaveUserSettingsOrWarn(const UserSettingsData& data, const char* failureMes
     const bool saved = UserSettings::Save(data.sourcePath, data);
     if (!saved) spdlog::warn("[settings] {}", failureMessage);
     return saved;
+}
+
+void ReportUserSettingsWarnings(UserSettingsData& data, ToastQueue& queue, const Localization& localization) {
+    struct WarningRow { std::optional<ErrorDetail>& failure; const char* key; };
+    const WarningRow warnings[] = {{data.loadFailure, "settings.load_failed"}, {data.saveFailure, "settings.save_failed"}};
+    for (const WarningRow& warning : warnings) {
+        if (!warning.failure) continue;
+        ToastPostOptions options;
+        options.key = warning.key;
+        options.detail = FormatErrorDetail(*warning.failure, localization);
+        queue.UpsertKeyed(ToastSeverity::Warning, localization.Text(warning.key), std::move(options));
+        warning.failure.reset();
+    }
 }
 
 } // namespace rs::app

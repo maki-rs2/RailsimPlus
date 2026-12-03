@@ -40,7 +40,7 @@ struct ThreePointArcSolveResult {
     std::vector<rs::world::AlignmentSegment> curve; // 確定用curve(1～5セグメント)
     float transLen = 0.0f;       // 実際に挿入した緩和曲線長[m]（片側, 0=なし）
     bool acceptable = false;     // 確定可否
-    const char* rejectReason = nullptr; // acceptable==false のときの理由（表示用）
+    const char* rejectReason = nullptr; // acceptable==false のときの理由の翻訳キー
 };
 
 // P0(始点)・C(中間点=頂点)・P1(終点)から、RailSim2流の3点円弧（接線-接線
@@ -64,7 +64,7 @@ struct BiarcSolveResult {
     rs::core::Vec3 joint;        // 接続点J(2弧の境界)
     rs::core::Vec3 endTangent;   // 終端接線(=t1)
     std::vector<rs::world::AlignmentSegment> curve; // 2セグメント(Arc/Line、直線退化含む)
-    const char* rejectReason = nullptr; // acceptable==false のときの理由(表示用)
+    const char* rejectReason = nullptr; // acceptable==false のときの理由の翻訳キー
 };
 
 // P0から接線t0で発し、P1で接線t1に到達する双円弧(biarc)を解く純関数。

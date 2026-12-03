@@ -33,8 +33,6 @@ struct EdgePickInput {
     // falseなら、空き地からのドラッグで四角を描かない(Boxを返さない)。空き地を動かさずに離したときの
     // EmptyTapだけ返す。閉塞モードはレールの矩形選択を使わない。
     bool boxSelect = true;
-    // Shift+ドラッグも矩形に使うモードだけ有効にする。
-    bool shiftBoxSelect = false;
     // 指定した場合は、レールの判定に代えて画面上の矩形を渡す。
     std::function<void(double, double, double, double)> selectInBox;
 };

@@ -5,6 +5,8 @@
 
 #include <cstdio>
 
+#include "../locale/Localization.h"
+
 namespace rs::app {
 namespace {
 
@@ -14,6 +16,10 @@ std::string Format(const char* format, Args... args) {
     char buffer[256];
     std::snprintf(buffer, sizeof(buffer), format, args...);
     return std::string(buffer);
+}
+
+std::string LayingReasonText(const Localization& localization, std::string_view key, int trackNumber) {
+    return ExpandLocalizedText(localization.Text(key), {{"{line}", std::to_string(trackNumber)}});
 }
 
 } // namespace
@@ -35,101 +41,111 @@ std::string FormatFixed(float value, int decimals) {
     return Format("%.*f", decimals, static_cast<double>(value));
 }
 
-const char* ArcPreviewModeLabel(ArcPreviewMode mode) {
+std::string ArcPreviewModeLabel(const Localization& localization, ArcPreviewMode mode) {
     switch (mode) {
-    case ArcPreviewMode::SCurve: return "S字接続(双円弧)";
-    case ArcPreviewMode::EndNodeSnap: return "終点ノード接続(厳密)";
-    case ArcPreviewMode::AngleSnap: return "角度スナップ";
-    case ArcPreviewMode::Free: return "自由";
+    case ArcPreviewMode::SCurve: return localization.Text("laying.preview.s_curve");
+    case ArcPreviewMode::EndNodeSnap: return localization.Text("laying.preview.end_node");
+    case ArcPreviewMode::AngleSnap: return localization.Text("laying.preview.angle_snap");
+    case ArcPreviewMode::Free: return localization.Text("laying.preview.free");
     }
-    return "自由";
+    return localization.Text("laying.preview.free");
 }
 
-std::string FormatPlaceHeight(const TrackLayingViewModel& viewModel) {
-    return Format("(敷設高 Y=%.*fm)", kPlaceHeightDecimals, static_cast<double>(viewModel.placeHeight));
+std::string FormatPlaceHeight(const Localization& localization, const TrackLayingViewModel& viewModel) {
+    return ExpandLocalizedText(localization.Text("laying.status.place_height"),
+                               {{"{height}", FormatFixed(viewModel.placeHeight, kPlaceHeightDecimals)}});
 }
 
-std::vector<TextLine> TransitionNoticeLines(const TrackLayingViewModel& viewModel) {
+std::vector<TextLine> TransitionNoticeLines(const Localization& localization, const TrackLayingViewModel& viewModel) {
     std::vector<TextLine> lines;
     if (!viewModel.transitionEnabled) return lines;
     // 3点フィレットの幾何拘束(緩和長≤R×旋回角)で指定値が入りきらない場合、
     // プレビューの実効緩和長(=この形状での上限)を明示する。
     if (viewModel.transitionShortened) {
-        lines.push_back({Format("この形状では最大 %.1fm まで（指定 %.1fm は自動短縮）",
-                                static_cast<double>(viewModel.effectiveTransitionLength),
-                                static_cast<double>(viewModel.transitionLength)),
+        lines.push_back({ExpandLocalizedText(localization.Text("laying.status.transition_shortened"),
+                                {{"{maximum}", FormatFixed(viewModel.effectiveTransitionLength, 1)},
+                                 {"{requested}", FormatFixed(viewModel.transitionLength, 1)}}),
                          TextSeverity::Warning});
     }
     return lines;
 }
 
-std::vector<TextLine> LayingStatusLines(const TrackLayingViewModel& viewModel) {
+std::vector<TextLine> LayingStatusLines(const Localization& localization, const TrackLayingViewModel& viewModel) {
     std::vector<TextLine> lines;
     if (viewModel.sideRejected) {
-        lines.push_back({"確定不可: " + viewModel.sideRejectReason, TextSeverity::Error});
+        const std::string reason = LayingReasonText(localization, viewModel.sideRejectReason,
+                                                    viewModel.sideRejectTrackNumber);
+        lines.push_back({ExpandLocalizedText(localization.Text("laying.status.cannot_commit"), {{"{reason}", reason}}),
+                         TextSeverity::Error});
     }
     if (!viewModel.commitRejectReason.empty()) {
-        lines.push_back({"敷設できません: " + viewModel.commitRejectReason, TextSeverity::Error});
+        const std::string reason = LayingReasonText(localization, viewModel.commitRejectReason,
+                                                    viewModel.commitRejectTrackNumber);
+        lines.push_back({ExpandLocalizedText(localization.Text("laying.status.cannot_lay"), {{"{reason}", reason}}),
+                         TextSeverity::Error});
     }
     if (viewModel.selectedStartNodeCount != 0) {
-        lines.push_back({Format("開始ノード選択: %zu 本", viewModel.selectedStartNodeCount), TextSeverity::Normal});
+        lines.push_back({ExpandLocalizedText(localization.Text("laying.status.start_selection"),
+                                             {{"{count}", std::to_string(viewModel.selectedStartNodeCount)}}),
+                         TextSeverity::Normal});
     }
     if (viewModel.startSelectionRejected) {
-        lines.push_back({viewModel.startSelectionRejectReason ? viewModel.startSelectionRejectReason
-                                                              : "選択が不正です",
+        lines.push_back({localization.Text(viewModel.startSelectionRejectReason ? viewModel.startSelectionRejectReason
+                                                              : "laying.status.invalid_selection"),
                          TextSeverity::Error});
     }
     if (viewModel.showEndNodeProgress) {
-        lines.push_back({Format("S字複線接続: 終点ノード %zu/%d 選択", viewModel.selectedEndNodeCount,
-                                viewModel.activeTrackCount),
+        lines.push_back({ExpandLocalizedText(localization.Text("laying.status.end_selection"), {{"{count}", std::to_string(viewModel.selectedEndNodeCount)},
+                                 {"{total}", std::to_string(viewModel.activeTrackCount)}}),
                          TextSeverity::Normal});
     }
     return lines;
 }
 
-std::vector<TextLine> ArcPreviewLines(const ArcPreviewViewModel& preview) {
+std::vector<TextLine> ArcPreviewLines(const Localization& localization, const ArcPreviewViewModel& preview) {
     std::vector<TextLine> lines;
     switch (preview.kind) {
     case ArcPreviewKind::AwaitingMidpoint:
-        lines.push_back({"円弧敷設: 中間点を決めるクリックをしてください", TextSeverity::Normal});
+        lines.push_back({localization.Text("laying.preview.awaiting_midpoint"), TextSeverity::Normal});
         break;
     case ArcPreviewKind::EndSnapUnreachable:
-        lines.push_back({"接続先の角度に合わせられません(2接線の交点が求まりません)", TextSeverity::Error});
+        lines.push_back({localization.Text("laying.preview.end_unreachable"), TextSeverity::Error});
         break;
     case ArcPreviewKind::Solved: {
-        const char* mode = ArcPreviewModeLabel(preview.mode);
+        const std::string mode = ArcPreviewModeLabel(localization, preview.mode);
         if (preview.isStraightFallback) {
-            lines.push_back({Format("%s  直線フォールバック  全長=%.2fm", mode, static_cast<double>(preview.totalLength)),
+            lines.push_back({ExpandLocalizedText(localization.Text("laying.preview.straight"), {{"{mode}", mode}, {"{length}", FormatFixed(preview.totalLength, 2)}}),
                              TextSeverity::Normal});
         } else if (preview.isSCurve) {
-            lines.push_back({Format("%s  旋回角=%.2fdeg  R1=%.2fm  R2=%.2fm", mode,
-                                    static_cast<double>(preview.turnAngleDeg), static_cast<double>(preview.radius1),
-                                    static_cast<double>(preview.radius2)),
+            lines.push_back({ExpandLocalizedText(localization.Text("laying.preview.biarc"),
+                                    {{"{mode}", mode}, {"{angle}", FormatFixed(preview.turnAngleDeg, 2)},
+                                     {"{radius1}", FormatFixed(preview.radius1, 2)}, {"{radius2}", FormatFixed(preview.radius2, 2)}}),
                              TextSeverity::Normal});
         } else {
-            lines.push_back({Format("%s  旋回角=%.2fdeg  R=%.2fm", mode, static_cast<double>(preview.turnAngleDeg),
-                                    static_cast<double>(preview.radius)),
+            lines.push_back({ExpandLocalizedText(localization.Text("laying.preview.arc"),
+                                    {{"{mode}", mode}, {"{angle}", FormatFixed(preview.turnAngleDeg, 2)},
+                                     {"{radius}", FormatFixed(preview.radius, 2)}}),
                              TextSeverity::Normal});
             if (preview.transitionLength > 0.0f) {
-                lines.push_back({Format("前直線=%.2fm  緩和=%.1fm  円弧長=%.2fm  緩和=%.1fm  後直線=%.2fm",
-                                        static_cast<double>(preview.preLineLength),
-                                        static_cast<double>(preview.transitionLength),
-                                        static_cast<double>(preview.arcLength),
-                                        static_cast<double>(preview.transitionLength),
-                                        static_cast<double>(preview.postLineLength)),
+                lines.push_back({ExpandLocalizedText(localization.Text("laying.preview.transition_segments"),
+                                        {{"{before}", FormatFixed(preview.preLineLength, 2)},
+                                         {"{transition}", FormatFixed(preview.transitionLength, 1)},
+                                         {"{arc}", FormatFixed(preview.arcLength, 2)},
+                                         {"{after}", FormatFixed(preview.postLineLength, 2)}}),
                                  TextSeverity::Normal});
             } else {
-                lines.push_back({Format("前直線=%.2fm  円弧長=%.2fm  後直線=%.2fm",
-                                        static_cast<double>(preview.preLineLength),
-                                        static_cast<double>(preview.arcLength),
-                                        static_cast<double>(preview.postLineLength)),
+                lines.push_back({ExpandLocalizedText(localization.Text("laying.preview.segments"),
+                                        {{"{before}", FormatFixed(preview.preLineLength, 2)},
+                                         {"{arc}", FormatFixed(preview.arcLength, 2)},
+                                         {"{after}", FormatFixed(preview.postLineLength, 2)}}),
                                  TextSeverity::Normal});
             }
         }
         break;
     }
     case ArcPreviewKind::Rejected:
-        lines.push_back({Format("確定不可: %s", preview.rejectReason ? preview.rejectReason : "不明"),
+        lines.push_back({ExpandLocalizedText(localization.Text("laying.status.cannot_commit"),
+                         {{"{reason}", localization.Text(preview.rejectReason ? preview.rejectReason : "laying.status.unknown_reason")}}),
                          TextSeverity::Error});
         break;
     case ArcPreviewKind::None:

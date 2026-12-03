@@ -11,12 +11,15 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
+#include <span>
 #include <vector>
 
 #include "../../core/Math.h"
 
 namespace rs::render {
 
+struct FlareStyle;
 struct HeadlightLight;
 struct RenderTuning;
 
@@ -64,8 +67,23 @@ struct LocalLight {
     float cosInner = 1.0f;        // 円錐の内側(ここから全部)の余弦
 };
 
+// 灯具の光のうち、フレアのスタイルだけで決まる部分(色の色味と円錐の余弦)。スタイルが同じ灯具で使い回せる。
+struct HeadlightLightLook {
+    float color[3] = {1.0f, 1.0f, 1.0f};  // 明るい成分を1にそろえた線形RGB
+    float cosOuter = 0.0f;
+    float cosInner = 1.0f;
+};
+
+HeadlightLightLook MakeHeadlightLightLook(const FlareStyle* style, const LocalLightTuning& tuning);
+
 // 灯具1件を光源にする。届く距離が0以下の灯具は range=0 で返す(振り分けで捨てる)。
+// look は MakeHeadlightLightLook(headlight.style) の値。省いた版はその場で求める。
+LocalLight MakeHeadlightLocalLight(const HeadlightLight& headlight, const LocalLightTuning& tuning,
+                                   const HeadlightLightLook& look);
 LocalLight MakeHeadlightLocalLight(const HeadlightLight& headlight, const LocalLightTuning& tuning);
+
+// 光源の位置が、カメラから送る距離の内側か(格子へ入れる候補の条件)。
+bool LocalLightWithinCullDistance(const rs::core::Vec3& position, const rs::core::Vec3& cameraPos, double cullDistance);
 
 // 自己発光のまとまり1件を長方形の光源にする。position・normal・halfU・halfV はワールド座標
 // (normal は正規化済みでなくてよい)。radiance は 今の Emissive × テクスチャの色 × 発光の割合 × 面積
@@ -99,7 +117,8 @@ static_assert(sizeof(LocalLightCell) == 8, "HLSL のマスの見出しは8バイ
 struct LocalLightGrid {
     LocalLightGridGeometry geometry;
     std::vector<LocalLight> lights;  // カメラから見た重要度の高い順(マスの中の並びは、そのマスから見た重要度の順)
-    std::vector<LocalLightCell> cells;
+    std::vector<LocalLightCell> cells;  // 光の入らないマスは0件
+    std::vector<std::uint32_t> touched;  // 光の入ったマスの番号
     std::vector<std::uint32_t> indices;
     std::uint32_t droppedCount = 0;  // 総数の上限で捨てた光源数
     std::uint32_t maxCellCount = 0;
@@ -113,13 +132,42 @@ double LocalLightDistanceFade(double distance, double cullDistance, double fadeR
 LocalLightGrid BuildLocalLightGrid(const std::vector<LocalLight>& candidates, const rs::core::Vec3& cameraPos,
                                    const LocalLightTuning& tuning);
 
+// 格子を毎フレーム作り直す。作業用の配列と結果を持ち続けて、確保とマスの見出しのゼロ埋めをフレームごとにしない。
+// 候補は複数の一覧から受け取る(並びは、一覧を順につないだもの)。結果は BuildLocalLightGrid と同じ。
+class LocalLightGridBuilder {
+public:
+    const LocalLightGrid& Build(std::initializer_list<std::span<const LocalLight>> candidates,
+                                const rs::core::Vec3& cameraPos, const LocalLightTuning& tuning);
+
+private:
+    struct Ranked {
+        const LocalLight* light;
+        double importance;
+        std::uint32_t order;  // 候補の並びでの位置(重要度が同じときの順)
+    };
+    struct CellPair {
+        std::uint32_t cell;
+        std::uint32_t light;
+        std::uint32_t rank;
+    };
+    struct CellCandidate {
+        std::uint32_t rank;
+        std::uint32_t light;
+        std::uint64_t key;
+    };
+    LocalLightGrid grid_;
+    std::vector<Ranked> ranked_;
+    std::vector<CellPair> pairs_;
+    std::vector<CellCandidate> byCell_;
+};
+
 // GPU へ渡す光源1件。HLSL の LoadLocalLight(LocalLightGridShader.h)と並びを一致させる。
 struct LocalLightGpu {
-    float positionRange[4];      // xyz=位置(長方形は中心) w=判定用半径(range + 半辺2本の長さ)
+    float positionRange[4];      // xyz=位置(長方形は中心) w=判定用半径(range + 中心から長方形の隅までの距離)
     float directionCosOuter[4];  // xyz=照らす向き w=円錐の外側の余弦、長方形は2(余弦の範囲外で識別)
     float colorCosInner[4];      // xyz=色×カメラからの距離減衰 w=円錐の内側の余弦
-    float params[4];             // x=最小距離の2乗 y未使用 z=本来の届く距離 w未使用
-    float halfU[4];              // xyz=長方形の半辺 w未使用
+    float params[4];             // x=最小距離の2乗 y=長方形の面積 z=本来の届く距離 w=長方形と同じ面積の円の半径
+    float halfU[4];              // xyz=長方形の半辺 w=その長さ(円錐の点の光源は0)
     float halfV[4];
 };
 static_assert(sizeof(LocalLightGpu) == 96, "HLSL の kLocalLightStride は96バイト");

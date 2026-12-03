@@ -23,6 +23,7 @@ namespace rs::app::workspace { struct ScenePanelPresentation; }
 namespace rs::world { class GameClock; class SceneRegistry; struct EnvironmentPreset; struct SolarOverrides; }
 
 namespace rs::app {
+class Localization;
 
 class CabinViewCamera;
 class CameraController;
@@ -79,11 +80,13 @@ struct LayoutPersistenceRefs {
     CabinViewCamera& cabinCamera;
     // 新規レイアウトで時計を戻す先の初期日時。
     const rs::world::EnvironmentPreset& environmentPreset;
+    const Localization& localization;
 };
 
 class LayoutPersistenceAction {
 public:
     explicit LayoutPersistenceAction(LayoutPersistenceRefs refs);
+    std::vector<LayoutOperationWarning> TakeOperationWarnings();
     LayoutActionResult LoadLayout(const std::string& pathUtf8);
     // 現在のレイアウトを空にして、既定プラグイン(DefaultPluginCatalog)を原点へ置く。
     // 起動時(何も開かないとき)と「新規レイアウト」操作で共用する。
@@ -130,7 +133,7 @@ public:
     // 選べる地形・環境をプラグインルートから走査し直す(シーン画面・追加のポップアップを開いたときに呼ぶ)。
     void RescanSceneChoices();
     // シーン画面の一覧をセッションから作り直す。変わったときだけtrue。
-    bool FillScenePanel(workspace::ScenePanelPresentation& panel);
+    bool FillScenePanel(workspace::ScenePanelPresentation& panel, const Localization& localization);
     // 今のシーンの地形(Surface)の配置物のguid。地形が無ければNilGuid。
     // 地形はビューポートで選べないので、シーン画面からスイッチを編集するときに使う。
     rs::world::Guid ActiveSurfaceEntity() const;
@@ -177,6 +180,9 @@ public:
     std::vector<FinishedLayoutResult> TakeFinishedResults();
 
 private:
+    void AddOperationWarnings(const LayoutActionResult& result);
+    void InitializeDefaultPlugins(const std::vector<std::string>& candidates);
+    std::vector<LayoutOperationWarning> operationWarnings_;
     // シーン操作の前の確認(読込中なら受け付けない)。
     bool PrepareSceneOperation() const;
     // ライブ状態の入れ替え後の後始末。切替で動いたrevisionを基準へ取り込み、markEditedなら未保存にする。

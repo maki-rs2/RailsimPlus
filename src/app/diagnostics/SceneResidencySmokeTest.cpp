@@ -98,9 +98,9 @@ bool SetupSceneResidencySmoke(App& app, CameraController& camera,
 
         const int gx = int(i) % gridSide, gy = int(i) / gridSide;
         rs::core::Mat4 entityWorld = rs::core::Mat4::Identity();
-        entityWorld.m[12] = smokeView.target[0] + (gx - gridSide * 0.5f) * spacing;
+        entityWorld.m[12] = smokeView.target[0] + (static_cast<float>(gx) - static_cast<float>(gridSide) * 0.5f) * spacing;
         entityWorld.m[13] = smokeView.target[1];
-        entityWorld.m[14] = smokeView.target[2] + (gy - gridSide * 0.5f) * spacing;
+        entityWorld.m[14] = smokeView.target[2] + (static_cast<float>(gy) - static_cast<float>(gridSide) * 0.5f) * spacing;
         app.SetScenePartWorlds(slot, BuildStaticPartWorlds(*session, entityWorld), 0);
         ++placed;
     }

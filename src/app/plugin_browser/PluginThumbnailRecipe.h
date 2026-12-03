@@ -45,7 +45,8 @@ bool IsPluginWithoutModel(const rs::legacy_plugin::LoadedPlugin& plugin);
 // モデル系でモデルが意図して無いときは ok=false・noModel=true。
 // 種別ごとの作り方は表(BrowserKindTraits::thumbnailMethod)で、カメラの変種は表(kThumbnailViews)で分ける。
 ThumbnailRecipeResult BuildThumbnailRecipe(const std::string& folderUtf8, BrowserKind kind, ThumbnailView view,
-                                           std::uint32_t width, std::uint32_t height);
+                                           std::uint32_t width, std::uint32_t height,
+                                           const std::vector<int32_t>& switchOptions = {});
 
 // 敷設プラグインセット(folders)のうち、軌道系でメッシュを押し出す種別(Rail・Tie・Girder・Line)を、
 // 実際の敷設と同じ積み上げ(heights から ExtrusionOffsetY・Line の持ち上げ量を決める)で1本の直線に重ねて撮る材料にする。

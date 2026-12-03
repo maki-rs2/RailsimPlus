@@ -13,12 +13,14 @@ struct Block;
 struct TrackGraph;
 } // namespace rs::world
 
+namespace rs::app { class Localization; }
+
 namespace rs::app::workspace {
 
 bool CanCommitBlockName(const rs::world::Block* block, std::string_view name);
 
 // 閉塞の表示名。名前が空なら、graph.blocks での位置(0始まりの index)から「閉塞 N」と出す。
-std::string BlockDisplayName(const rs::world::Block& block, std::size_t index);
+std::string BlockDisplayName(const rs::world::Block& block, std::size_t index, const Localization& localization);
 
 struct RailLabelItem {
     rs::world::Guid guid = rs::world::NilGuid();
@@ -37,12 +39,12 @@ struct RailLabelCandidate {
 };
 
 std::vector<RailLabelItem> BuildRailLabelCandidateItems(const rs::world::TrackGraph& graph,
-    const RailLabelAnchor& anchor, std::span<const RailLabelCandidate> candidates);
+    const RailLabelAnchor& anchor, std::span<const RailLabelCandidate> candidates, const Localization& localization);
 
 // 名前の既定値と順序はgraph.blocksから決める。
 std::vector<RailLabelItem> BuildRailLabelItems(const rs::world::TrackGraph& graph,
                                               std::span<const RailLabel> labels,
-                                              const rs::world::Guid& selectedBlock);
+                                              const rs::world::Guid& selectedBlock, const Localization& localization);
 
 struct RailLabelSize {
     double width = 0.0;

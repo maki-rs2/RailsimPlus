@@ -55,10 +55,13 @@ void PluginImageStore::EvictOverflow(ImageKey keep) {
 }
 
 void PluginImageStore::PostRequest(ImageKey key, const PluginCatalogEntry& entry, std::uint64_t generation,
-                                   ImageKind kind, IPluginImagePoster& poster) {
+                                   ImageKind kind, IPluginImagePoster& poster,
+                                   const std::vector<int32_t>& switchOptions) {
     PluginImageRequest request;
     request.id = key.id;
     request.view = key.view;
+    request.switchHash = key.switchHash;
+    request.switchOptions = switchOptions;
     request.generation = generation;
     request.kind = kind;
     request.folderUtf8 = entry.folderUtf8;
@@ -108,17 +111,25 @@ void PluginImageStore::Request(const std::vector<EntryId>& visible, const Plugin
     }
 }
 
-void PluginImageStore::RequestViews(const std::vector<ImageKey>& keys, const PluginCatalog& catalog,
+void PluginImageStore::RequestViews(const std::vector<WantedPluginImage>& wanted, const PluginCatalog& catalog,
                                     IPluginImagePoster& poster) {
     const std::vector<PluginCatalogEntry>& entries = catalog.Entries();
     const std::uint64_t generation = catalog.Generation();
-    for (const ImageKey& key : keys) {
+    for (const WantedPluginImage& image : wanted) {
+        const ImageKey& key = image.key;
         if (key.id >= entries.size()) continue;
         Slot& slot = slots_[key];
         if (slot.state == ImageState::Failed) continue;
         if (HoldsImage(slot.state)) Touch(slot); // 見えているものは押し出されないよう、使った扱いにする
         if (slot.state == ImageState::Thumbnail || slot.thumbPending || slot.thumbFinished) continue;
-        PostRequest(key, entries[key.id], generation, ImageKind::Thumbnail, poster);
+        if (GetThumbnailView(key.view).iconOnly) {
+            if (HoldsImage(slot.state) || slot.state == ImageState::Requested) continue;
+            if (entries[key.id].iconPathUtf8.empty() || slot.iconFailed) { slot.state = ImageState::Failed; continue; }
+            PostRequest(key, entries[key.id], generation, ImageKind::Icon, poster, image.switchOptions);
+            slot.state = ImageState::Requested;
+            continue;
+        }
+        PostRequest(key, entries[key.id], generation, ImageKind::Thumbnail, poster, image.switchOptions);
         slot.thumbPending = true;
         if (slot.state == ImageState::None) slot.state = ImageState::Requested;
     }
@@ -128,7 +139,7 @@ std::vector<EntryId> PluginImageStore::Accept(std::vector<PluginImageResult> res
     std::vector<EntryId> replaced;
     for (PluginImageResult& result : results) {
         if (result.generation != generation) continue;
-        const ImageKey key(result.id, result.view);
+        const ImageKey key(result.id, result.view, result.switchHash);
         Slot& slot = slots_[key];
 
         if (result.kind == ImageKind::Icon) {

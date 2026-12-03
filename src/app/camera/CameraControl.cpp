@@ -224,9 +224,8 @@ void CameraController::OnMouseMove(int x, int y, bool fastDown) {
     const double dy = static_cast<double>(y - lastDragPos_.y);
     if (moving) {
         // ドラッグ開始後にShiftを離しても、ボタンを離すまでは押した時点の向き(水平/垂直)で続ける。
-        const CameraTuning& tuning = CameraTuning::Embedded();
-        ApplyMoveDrag(dx, dy, moveDragVertical_, fastDown,
-                      static_cast<double>(std::max(fly.distance, tuning.viewDistMoveMinMeters)));
+        // RailSim II と同じく距離をそのまま掛ける(WASDの下限 viewDistMoveMinMeters は使わない)。
+        ApplyMoveDrag(dx, dy, moveDragVertical_, fastDown, static_cast<double>(fly.distance));
     } else {
         // 右ドラッグ = 基準点(target)を中心とした回転。ピボットは常にtargetなので
         // 特別な捕捉処理は不要で、yaw/pitchを更新するだけでよい。

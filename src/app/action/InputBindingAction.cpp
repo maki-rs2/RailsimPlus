@@ -58,7 +58,7 @@ void InputBindingAction::Apply(const std::vector<input::InputBinding>& bindings)
     settings_.keyBindings = input::SerializeInputOverrides(bindings);
     // 差し替える表は保存した文字列から組み直したもの(次の起動で読み込むものと同じ)。
     if (source_ != nullptr) source_->SetBindings(Bindings());
-    SaveUserSettingsOrWarn(settings_, "ユーザー設定の保存に失敗しました(キー割り当ての変更後)");
+    SaveUserSettingsOrWarn(settings_, "Failed to save user settings: context=Apply");
 }
 
 } // namespace rs::app

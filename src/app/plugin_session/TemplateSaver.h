@@ -16,6 +16,8 @@
 #include "../../plugins/layout/RailwayPluginSetSchema.h"
 #include "../../plugins/layout/SceneryTemplateSchema.h"
 #include "../../plugins/layout/TrainGroupTemplateSchema.h"
+#include "../../plugins/layout/TemplateWriteText.h"
+#include "../../platform/file/AtomicFileWrite.h"
 
 namespace rs::app {
 
@@ -29,11 +31,15 @@ struct TemplateSaveResult {
     std::string error;           // 失敗時の英語の診断文言
     // 保存を中止した原因の項目名(CP932で表せない文字などを含む項目)。値の問題でなければ空。
     std::string badField;
+    TemplateKind kind = TemplateKind::RailwayPluginSet;
+    rs::legacy_layout::TemplateValidationFailure validation;
+    rs::platform_file::AtomicFileWriteResult file;
 };
 
 // 保存先のファイルパス。名前が空・ファイル名に使えない文字を含む場合は空のパスを返す。
 std::filesystem::path TemplateSavePath(const std::string& pluginRootUtf8, TemplateKind kind,
-                                       const std::string& nameUtf8);
+                                       const std::string& nameUtf8,
+                                       rs::legacy_layout::TemplateValidationFailure* failure = nullptr);
 
 // 保存先に同名のファイルが既にあるか。名前が不正なら偽。
 bool TemplateFileExists(const std::string& pluginRootUtf8, TemplateKind kind,

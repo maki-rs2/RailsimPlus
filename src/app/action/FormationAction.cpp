@@ -125,7 +125,7 @@ std::string FormationAction::InsertCar(std::size_t defIndex, std::size_t slot, c
     const std::vector<Formation>& formations = refs_.selector.Formations();
     // 自動の名前のまま最初の車両を入れたら、一覧で見分けられるよう先頭車の名前を付ける。
     const bool renameFromHead = defIndex < formations.size() && formations[defIndex].cars.empty() &&
-                                FormationCatalog::IsAutoFormationName(formations[defIndex].name);
+                                formations[defIndex].autoName;
     std::string error;
     refs_.selector.InsertFormationCar(defIndex, slot, folderUtf8, error);
     if (!error.empty()) return error;

@@ -4,6 +4,9 @@
 #include "WorkspaceBridgeAttach.h"
 
 #include <string>
+#include <array>
+#include <functional>
+#include <unordered_set>
 
 #include "WorkspaceEditorBridge.h"
 #include "../action/FormationAction.h"
@@ -16,6 +19,7 @@
 #include "../action/StationDiaAction.h"
 #include "../plugin_browser/PluginBrowserService.h"
 #include "../plugin_session/LayoutSession.h"
+#include "../plugin_session/MissingPluginCatalog.h"
 #include "../rmlui/RmlUiIntegration.h"
 #include "../settings/UserSettings.h"
 #include "../../editor/tool/Editor.h"
@@ -33,24 +37,26 @@ void AttachLayingEditorViews(rmlui::RmlUiWorkspaceView* const view, rs::editor::
     view->LayingSet().Attach(editor, services.pluginSelector, services.pluginBrowser);
     view->TemplateSave().Attach(editor, services.pluginSelector, PluginRootAction(services.userSettings).Roots(),
                                 services.sceneRegistry);
+    view->TemplateSave().AttachBrowser(services.pluginBrowser, view->PluginBrowser(), view->TrainTab());
     SceneRenderer& renderer = services.sceneRenderer;
     view->DiaCard().Attach(
         [view](workspace::DiaCardKind kind, rs::world::Guid id) {
-            if (kind == workspace::DiaCardKind::Point) {
-                view->DiaPanel().OpenPoint(id);
-            } else {
-                view->DiaPanel().OpenPlatform(id);
-            }
+            const std::array<std::function<void(rs::world::Guid)>, 3> open = {
+                [view](rs::world::Guid target) { view->DiaPanel().OpenPlatform(target); },
+                [view](rs::world::Guid target) { view->DiaPanel().OpenPoint(target); },
+                // 駅だけの画面は無いので、駅のカードでは番線を広げるだけにする。
+                [](rs::world::Guid) {}};
+            open[workspace::EnumIndex(kind)](id);
         },
         [&editor](workspace::DiaCardKind kind, rs::world::Guid id, const std::string& name) {
-            if (kind == workspace::DiaCardKind::Point) {
-                PointRoutineAction(editor, id).SetName(name);
-            } else {
-                StationDiaAction(editor).RenamePlatform(id, name);
-            }
+            const std::array<std::function<void()>, 3> rename = {
+                [&] { StationDiaAction(editor).RenamePlatform(id, name); },
+                [&] { PointRoutineAction(editor, id).SetName(name); },
+                [] {}};
+            rename[workspace::EnumIndex(kind)]();
         },
-        [&editor](std::vector<rs::world::Guid>& platforms) {
-            StationDiaAction(editor).GroupPlatformsIntoStation(platforms);
+        [&editor, &localization = services.localization](std::vector<rs::world::Guid>& platforms) {
+            StationDiaAction(editor).GroupPlatformsIntoStation(platforms, localization);
         });
     view->RailLabel().Attach(
         [&editor, &renderer](rs::world::Guid guid, bool ensureSelected) {
@@ -72,10 +78,10 @@ void AttachLayingEditorViews(rmlui::RmlUiWorkspaceView* const view, rs::editor::
         },
         [&editor] { return editor.CancelSpeedSignalPending(); });
     view->SignalPanel().Attach(
-        [&editor, &renderer]() {
+        [&editor, &renderer, &localization = services.localization]() {
             SceneSignalSidecarSource sidecar(renderer);
             SceneSignalAspectSource aspects(renderer);
-            SignalBlockAction(editor, sidecar, aspects).CreateBlockFromSelection();
+            SignalBlockAction(editor, sidecar, aspects).CreateBlockFromSelection(localization);
         },
         [&editor, &renderer, &session = services.layoutSession](
             const rmlui::RmlUiSignalPanelView::SignalActionFn& run) {
@@ -93,6 +99,26 @@ void AttachPluginBrowserView(rmlui::RmlUiIntegration& rmlUi, rmlui::RmlUiWorkspa
     view->PluginBrowser().Attach(services.pluginBrowser, editor, services.pluginSelector, services.userSettings,
                                services.sceneRenderer, services.sceneRegistry, services.sceneryContinuous,
                                services.scenerySnapToRail, lastArcPreview, view->Toasts(), services.localization);
+    view->PluginBrowser().SetUsageSource(
+        [&editor, &registry = services.sceneRegistry, &session = services.layoutSession,
+         &selector = services.pluginSelector, &wires = services.importedWireSpans,
+         signature = std::optional<MissingPluginSignature>(), folders = std::unordered_set<std::string>(),
+         revision = std::uint64_t{0}]() mutable {
+            const MissingPluginSignature current = MakeMissingPluginSignature(editor, registry, session, selector, {});
+            if (!signature.has_value() || *signature != current) {
+                signature = current;
+                folders.clear();
+                for (const PluginReference& reference : CollectPluginReferences(editor, registry, session, selector, &wires))
+                    folders.insert(PluginFolderKey(reference.folderUtf8));
+                ++revision;
+            }
+            plugin_browser::BrowserFilterContext context;
+            context.usageRevision = revision;
+            context.inUse = [&folders](const plugin_browser::PluginCatalogEntry& entry) {
+                return folders.contains(PluginFolderKey(entry.folderUtf8));
+            };
+            return context;
+        });
     // カードの画像(pbimg:...)は、ブラウザの画像の置き場から直接レンダラへ渡す。
     plugin_browser::PluginBrowserService& browser = services.pluginBrowser;
     // レンダラの引き先は1つなので、レイアウトの一覧のサムネイル(ltimg:...)もここで引く。
@@ -145,15 +171,15 @@ void AttachGameSettingsViews(rmlui::RmlUiIntegration& rmlUi, rmlui::RmlUiWorkspa
 void AttachFormationViews(rmlui::RmlUiWorkspaceView* const view,
                           const WorkspaceBridgeServices& services) {
     view->FormationList().Attach({services.pluginSelector, services.sceneRegistry, services.sceneRenderer,
-                                  services.trainPlacementUi, services.layoutDocument, services.cabinCamera, services.camera},
+                                  services.trainPlacementUi, services.layoutDocument, services.cabinCamera, services.camera, services.localization},
                                  services.pluginBrowser, view->Toasts());
     view->TrainTab().Attach({services.pluginSelector, services.sceneRegistry, services.sceneRenderer,
-                             services.trainPlacementUi, services.layoutDocument, services.cabinCamera, services.camera});
+                             services.trainPlacementUi, services.layoutDocument, services.cabinCamera, services.camera, services.localization});
     view->TrainTab().AttachBrowser(services.pluginBrowser);
     view->TrainInfoCard().Attach({services.pluginSelector, services.sceneRegistry, services.sceneRenderer,
-                                  services.trainPlacementUi, services.layoutDocument, services.cabinCamera, services.camera});
+                                  services.trainPlacementUi, services.layoutDocument, services.cabinCamera, services.camera, services.localization});
     view->CabinHud().Attach({services.pluginSelector, services.sceneRegistry, services.sceneRenderer,
-                             services.trainPlacementUi, services.layoutDocument, services.cabinCamera, services.camera});
+                             services.trainPlacementUi, services.layoutDocument, services.cabinCamera, services.camera, services.localization});
 }
 
 } // namespace rs::app

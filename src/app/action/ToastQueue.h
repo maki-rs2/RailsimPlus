@@ -37,6 +37,7 @@ struct ToastPostOptions {
     std::string key;
     std::optional<bool> closable;
     bool keepOpenOnAction = false;
+    std::string detail;
 };
 
 struct ToastItem {
@@ -52,6 +53,7 @@ struct ToastItem {
     // 真なら×を出す。
     bool closable = false;
     bool keepOpenOnAction = false;
+    std::string detail;
 };
 
 class ToastQueue {

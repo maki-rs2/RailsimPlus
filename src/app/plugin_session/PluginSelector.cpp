@@ -2,6 +2,7 @@
 // PluginSelector.cpp
 //
 #include "PluginSelector.h"
+#include "../locale/Localization.h"
 #include "PluginReferenceWalk.h"
 #include "../../world/alignment/TrackGraph.h"
 
@@ -22,13 +23,14 @@ namespace {
 
 // プラグインを読めなかったときの説明。フォルダ自体が無い(未インストール)のか、
 // フォルダはあるのに定義が読めないのかを分けて伝える。
-std::string LoadFailureMessage(const std::string& folderUtf8) {
+std::string LoadFailureMessage(const std::string& folderUtf8, const Localization* localization) {
     std::error_code ec;
     const bool folderExists =
         std::filesystem::is_directory(rs::platform_text::Utf8ToWide(folderUtf8), ec);
-    return (folderExists ? std::string("プラグイン定義の読込に失敗しました: ")
-                         : std::string("プラグインのフォルダがありません(未インストール): ")) +
-           folderUtf8;
+    const std::string_view key = folderExists ? "plugin.error.definition_load"
+                                              : "plugin.error.folder_missing";
+    return ExpandLocalizedText(localization != nullptr ? localization->Text(key) : std::string(key),
+                               {{"{path}", folderUtf8}});
 }
 
 bool IsTrackPlugin(rs::legacy_pi::PluginType type) {
@@ -64,11 +66,11 @@ bool SamePluginPath(const std::string& aUtf8, const std::string& bUtf8) {
 
 bool PluginSelector::AddPath(const std::string& folderUtf8, std::string& errorOut) {
     rs::legacy_plugin::LoadOptions opt;
-    opt.loadMeshes = false; // 種別・名前だけ分かればよく、本常駐はしない
+    opt.loadMeshes = false; // 種類・名前だけ分かればよく、本常駐はしない
     rs::legacy_plugin::LoadedPlugin lp =
         *GetParsedPluginCache().EnsureParsed(folderUtf8, nullptr, opt);
     if (!lp.ok) {
-        errorOut = LoadFailureMessage(folderUtf8);
+        errorOut = LoadFailureMessage(folderUtf8, localization_);
         return false;
     }
 
@@ -77,7 +79,7 @@ bool PluginSelector::AddPath(const std::string& folderUtf8, std::string& errorOu
 
     if (IsTrackPlugin(type)) {
         if (FindTrackPluginEntry(folderUtf8) != nullptr) {
-            errorOut = "既にレール系リストに追加済みです: " + folderUtf8;
+            errorOut = ExpandLocalizedText(localization_ != nullptr ? localization_->Text("plugin.error.track_already_added") : "plugin.error.track_already_added", {{"{path}", folderUtf8}});
             return false;
         }
         TrackPluginEntry entry;
@@ -96,7 +98,7 @@ bool PluginSelector::AddPath(const std::string& folderUtf8, std::string& errorOu
         return true;
     }
 
-    // それ以外(Station/Struct/Surface/Env/Skin/Unknown等)は種別ごとに1件のみ保持する。
+    // それ以外(Station/Struct/Surface/Env/Skin/Unknown等)は種類ごとに1件のみ保持する。
     singleSlots_[type] = folderUtf8;
     return true;
 }
@@ -111,11 +113,11 @@ std::optional<std::string> PluginSelector::EnsureTrackPluginLoaded(const std::st
     rs::legacy_plugin::LoadedPlugin lp =
         *GetParsedPluginCache().EnsureParsed(folderUtf8, nullptr, opt);
     if (!lp.ok) {
-        errorOut = LoadFailureMessage(folderUtf8);
+        errorOut = LoadFailureMessage(folderUtf8, localization_);
         return std::nullopt;
     }
     if (!IsTrackPlugin(lp.def.header.type)) {
-        errorOut = "レール系(Rail/Tie/Girder/Pier/Line/Pole)以外の種別です: " + folderUtf8;
+        errorOut = ExpandLocalizedText(localization_ != nullptr ? localization_->Text("plugin.error.not_track") : "plugin.error.not_track", {{"{path}", folderUtf8}});
         return std::nullopt;
     }
 
@@ -190,11 +192,11 @@ bool PluginSelector::LoadFormationCar(const std::string& folderUtf8, FormationCa
     const rs::legacy_plugin::LoadedPlugin lp =
         *GetParsedPluginCache().EnsureParsed(folderUtf8, nullptr, opt);
     if (!lp.ok) {
-        errorOut = LoadFailureMessage(folderUtf8);
+        errorOut = LoadFailureMessage(folderUtf8, localization_);
         return false;
     }
     if (lp.def.header.type != rs::legacy_pi::PluginType::Train) {
-        errorOut = "列車プラグインではありません: " + folderUtf8;
+        errorOut = ExpandLocalizedText(localization_ != nullptr ? localization_->Text("plugin.error.not_train") : "plugin.error.not_train", {{"{path}", folderUtf8}});
         return false;
     }
     carOut = MakeFormationCar(folderUtf8, DisplayNameOf(lp.def, folderUtf8), lp.def);
@@ -204,7 +206,7 @@ bool PluginSelector::LoadFormationCar(const std::string& folderUtf8, FormationCa
 bool PluginSelector::InsertFormationCar(size_t defIndex, size_t position, const std::string& folderUtf8,
                                         std::string& errorOut) {
     if (defIndex >= Formations().size() || position > Formations()[defIndex].cars.size()) {
-        errorOut = "挿入先の編成か位置が範囲外です";
+        errorOut = localization_ != nullptr ? localization_->Text("plugin.error.formation_position_invalid") : "plugin.error.formation_position_invalid";
         return false;
     }
     FormationCar car;

@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cwctype>
 #include <filesystem>
+#include <utility>
 
 #include <spdlog/spdlog.h>
 
@@ -81,6 +82,7 @@ void ActiveEnv::Update(const LayoutSession& session, const RootCandidatesFn& roo
     folderUtf8_ = folderUtf8;
     ++generation_;
     definition_.reset();
+    loadFailure_.reset();
     if (name.empty()) return;  // Env未指定: 環境プリセットのまま
     if (folderUtf8.empty()) {
         spdlog::warn("[env] EnvPlugin '{}'がプラグインルート配下に見つからないため、プリセットを使います", name);
@@ -99,10 +101,22 @@ void ActiveEnv::Update(const LayoutSession& session, const RootCandidatesFn& roo
     }
     if (!loaded.ok) {
         spdlog::warn("[env] EnvPlugin '{}'を読めなかったため、プリセットを使います", name);
+        std::string diagnostic;
+        for (const rs::legacy_pi::Diagnostic& item : loaded.diagnostics) {
+            if (item.severity == rs::legacy_pi::Severity::Error) {
+                diagnostic = item.message;
+                break;
+            }
+        }
+        loadFailure_ = EnvLoadFailure{rs::platform_text::WideToUtf8(loaded.defPath), std::move(diagnostic)};
         return;
     }
     definition_ = loaded.definition;
     LogEnv(name, loaded.definition);
+}
+
+std::optional<EnvLoadFailure> ActiveEnv::TakeLoadFailure() {
+    return std::exchange(loadFailure_, std::nullopt);
 }
 
 const rs::legacy_pi::EnvDefinition* ActiveEnv::Definition() const {
@@ -154,7 +168,7 @@ std::string ResolveEnvPluginFolder(const std::vector<std::string>& rootCandidate
                                    const std::string& envName) {
     if (envName.empty()) return {};
     for (const std::string& rootUtf8 : rootCandidatesUtf8) {
-        // 名前→フォルダの組み立ては、Rail/Pole等のプラグイン参照と同じ規約(ルート/種別/名前)。
+        // 名前→フォルダの組み立ては、Rail/Pole等のプラグイン参照と同じ規約(ルート/種類/名前)。
         const std::string folderUtf8 = rs::legacy_layout::ResolveTrackPluginFolder(rootUtf8, "Env", envName);
         std::error_code error;
         if (std::filesystem::is_directory(std::filesystem::path(rs::platform_text::Utf8ToWide(folderUtf8)), error)) {

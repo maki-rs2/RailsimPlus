@@ -59,7 +59,6 @@ GameSettingsTexts BuildGameSettingsTexts(const Localization& localization) {
     texts.refreshDevices = localization.Text("game_settings.refresh_devices");
     texts.pluginRoots = localization.Text("game_settings.plugin_roots");
     texts.manageRoots = localization.Text("game_settings.manage_roots");
-    texts.layoutSaveDirectory = localization.Text("game_settings.layout_save_directory");
     texts.browse = localization.Text("game_settings.browse");
     texts.resetToDefault = localization.Text("game_settings.reset_to_default");
     texts.fpsDisplay = localization.Text("game_settings.fps_display");
@@ -74,6 +73,36 @@ GameSettingsTexts BuildGameSettingsTexts(const Localization& localization) {
     texts.updateCheckEnabled = localization.Text("game_settings.about.update_check_enabled");
     texts.checkNow = localization.Text("game_settings.about.check_now");
     return texts;
+}
+
+std::string FormatSaveDirectoryTail(const std::string& text,
+                                  const std::function<bool(const std::string&)>& fits) {
+    if (!fits || fits(text)) return text;
+    const std::string ellipsis = "…";
+    if (!fits(ellipsis)) return {};
+    std::size_t start = 0;
+    while (start < text.size()) {
+        ++start;
+        // UTF-8の継続バイトを飛ばし、文字の途中では切らない。
+        while (start < text.size() && (static_cast<unsigned char>(text[start]) & 0xc0) == 0x80) ++start;
+        std::string tail = ellipsis + text.substr(start);
+        if (fits(tail)) return tail;
+    }
+    return ellipsis;
+}
+
+std::vector<workspace::GameSettingsDirectory> BuildSaveDirectoryRows(const SaveDirectoryValues& directories,
+    const SaveDirectoryValues& defaultFolders, const Localization& localization,
+    const std::function<bool(const std::string&)>& fits) {
+    std::vector<workspace::GameSettingsDirectory> rows;
+    for (const SaveDirectorySetting& setting : kSaveDirectories) {
+        const std::size_t index = workspace::EnumIndex(setting.kind);
+        const LayoutSaveDirectoryDisplay display =
+            FormatLayoutSaveDirectory(directories[index], defaultFolders[index], localization);
+        rows.push_back({setting.key, localization.Text(setting.labelKey), display.text, display.isDefault,
+                        FormatSaveDirectoryTail(display.text, fits)});
+    }
+    return rows;
 }
 
 std::vector<GameSettingsChoice> BuildGameSettingsTabChoices(const Localization& localization) {

@@ -95,8 +95,8 @@ std::shared_ptr<const EmissiveSourceSet> CollectBakedEmissive(PluginSession& ses
     EmissiveSourceSet set;
     // 焼いた結果は残り続けるので、出来上がるまで待つ。
     AppendEmissiveSources(session.plugin.emissiveClusters->Wait(), emissive,
-                          [&partWorlds](std::uint32_t partIndex) -> const rs::core::Mat4* {
-                              return partIndex < partWorlds.size() ? &partWorlds[partIndex] : nullptr;
+                          [&partWorlds](std::size_t, const rs::render::EmissiveCluster& cluster) -> const rs::core::Mat4* {
+                              return cluster.partIndex < partWorlds.size() ? &partWorlds[cluster.partIndex] : nullptr;
                           },
                           set.sources);
     if (set.sources.empty()) return nullptr;

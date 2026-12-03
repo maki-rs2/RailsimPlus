@@ -12,6 +12,7 @@
 #include "../../platform/file/UserDataDirectory.h"
 #include "../../platform/text/Encoding.h"
 #include "../../world/alignment/GuidJson.h"
+#include "RslJsonWriter.h"
 
 namespace rs::app {
 namespace {
@@ -84,10 +85,24 @@ LayoutActionResult WriteAutoRecoverySource(const std::filesystem::path& root, co
                              const std::string& sourcePathUtf8, const std::string& displayNameUtf8) {
     const std::filesystem::path sourcePath = AutoRecoverySnapshotPath(root, guid).parent_path() / kSourceFileName;
     const nlohmann::json document = {{"path", sourcePathUtf8}, {"name", displayNameUtf8}};
-    std::string writeError;
-    if (!rs::platform_file::WriteFileAtomically(sourcePath, document.dump(), writeError)) {
-        return LayoutActionResult::Failure(LayoutActionStatus::FileWriteFailed,
-                                            rs::platform_text::WideToUtf8(sourcePath.wstring()), writeError);
+    const std::string target = rs::platform_text::WideToUtf8(sourcePath.wstring());
+    std::string stage = "SourceJsonDump";
+    try {
+        const std::string text = document.dump();
+        stage = "WriteFileAtomically";
+        const rs::platform_file::AtomicFileWriteResult write = rs::platform_file::WriteFileAtomically(sourcePath, text);
+        if (!write.ok) {
+            LayoutActionResult result = LayoutActionResult::FileFailure(write);
+            result.stage = stage;
+            return result;
+        }
+    } catch (const std::exception& exception) {
+        LayoutActionResult result = LayoutActionResult::ExceptionFailure(target, stage, exception);
+        if (const nlohmann::json::exception* json = dynamic_cast<const nlohmann::json::exception*>(&exception)) {
+            result.jsonExceptionId = json->id;
+            if (json->id == 316) result.jsonField = FindInvalidJsonString(document);
+        }
+        return result;
     }
     return {};
 }

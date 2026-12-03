@@ -21,7 +21,7 @@
 
 #include "../../platform/file/ShellPickerDialog.h"
 
-namespace rs::app {
+namespace rs::app { class Localization;
 struct UserSettingsData;
 } // namespace rs::app
 
@@ -35,6 +35,7 @@ struct PluginRootsModel;
 
 class RmlUiPluginRootsView {
 public:
+    void AttachLocalization(const Localization& localization) { localization_ = &localization; }
     RmlUiPluginRootsView();
     ~RmlUiPluginRootsView();
     RmlUiPluginRootsView(const RmlUiPluginRootsView&) = delete;
@@ -57,6 +58,7 @@ public:
     void SetFirstRun() { firstRun_ = true; }
 
 private:
+    const Localization* localization_ = nullptr;
     void OnAdd();
     void OnRemove(const Rml::VariantList& arguments);
     void OnMove(const Rml::VariantList& arguments);

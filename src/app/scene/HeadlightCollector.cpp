@@ -42,31 +42,43 @@ std::uint64_t GuidKey(const rs::world::Guid& id) {
 // 自己発光の面の光のキーは、灯具の添字と重ならないよう、この値から数える。
 constexpr std::uint64_t kEmissiveKeyBase = 0x100000000ull;
 
-// どれかのまとまりの中心がカメラから cullDistance 以内にあるか。遠いスロットで材質の評価を省くために先に見る。
-bool AnyClusterNear(const std::vector<rs::render::EmissiveCluster>& clusters, const std::vector<rs::core::Mat4>& partWorlds,
-                    const StaticHeadlightSource& view, float cullDistance) {
+// 光源の元の位置が、カメラから送る距離の内側か。まとまりを先に選り分けるときと、光にするときで同じ判定を使う。
+bool WithinEmissiveCull(const rs::core::Vec3& position, const StaticHeadlightSource& view, float cullSq) {
     if (!view.hasView) return true;
+    const rs::core::Vec3 toEye = position - rs::core::Vec3(view.eye[0], view.eye[1], view.eye[2]);
+    return rs::core::Vec3::Dot(toEye, toEye) <= cullSq;
+}
+
+// まとまりごとに、中心がカメラから送る距離の内側かを nearFlags へ書く。どれかが内側なら真。
+// 遠いスロットで材質の評価を省き、遠いまとまりを光源の元へ変換しないために先に見る。
+bool MarkNearClusters(const std::vector<rs::render::EmissiveCluster>& clusters,
+                      const std::vector<rs::core::Mat4>& partWorlds, const StaticHeadlightSource& view,
+                      float cullDistance, std::vector<std::uint8_t>& nearFlags) {
+    nearFlags.assign(clusters.size(), 0);
     const float cullSq = cullDistance * cullDistance;
-    for (const rs::render::EmissiveCluster& cluster : clusters) {
+    bool any = false;
+    for (std::size_t i = 0; i < clusters.size(); ++i) {
+        const rs::render::EmissiveCluster& cluster = clusters[i];
         if (cluster.partIndex >= partWorlds.size()) continue;
         const float point[4] = {cluster.center[0], cluster.center[1], cluster.center[2], 1.0f};
         float p[4];
         rs::core::TransformPoint4(partWorlds[cluster.partIndex], point, p);
-        const float d[3] = {p[0] - view.eye[0], p[1] - view.eye[1], p[2] - view.eye[2]};
-        if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] <= cullSq) return true;
+        if (!WithinEmissiveCull(rs::core::Vec3(p[0], p[1], p[2]), view, cullSq)) continue;
+        nearFlags[i] = 1;
+        any = true;
     }
-    return false;
+    return any;
 }
 
 // スロットの自己発光の面の光源の元(ワールド座標)。部品の行列は描画と同じ組立の配置の並びのもの
 // (編成は車両の部品行列、情景は最後の姿勢を並べ直して配置の行列を掛けたもの)。姿勢がまだ無いか、
-// どのまとまりもカメラから遠ければ偽。
+// どのまとまりもカメラから遠ければ偽。カメラから遠いまとまりは出さない。
 bool CollectSlotEmissiveSources(const SceneSlotPool::Slot& slot,
                                 const std::vector<rs::render::EmissiveCluster>& clusters,
                                 const StaticHeadlightSource& view, const rs::render::LocalLightTuning& tuning,
+                                std::vector<rs::core::Mat4>& partWorlds, std::vector<std::uint8_t>& nearClusters,
                                 std::vector<EmissiveSource>& out) {
     const PluginSession& session = slot.session;
-    std::vector<rs::core::Mat4> partWorlds;
     if (slot.isTrainCar) {
         partWorlds.resize(slot.carSnapshot.carPartWorlds.size());
         for (std::size_t i = 0; i < partWorlds.size(); ++i)
@@ -76,12 +88,12 @@ bool CollectSlotEmissiveSources(const SceneSlotPool::Slot& slot,
         partWorlds = rs::legacy_plugin::GatherAssemblyPartWorlds(session.plugin, slot.sceneryPick.latestDynamicWorlds);
         for (rs::core::Mat4& world : partWorlds) world = rs::core::Mat4::Mul(world, slot.cachedEntityWorld);
     }
-    if (!AnyClusterNear(clusters, partWorlds, view, tuning.emissiveCullDistance)) return false;
+    if (!MarkNearClusters(clusters, partWorlds, view, tuning.emissiveCullDistance, nearClusters)) return false;
     const SessionMaterialState material{&session.plugin, &session.materialRuntimes, session.Resolver(),
                                         session.SwitchGeneration(), session.DayAlpha()};
     AppendEmissiveSources(clusters, ResolveSessionEmissive(material),
-                          [&partWorlds](std::uint32_t partIndex) -> const rs::core::Mat4* {
-                              return partIndex < partWorlds.size() ? &partWorlds[partIndex] : nullptr;
+                          [&](std::size_t clusterIndex, const rs::render::EmissiveCluster& cluster) -> const rs::core::Mat4* {
+                              return nearClusters[clusterIndex] != 0 ? &partWorlds[cluster.partIndex] : nullptr;
                           },
                           out);
     return true;
@@ -92,13 +104,9 @@ void AppendEmissiveLights(const std::vector<EmissiveSource>& sources,
                           const std::vector<rs::core::Vec3>& headlightPositions, std::uint64_t ownerKey,
                           const StaticHeadlightSource& view, const rs::render::LocalLightTuning& tuning,
                           std::vector<rs::render::LocalLight>& out) {
-    const rs::core::Vec3 eye(view.eye[0], view.eye[1], view.eye[2]);
     const float cullSq = tuning.emissiveCullDistance * tuning.emissiveCullDistance;
     for (const EmissiveSource& source : sources) {
-        if (view.hasView) {
-            const rs::core::Vec3 toEye = source.position - eye;
-            if (rs::core::Vec3::Dot(toEye, toEye) > cullSq) continue;
-        }
+        if (!WithinEmissiveCull(source.position, view, cullSq)) continue;
         AppendEmissiveLight(source, headlightPositions, CombineKey(ownerKey, kEmissiveKeyBase + source.clusterIndex),
                             tuning, out);
     }
@@ -126,13 +134,17 @@ rs::render::HeadlightLight HeadlightCollector::MakeLight(const HeadlightAttachme
                                                          const rs::core::Vec3& position,
                                                          const rs::core::Vec3& direction, std::uint64_t key,
                                                          FlareTextureSlots& textureSlots) {
-    std::shared_ptr<const rs::render::FlareStyle>& style = styles_[attachment.styleKey];
-    if (!style) {
-        const TextureSlotAssigner assignSlot = [&textureSlots](const std::string& file) -> std::uint32_t {
-            return file.empty() ? FlareTextureSlots::kUnassigned : textureSlots.Assign(file);
-        };
-        style = std::make_shared<const rs::render::FlareStyle>(ConvertLensFlare(attachment.flare, assignSlot));
+    if (!attachment.resolvedStyle) {
+        std::shared_ptr<const rs::render::FlareStyle>& style = styles_[attachment.styleKey];
+        if (!style) {
+            const TextureSlotAssigner assignSlot = [&textureSlots](const std::string& file) -> std::uint32_t {
+                return file.empty() ? FlareTextureSlots::kUnassigned : textureSlots.Assign(file);
+            };
+            style = std::make_shared<const rs::render::FlareStyle>(ConvertLensFlare(attachment.flare, assignSlot));
+        }
+        attachment.resolvedStyle = style;
     }
+    const std::shared_ptr<const rs::render::FlareStyle>& style = attachment.resolvedStyle;
     rs::render::HeadlightLight light;
     light.key = key;
     light.position = position;
@@ -163,8 +175,8 @@ void HeadlightCollector::AppendTrack(const TrackLightList& list, const StaticHea
 void HeadlightCollector::AppendStatic(const StaticHeadlightSource& source, const rs::render::LocalLightTuning& tuning,
                                       FlareTextureSlots& textureSlots, CollectedLights& out) {
     if (source.roster == nullptr || source.graph == nullptr || !source.findEntity) return;
-    std::vector<rs::core::Vec3> headlightPositions;
-    std::vector<EmissiveSource> emissiveWorld;
+    std::vector<rs::core::Vec3>& headlightPositions = scratch_.headlightPositions;
+    std::vector<EmissiveSource>& emissiveWorld = scratch_.sources;
     for (const StaticHeadlightRoster::EntryMap::value_type& item : source.roster->Entries()) {
         const rs::world::SceneEntity* entity = source.findEntity(item.first, item.second.signalModel);
         if (entity == nullptr) continue;
@@ -206,8 +218,8 @@ CollectedLights HeadlightCollector::Collect(const std::vector<SceneSlotPool::Slo
     rs::render::LocalLightTuning tuning = rs::render::LocalLightTuningFrom(rs::render::RenderTuning::Embedded());
     tuning.emissiveEnabled = tuning.emissiveEnabled && localLights;
     CollectedLights lights;
-    std::vector<EmissiveSource> sources;
-    std::vector<rs::core::Vec3> headlightPositions;
+    std::vector<EmissiveSource>& sources = scratch_.sources;
+    std::vector<rs::core::Vec3>& headlightPositions = scratch_.headlightPositions;
     for (std::size_t slotIndex = 0; slotIndex < slots.size(); ++slotIndex) {
         const SceneSlotPool::Slot& slot = slots[slotIndex];
         if (!slot.used) continue;
@@ -221,7 +233,8 @@ CollectedLights HeadlightCollector::Collect(const std::vector<SceneSlotPool::Slo
         const std::vector<rs::render::EmissiveCluster>* clusters = slot.session.plugin.emissiveClusters->Ready();
         if (clusters == nullptr || clusters->empty()) continue;
         sources.clear();
-        if (!CollectSlotEmissiveSources(slot, *clusters, staticSource, tuning, sources)) continue;
+        if (!CollectSlotEmissiveSources(slot, *clusters, staticSource, tuning, scratch_.partWorlds,
+                                        scratch_.nearClusters, sources)) continue;
         headlightPositions.clear();
         for (std::size_t i = firstHeadlight; i < lights.headlights.size(); ++i)
             headlightPositions.push_back(lights.headlights[i].position);

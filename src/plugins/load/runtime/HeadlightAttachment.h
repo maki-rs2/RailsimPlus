@@ -1,6 +1,7 @@
 // HeadlightAttachment.h - Headlight(灯具)の AttachObject のロード時解決。
 #pragma once
 
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -10,6 +11,7 @@
 #include "../../schema/TriggerInfo.h"
 
 namespace rs::legacy_pi { struct PluginDefinition; }
+namespace rs::render { struct FlareStyle; }
 
 namespace rs::app {
 
@@ -23,6 +25,10 @@ struct HeadlightAttachment {
     rs::legacy_pi::LensFlareDef flare;
     // 要素と色と角度が同じ定義は同じ文字列になる。フレアのスタイルの共有キー。
     std::string styleKey;
+    // styleKey で引いた共有のスタイル。灯具を集める側(HeadlightCollector)が最初に引いたときに入れ、
+    // 次のフレームから styleKey の文字列で引き直さない。集める側はスタイルを解放しないので、入れた値は変わらない。
+    // 書くのは灯具を集める処理(メインのスレッド)だけで、添付をコピーする処理も同じスレッドで動く前提。
+    mutable std::shared_ptr<const rs::render::FlareStyle> resolvedStyle;
     // 発動文脈(If/Else/ApplySwitch条件)。偽のフレームは出さない。
     rs::legacy_pi::TriggerInfo trig;
 };

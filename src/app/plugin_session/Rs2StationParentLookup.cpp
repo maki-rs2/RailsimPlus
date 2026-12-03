@@ -54,4 +54,14 @@ rs::legacy_layout::StationParentLookup MakeStationParentLookup(const std::string
     };
 }
 
+rs::legacy_layout::StationNameLookup MakeStationNameLookup(const std::string& installRootUtf8) {
+    return [installRootUtf8](const rs::legacy_layout::Rs2PlacedInstance& station) -> std::string {
+        const std::string folder =
+            rs::legacy_layout::ResolveTrackPluginFolder(installRootUtf8, "Station", station.pluginName);
+        if (folder.empty()) return {};
+        const rs::legacy_pi::ParsedDefinitionResult parsed = rs::legacy_plugin::LoadPluginDefinition(folder);
+        return parsed.ok ? parsed.def.header.name : std::string();
+    };
+}
+
 } // namespace rs::app

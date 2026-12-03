@@ -33,6 +33,7 @@ struct SolarOverrides;
 }
 
 namespace rs::app {
+class Localization;
 
 
 // Scene 1個分のキャッシュ(ImportRs2Sceneの結果+Camera)。
@@ -89,39 +90,39 @@ void ApplySceneCacheToLive(const LayoutSceneCache& cache, rs::editor::Editor& ed
                            std::vector<ImportedWireSpan>& importedWireSpans);
 
 // 新しいSceneの名前「シーン(n)」を返す。nは追加後のScene数で、既存名と被るときは増やす。
-std::string MakeNewSceneName(const std::vector<LayoutSceneCache>& scenes);
+std::string MakeNewSceneName(const std::vector<LayoutSceneCache>& scenes, const Localization& localization);
 
 // ライブ状態だけのセッションに最初のキャッシュを作る。ライブ側は変更しない。
 void EnsureLayoutScene(LayoutSession& session, const rs::editor::Editor& editor,
                        const rs::world::SceneRegistry& registry, const CameraController& camera,
-                       const std::vector<ImportedWireSpan>& wireSpans);
+                       const std::vector<ImportedWireSpan>& wireSpans, const Localization& localization);
 
 size_t SwitchLayoutSceneTo(size_t index, rs::editor::Editor& editor, rs::world::SceneRegistry& registry,
                            CameraController& camera, std::vector<ImportedWireSpan>& wireSpans,
-                           LayoutSession& session);
+                           LayoutSession& session, const Localization& localization);
 
 // 地形(Surface)を原点に置いた空のSceneを末尾へ足し、そのSceneへ切り替える。環境はデフォルトの空(envPluginが空)。
 // surfaceFolderUtf8が空なら何も変えずfalse。現在のSceneのライブ状態は、足す前にキャッシュへ書き戻す
 // (warpLinksが持つ既存のScene番号は、末尾追加なのでずれない)。
 bool AddLayoutScene(const std::string& surfaceFolderUtf8, rs::editor::Editor& editor,
                     rs::world::SceneRegistry& registry, CameraController& camera,
-                    std::vector<ImportedWireSpan>& wireSpans, LayoutSession& session);
+                    std::vector<ImportedWireSpan>& wireSpans, LayoutSession& session, const Localization& localization);
 
 // Sceneの環境プラグイン名と、その解決結果のフォルダを入れる(ライブ状態は入れ替えない。描画へはActiveEnvが追従する)。
 // 範囲外・同じ環境(綴りの違いも含めて同じ値)ならfalseで何も変えない。
 bool SetLayoutSceneEnv(size_t index, const std::string& envPlugin, const std::string& envFolderUtf8,
                        rs::editor::Editor& editor, rs::world::SceneRegistry& registry, CameraController& camera,
-                       std::vector<ImportedWireSpan>& wireSpans, LayoutSession& session);
+                       std::vector<ImportedWireSpan>& wireSpans, LayoutSession& session, const Localization& localization);
 
 // nameが空・同じ名前・範囲外ならfalseで何も変えない。
 bool RenameLayoutScene(size_t index, const std::string& name, rs::editor::Editor& editor,
                        rs::world::SceneRegistry& registry, CameraController& camera,
-                       std::vector<ImportedWireSpan>& wireSpans, LayoutSession& session);
+                       std::vector<ImportedWireSpan>& wireSpans, LayoutSession& session, const Localization& localization);
 
 // 戻り値は旧添字から新添字への対応。無効な指定・同じ位置への移動なら空。
 std::vector<size_t> ReorderLayoutScene(size_t source, size_t destination, rs::editor::Editor& editor,
                                       rs::world::SceneRegistry& registry, CameraController& camera,
-                                      std::vector<ImportedWireSpan>& wireSpans, LayoutSession& session);
+                                      std::vector<ImportedWireSpan>& wireSpans, LayoutSession& session, const Localization& localization);
 
 // 付け替え表(oldToNew[旧]=新)で、LayoutSessionと配置物が持つScene番号(今のScene・ワープ・Carの所属)を付け替える。
 // 消えるScene(kRemovedScene)を端に持つワープは捨てる。今のSceneが消えるときだけ、activeIndexを動かさない。
@@ -134,6 +135,6 @@ void RemapSessionSceneIndices(LayoutSession& session, rs::world::SceneRegistry& 
 // 任せる)。session.scenes.empty()なら何もしない。戻り値は切替後のactiveIndex。
 size_t SwitchLayoutScene(int direction, rs::editor::Editor& editor, rs::world::SceneRegistry& sceneRegistry,
                          CameraController& camera, std::vector<ImportedWireSpan>& importedWireSpans,
-                         LayoutSession& session);
+                         LayoutSession& session, const Localization& localization);
 
 } // namespace rs::app

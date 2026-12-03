@@ -50,9 +50,9 @@ SceneryTemplateDef ParseSceneryTemplate(const rs::legacy_pi::PiDocument& doc,
             out.kind = SceneryTemplateKind::Struct;
         }
     }
-    if (!header) warnings.push_back({"ファイルの先頭部分が欠けています", "DatafileHeader", false});
+    if (!header) warnings.push_back({"layout.warning.file.missing_header", "DatafileHeader", false});
     if (!box) {
-        warnings.push_back({"情景テンプレートの定義がありません", "StationBuildTemplate / StructBuildTemplate", false});
+        warnings.push_back({"layout.warning.template.missing_scenery_definition", "StationBuildTemplate / StructBuildTemplate", false});
         return out;
     }
 

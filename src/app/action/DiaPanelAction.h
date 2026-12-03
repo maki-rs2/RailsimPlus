@@ -18,6 +18,7 @@ class Editor;
 
 namespace rs::app {
 class ToastQueue;
+class Localization;
 
 namespace workspace {
 struct DiaPanelPresentation;
@@ -60,6 +61,7 @@ struct DiaPanelActionRefs {
     const workspace::DiaPanelPresentation& panel;
     DiaPanelNavigation& navigation;
     const OccupiedBlocksSource& occupiedBlocksSource;
+    const Localization& localization;
 
     std::unordered_set<rs::world::Guid, rs::world::GuidHash> OccupiedBlocks() const {
         return occupiedBlocksSource ? occupiedBlocksSource() : std::unordered_set<rs::world::Guid, rs::world::GuidHash>{};

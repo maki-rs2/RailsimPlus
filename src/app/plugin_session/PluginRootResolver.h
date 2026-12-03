@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <filesystem>
 #include <functional>
 #include <set>
@@ -9,6 +10,11 @@
 #include <nlohmann/json_fwd.hpp>
 
 namespace rs::app {
+
+struct PluginReferenceSaveWarnings {
+    std::size_t count = 0;
+    std::string firstPathUtf8;
+};
 
 std::string RelativizeToPluginRoot(const std::vector<std::string>& rootsUtf8,
                                    const std::string& absoluteUtf8);
@@ -26,8 +32,8 @@ std::vector<std::string> BuildPluginRootCandidates(const std::string& derivedRoo
                                                    const std::string& executableDirectoryUtf8);
 
 // The plugin, folders, and the legacy layout key are reserved for plugin references in layout JSON.
-void RelativizeLayoutPluginReferences(nlohmann::json& document,
-                                     const std::vector<std::string>& rootsUtf8);
+PluginReferenceSaveWarnings RelativizeLayoutPluginReferences(nlohmann::json& document,
+                                                              const std::vector<std::string>& rootsUtf8);
 // 解決したプラグイン参照の綴りを、すでに登録されている同じプラグインの綴りへ揃える関数。
 // 解決結果は区切りが常に"/"になるが、登録済みの綴りはOSの区切り("\\")のこともある。
 // 綴りが違うとedgeのプラグイン区間の完全一致比較(FolderRanges等)が外れてレールが描かれないため、

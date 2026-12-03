@@ -198,17 +198,22 @@ struct SurfaceView {
 };
 
 // toLight: 光源へ向かう単位ベクトル(太陽は -gLightDir.xyz、月は gMoonLight.xyz)。
-SurfaceView MakeSurfaceView(float3 n, float3 wpos, float3 toLight) {
+// v: 受け側の点からカメラへの単位ベクトル(光源をいくつも足すときは、呼び出し側で1回だけ求めて渡す)。
+SurfaceView MakeSurfaceViewToCamera(float3 n, float3 v, float3 toLight) {
     SurfaceView sv;
     sv.n = n;
     sv.l = toLight;
-    sv.v = normalize(gCameraPos.xyz - wpos);
+    sv.v = v;
     float3 h = normalize(sv.l + sv.v);
     sv.ndl = saturate(dot(n, sv.l));
     sv.ndv = saturate(dot(n, sv.v));
     sv.ndh = saturate(dot(n, h));
     sv.vdh = saturate(dot(sv.v, h));
     return sv;
+}
+
+SurfaceView MakeSurfaceView(float3 n, float3 wpos, float3 toLight) {
+    return MakeSurfaceViewToCamera(n, normalize(gCameraPos.xyz - wpos), toLight);
 }
 
 float3 FresnelSchlick90(float3 f0, float f90, float cosTheta) {
@@ -261,13 +266,20 @@ struct DirectLighting {
     float3 specular;
 };
 
-DirectLighting EvaluateDirectLighting(float3 n, float3 wpos, float3 toLight, SurfaceMaterial m, float3 albedo,
-                                      float3 specColor, float specPower, float fade, float3 lightColor) {
-    SurfaceView sv = MakeSurfaceView(n, wpos, toLight);
+// v は受け側の点からカメラへの単位ベクトル。
+DirectLighting EvaluateDirectLightingToCamera(float3 n, float3 v, float3 toLight, SurfaceMaterial m, float3 albedo,
+                                              float3 specColor, float specPower, float fade, float3 lightColor) {
+    SurfaceView sv = MakeSurfaceViewToCamera(n, v, toLight);
     DirectLighting result;
     result.diffuse = DirectDiffuse(sv, m, albedo, fade) * lightColor;
     result.specular = DirectSpecular(sv, m, specColor, specPower, fade) * lightColor;
     return result;
+}
+
+DirectLighting EvaluateDirectLighting(float3 n, float3 wpos, float3 toLight, SurfaceMaterial m, float3 albedo,
+                                      float3 specColor, float specPower, float fade, float3 lightColor) {
+    return EvaluateDirectLightingToCamera(n, normalize(gCameraPos.xyz - wpos), toLight, m, albedo, specColor, specPower,
+                                          fade, lightColor);
 }
 
 // 環境光の強度。DXCの-Dでassets/config/render_tuning.jsonの値を受け取る。
@@ -341,7 +353,9 @@ SurfaceShading ShadeSurface(float3 wpos, float3 nrm, float2 uv,
     bool pluginSky = iblOn && IsPluginSky();
     bool standardSky = iblOn && !pluginSky;
 
-    float3 n = normalize(nrm);
+    // 法線マップを掛ける前の頂点法線(影のずらし・遮蔽のたどり始め・法線のずれの判定に使う)。
+    const float3 vertexNormal = normalize(nrm);
+    float3 n = vertexNormal;
     if (useNormal) n = ApplyNormalMap(wpos, uv, n, sampledNormal);
     SurfaceMaterial m = ResolveSurfaceMaterial(albedo, sampledOrm, useOrm, specColor, specPower, useEnvMap, iblOn, alpha);
     m.directRoughness = SpecularAaRoughness(m.roughness, n); // 法線マップ適用後の法線の、画面上の変化量で広げる
@@ -371,7 +385,7 @@ SurfaceShading ShadeSurface(float3 wpos, float3 nrm, float2 uv,
     // 影は太陽の直射光(拡散と鏡面)にだけ掛ける。環境光・IBL・発光・月の直射光には掛けない。
     // 法線のずらしには、法線マップを掛ける前の頂点法線を使う。
     // 影を受けない材質(noReceiveShadow。NoReceiveShadow など)は係数1。雲の影はシャドウ距離の外にも掛ける。
-    float sunShadow = noReceiveShadow ? 1.0 : SunShadowScale(wpos, normalize(nrm), sv.l) *
+    float sunShadow = noReceiveShadow ? 1.0 : SunShadowScale(wpos, vertexNormal, sv.l) *
                                                CloudShadowAt(wpos, sv.l, gCloudShadowArea, gCloudShadowIndex, gSmp);
     float3 diffuse = sunLighting.diffuse * sunShadow;
     float3 specular = sunLighting.specular * sunShadow;
@@ -390,11 +404,15 @@ SurfaceShading ShadeSurface(float3 wpos, float3 nrm, float2 uv,
     uint2 localCell = LocalLightCellAt(localGrid, wpos);
     // 画面空間の遮蔽(深度プリパスの深度を光源へ向かってたどる)。拡散と鏡面にだけ掛け、太陽・月・環境光には掛けない。
     const float occlusionNoise = localCell.y > 0u ? LocalLightOcclusionNoise(wpos) : 0.5;
+    LocalLightOcclusionOrigin occlusionOrigin = (LocalLightOcclusionOrigin)0;
+    [branch] if (localCell.y > 0u && LocalLightOcclusionActive()) {
+        occlusionOrigin = MakeLocalLightOcclusionOrigin(wpos, vertexNormal);
+    }
     for (uint li = 0u; li < localCell.y; ++li) {
         LocalLightData light;
         [branch] if (!LoadLocalLightReaching(localGrid, localCell.x + li, wpos, light)) continue;
         DirectLighting local = EvaluateLocalLight(light, n, wpos, sv.v, m, albedo, specColor, specPower);
-        OccludeLocalLight(local, light, li, wpos, normalize(nrm), occlusionNoise);
+        OccludeLocalLight(local, light, li, wpos, occlusionOrigin, occlusionNoise);
         diffuse += local.diffuse;
         specular += local.specular;
     }
@@ -414,7 +432,7 @@ SurfaceShading ShadeSurface(float3 wpos, float3 nrm, float2 uv,
     }
     // 法線が面とずれている画素(植物の板など)は鏡面を止める。RS_IBL=off は IBL 導入前と同じ絵のままにする。
     if (iblOn) {
-        float mismatchScale = NormalMismatchSpecularScale(wpos, normalize(nrm), sv.v);
+        float mismatchScale = NormalMismatchSpecularScale(wpos, vertexNormal, sv.v);
         specular *= mismatchScale;
         iblSpecular *= lerp(kNormalMismatchIblSpecularFloor, 1.0, mismatchScale);
     }

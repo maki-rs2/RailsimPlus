@@ -22,6 +22,7 @@
 #include "RmlUiEnumKey.h"
 #include "../input/InputBindings.h"
 #include "../input/InputSource.h"
+#include "../locale/Localization.h"
 #include "../workspace/EnumIndex.h"
 #include "../workspace/GameSettingsPresentation.h"
 #include "../workspace/OperationHintCatalog.h"
@@ -39,6 +40,7 @@ using rs::app::workspace::NotchSide;
 using rs::app::workspace::kOverlayCatalog;
 using rs::app::workspace::kOverlayKindCount;
 using rs::app::workspace::OverlayKind;
+using rs::app::workspace::StartupScreen;
 using rs::app::workspace::OverlayTraits;
 using rs::app::workspace::OverlaySnapshot;
 using rs::app::workspace::RailTab;
@@ -115,7 +117,7 @@ WorkspaceViewModel::Overlay ToOverlay(const OverlaySnapshot& overlay) {
 }
 
 void FillFromSnapshot(const WorkspaceSnapshot& snapshot, const std::vector<rs::app::input::InputBinding>& bindings,
-                      WorkspaceViewModel& vm) {
+                      const Localization& localization, WorkspaceViewModel& vm) {
     const bool inWork = snapshot.InWorkMode();
 
     vm.bannerVisible = snapshot.bannerVisible;
@@ -123,13 +125,13 @@ void FillFromSnapshot(const WorkspaceSnapshot& snapshot, const std::vector<rs::a
     vm.modalVisible = snapshot.modalVisible;
     vm.cabinView = snapshot.cabinView;
     vm.spectating = snapshot.screen == rs::app::workspace::Screen::Spectate;
-    vm.operationHint = rs::app::workspace::OperationHintFor(snapshot);
-    vm.operationHintLabel = rs::app::workspace::OperationHintLabelFor(snapshot);
+    vm.operationHint = localization.Text(rs::app::workspace::OperationHintFor(snapshot));
+    vm.operationHintLabel = localization.Text(rs::app::workspace::OperationHintLabelFor(snapshot));
     vm.operationHintItems.clear();
     for (const rs::app::workspace::OperationHintItem& item : rs::app::workspace::SplitOperationHint(vm.operationHint)) {
         vm.operationHintItems.push_back({Rml::String(item.key), Rml::String(item.action)});
     }
-    vm.bannerTitle = inWork ? Rml::String(GetWorkModeLayout(snapshot.workMode).displayName) : Rml::String();
+    vm.bannerTitle = inWork ? localization.Text(GetWorkModeLayout(snapshot.workMode).displayName) : Rml::String();
     vm.bannerIcon = inWork ? Rml::String(GetWorkModeLayout(snapshot.workMode).bottomBarIcon) : Rml::String();
 
     vm.leftTab = ToEdgePanel(snapshot.Tab(NotchSide::Left));
@@ -147,12 +149,13 @@ void FillFromSnapshot(const WorkspaceSnapshot& snapshot, const std::vector<rs::a
         WorkspaceViewModel::ModeButton button;
         button.key = ToEnumKey(entry.mode);
         button.icon = entry.bottomBarIcon;
-        button.tooltip = entry.displayName;
-        button.label = entry.displayName;
+        button.label = localization.Text(entry.displayName);
+        button.tooltip = button.label;
         if (entry.shortcutAction.has_value()) {
             const std::optional<rs::app::input::InputKey> key =
                 rs::app::input::FirstInputKeyForAction(bindings, *entry.shortcutAction);
-            if (key.has_value()) button.tooltip += " (" + rs::app::input::InputKeyToString(*key) + ")";
+            if (key.has_value()) button.tooltip = ExpandLocalizedText(localization.Text("workspace.mode.shortcut_tooltip"),
+                {{"{name}", button.label}, {"{key}", rs::app::input::InputKeyToString(*key)}});
         }
         button.selected = inWork && (snapshot.workMode == entry.mode);
         vm.modeButtons.push_back(button);
@@ -209,6 +212,7 @@ bool RmlUiWorkspaceView::CreateDataModel(Rml::Context& context) {
     if (!constructor) return false;
 
     RegisterViewModelTypes(constructor);
+    localizedText_.RegisterModel(constructor);
     constructor.Bind("bannerVisible", &viewModel_->bannerVisible);
     constructor.Bind("bottomBarVisible", &viewModel_->bottomBarVisible);
     constructor.Bind("cabinView", &viewModel_->cabinView);
@@ -234,7 +238,7 @@ bool RmlUiWorkspaceView::CreateDataModel(Rml::Context& context) {
     pluginBrowser_.RegisterModel(constructor);
     pluginRoots_.RegisterModel(constructor);
     loadProblems_.RegisterModel(constructor);
-    gameSettings_.RegisterModel(constructor);
+    gameSettings_.RegisterModel(constructor, context);
     renderSettings_.RegisterModel(constructor);
     layoutFiles_.RegisterModel(constructor);
     recovery_.RegisterModel(constructor);
@@ -244,7 +248,10 @@ bool RmlUiWorkspaceView::CreateDataModel(Rml::Context& context) {
     formationList_.RegisterModel(constructor);
     trainTab_.RegisterModel(constructor);
     signalPanel_.RegisterModel(constructor);
-    templateSave_.RegisterModel(constructor, context);
+    templateSave_.RegisterModel(constructor, context, [this]() {
+        if (!shell_.Snapshot().Tab(NotchSide::Left).open) shell_.ToggleNotch(NotchSide::Left);
+        RefreshViewModel();
+    });
     diaPanel_.RegisterModel(constructor);
     scenePanel_.RegisterModel(constructor);
     cameraScreen_.RegisterModel(constructor, context);
@@ -262,6 +269,11 @@ bool RmlUiWorkspaceView::CreateDataModel(Rml::Context& context) {
 }
 
 void RmlUiWorkspaceView::Tick(double deltaSeconds) {
+    localizedText_.Refresh();
+    if (localization_ != nullptr && shownLanguage_ != static_cast<int>(localization_->CurrentLanguage())) {
+        shownLanguage_ = static_cast<int>(localization_->CurrentLanguage());
+        RefreshViewModel();
+    }
     templateSave_.Refresh();
     diaPanel_.Refresh();
     scenePanel_.Refresh();
@@ -294,6 +306,11 @@ rs::app::workspace::BackResult RmlUiWorkspaceView::Back(bool toolOperationPendin
 
 void RmlUiWorkspaceView::SelectMode(WorkMode mode) {
     shell_.SelectMode(mode);
+    RefreshViewModel();
+}
+
+void RmlUiWorkspaceView::EnterStartupScreen(const StartupScreen& screen) {
+    shell_.EnterDirect(screen.screen, screen.mode);
     RefreshViewModel();
 }
 
@@ -341,6 +358,23 @@ void RmlUiWorkspaceView::AttachInput(const input::InputSource* input) {
     RefreshViewModel();
 }
 
+void RmlUiWorkspaceView::AttachLocalization(const Localization& localization) {
+    localization_ = &localization;
+    localizedText_.Attach(localization);
+    layoutFiles_.AttachLocalization(localization);
+    pluginRoots_.AttachLocalization(localization);
+    edgeEdit_.AttachLocalization(localization);
+    templateSave_.AttachLocalization(localization);
+    railLabel_.AttachLocalization(localization);
+    layingEditor_.AttachLocalization(localization);
+    layingSet_.AttachLocalization(localization);
+    signalPanel_.AttachLocalization(localization);
+    pluginSettings_.AttachLocalization(localization);
+    diaCard_.AttachLocalization(localization);
+    diaPanel_.AttachLocalization(localization);
+    RefreshViewModel();
+}
+
 void RmlUiWorkspaceView::RefreshViewModel() {
     snapshot_ = shell_.Snapshot();
     if (modelHandle_) diaPanel_.SetActive(snapshot_.InWorkMode() && snapshot_.workMode == WorkMode::Dia);
@@ -352,7 +386,9 @@ void RmlUiWorkspaceView::RefreshViewModel() {
         helpWindow_.Refresh(snapshot_);
     }
     static const std::vector<rs::app::input::InputBinding> kNoBindings;
-    FillFromSnapshot(snapshot_, input_ != nullptr ? input_->Bindings() : kNoBindings, *viewModel_);
+    if (localization_ != nullptr) {
+        FillFromSnapshot(snapshot_, input_ != nullptr ? input_->Bindings() : kNoBindings, *localization_, *viewModel_);
+    }
     if (modelHandle_) modelHandle_.DirtyAllVariables();
 }
 

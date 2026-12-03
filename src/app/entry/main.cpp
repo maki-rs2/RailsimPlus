@@ -27,6 +27,7 @@
 #include "../../world/scene/SceneRegistry.h"
 #include "AppCommandLine.h"
 #include "AppRuntime.h"
+#include "AppRuntimeSettingsInit.h"
 #include "LogSetup.h"
 #include "StartupFailureDialog.h"
 #ifdef RS_TUNING_HOT_RELOAD
@@ -126,6 +127,21 @@ void InstallTerminateHandler() {
     });
 }
 
+// ウィンドウもデバイスも作らずに終わるヘッドレスの実行か(main の早期 return の分岐と同じ顔ぶれ)。
+bool IsHeadlessRun(const rs::app::AppCommandLine& cli) {
+    return !cli.testxPath.empty() || !cli.testpiPath.empty() || !cli.compatTestRoot.empty() ||
+           !cli.testPluginPath.empty() || !cli.rs2SpikePath.empty() || !cli.layingSetPreviewFolders.empty() ||
+           !cli.templateThumbnailPath.empty() || cli.tonemapCheck;
+}
+
+// 起動に失敗して抜けるとき、今回の起動が書いたクラッシュマーカーを消す。起動の前から残っていたマーカーは、
+// 直前の本物の異常終了の印なので消さない(次の起動の復元の画面に要る)。
+void DiscardCrashMarkerOfFailedStartup(const rs::app::AppRuntimeState& state) {
+    if (state.tracksCrashMarker && !state.previousRunCrashed && !rs::app::ClearCrashMarker(state.autoRecoveryRoot)) {
+        spdlog::warn("[autorecover] 起動に失敗した回のクラッシュマーカーを消せませんでした");
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -143,7 +159,7 @@ int main(int argc, char** argv) {
     rs::app::AppCommandLine cli = rs::app::ParseCommandLine(argc, argv);
     if (cli.shouldExit) return cli.exitCode;
 
-    rs::app::ConfigureLogging(cli.logLevel);
+    rs::app::ConfigureLogging(cli.logLevel, !IsUnattendedRun(cli) && !IsHeadlessRun(cli));
 #ifdef RS_TUNING_HOT_RELOAD
     // 調整値はログの設定の後(警告を出すため)、描画の初期化の前(起動時に1回だけ読む項目にも届けるため)に読む。
     rs::app::LoadRenderTuningFromSource();
@@ -192,7 +208,16 @@ int main(int argc, char** argv) {
     rs::app::StartupMarkerOutcome updateStartup;
     if (!rs::app::IsUnattendedRun(cli) && !executablePath.empty()) {
         updateStartup = rs::app::RunStartupMarkerCheck(executablePath, RS_APP_VERSION);
-        if (updateStartup.exitProcess) return 0;
+        if (updateStartup.exitProcess) {
+            if (updateStartup.result.kind != rs::app::UpdateResultKind::Succeeded) {
+                rs::app::Localization localization;
+                rs::app::InitLocalization(localization);
+                const rs::app::UserSettingsData settings = rs::app::LoadStartupUserSettings();
+                localization.SetLanguage(cli.language.value_or(settings.language));
+                rs::app::ShowUpdateFailureDialog(localization, updateStartup.result);
+            }
+            return 0;
+        }
     }
 
     // 初期化/フレームループ/終了処理はAppRuntimeが受け持つ。
@@ -209,15 +234,22 @@ int main(int argc, char** argv) {
     state.update.rolledBackNotice = updateStartup.rolledBackNotice;
     try {
         // 失敗の理由のダイアログは InitializeAppRuntime の中で出す。
-        if (!rs::app::InitializeAppRuntime(globals, cli, viewerMode, openPluginPath, state))
+        if (!rs::app::InitializeAppRuntime(globals, cli, viewerMode, openPluginPath, state)) {
+            DiscardCrashMarkerOfFailedStartup(state);
             return 1;
+        }
         rs::app::RunFrameLoop(globals, state);
         rs::app::ShutdownAppRuntime(globals, state);
         if (state.restartForUpdate && !state.deviceLostExit) {
             // 差し替えに成功して新しい版を起動したら、そのまま終わる。失敗したときは、戻した状態で通常どおり終了する。
             const rs::app::UpdateRestartRequest request{executablePath, state.update.stagingDirectory,
                                                         RS_APP_VERSION, state.update.toVersion};
-            if (rs::app::ApplyStagedUpdate(request) && rs::app::RelaunchUpdatedExecutable(request)) return 0;
+            rs::app::UpdateResult result = rs::app::ApplyStagedUpdate(request);
+            if (result.kind == rs::app::UpdateResultKind::Succeeded) {
+                result = rs::app::RelaunchUpdatedExecutable(request);
+            }
+            if (!rs::app::IsUnattendedRun(cli)) rs::app::ShowUpdateFailureDialog(state.localization, result);
+            if (result.kind == rs::app::UpdateResultKind::Succeeded) return 0;
         }
         // 起動時に指定したレイアウトを読めなかったら、呼び出し側のスクリプトが気づけるよう失敗で返す。
         if (state.deviceLostExit) return 3;
@@ -226,8 +258,9 @@ int main(int argc, char** argv) {
         spdlog::critical("[app] 実行を中断しました: {}", e.what());
         spdlog::default_logger()->flush();
         // 起動の途中(最初のフレームまで)で抜けたときは、何も出さずに消えないよう理由を見せる。
-        if (!state.firstFrameRendered && !rs::app::IsUnattendedRun(cli)) {
-            rs::app::ShowStartupFailureDialog(state.localization, e.what());
+        if (!state.firstFrameRendered) {
+            if (!rs::app::IsUnattendedRun(cli)) rs::app::ShowStartupFailureDialog(state.localization, e.what());
+            DiscardCrashMarkerOfFailedStartup(state);
         }
         return 1;
     }

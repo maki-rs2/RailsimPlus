@@ -90,6 +90,7 @@ public:
     // 直近の確定が拒否された理由(どの線がなぜ敷けないか)。拒否されていなければ空。
     // 複線は1本でも作れなければ全体を拒否する。
     const std::string& CommitRejectReason() const { return commitRejectReason_; }
+    int CommitRejectTrackNumber() const { return commitRejectTrackNumber_; }
 
     // ---- 複線×S字接続: 終点ノードの明示複数選択 ----
     const std::vector<rs::world::Guid>& SelectedEndNodes() const { return selectedEndNodes_; }
@@ -115,7 +116,7 @@ public:
 private:
     friend class Editor;
     void PruneInvalidReferences(const rs::world::TrackGraph& graph);
-    void RejectOperation(const char* reason, bool commit);
+    void RejectOperation(const char* reason, bool commit, int trackNumber = 0);
     // 敷設中の状態。
     bool placing_ = false;
     rs::core::Vec3 placeStartPos_;
@@ -181,6 +182,7 @@ private:
     // 直近の確定(CommitArc/CommitMultiTrackNodes)の拒否理由。成功時と確定の開始時に空へ戻す。
     // プレビューが敷設できる状態になったときも空へ戻すため、constのBuildPreviewAtから触れる。
     mutable std::string commitRejectReason_;
+    mutable int commitRejectTrackNumber_ = 0;
 
     // 中間点決定処理(HandleClickWorldImplArcから、および既存ノード複線開始
     // フローの「地面クリックをそのまま中間点として処理」からも呼ぶ小ヘルパ)。

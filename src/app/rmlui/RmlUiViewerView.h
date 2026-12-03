@@ -16,7 +16,9 @@
 
 #include "../../world/alignment/Guid.h"
 #include "RmlUiLoadingView.h"
+#include "RmlUiLocalizedText.h"
 #include "RmlUiPluginSettingsView.h"
+#include "RmlUiToastView.h"
 
 namespace Rml {
 class Context;
@@ -56,9 +58,11 @@ public:
     // 引数はどれも呼び出し側が所有し、このビューより長く生きること。
     void Attach(rs::world::SceneRegistry& sceneRegistry, SceneRenderer& sceneRenderer, rs::editor::Editor& editor,
                 ViewerState& viewer, SessionProvider sessionProvider);
+    void AttachLocalization(const Localization& localization);
 
     // 毎フレーム呼ぶ。pluginEntityIdは開いているプラグインの個体ID。セッションが引けない間は2枚目を隠す。
-    void Refresh(const rs::world::Guid& pluginEntityId);
+    void Refresh(const rs::world::Guid& pluginEntityId, double deltaSeconds);
+    ToastQueue& Toasts() { return toastQueue_; }
 
     // 読込中の幕(ワークスペースと同じ部品)。いつ出すかはフレームループ側が決める。
     RmlUiLoadingView& Loading() { return loading_; }
@@ -70,6 +74,9 @@ private:
 
     RmlUiPluginSettingsView pluginSettings_;
     RmlUiLoadingView loading_;
+    RmlUiLocalizedText localizedText_;
+    ToastQueue toastQueue_{ToastTuning::Embedded()};
+    RmlUiToastView toastView_;
     std::unique_ptr<ViewerModel> model_;
     Rml::DataModelHandle modelHandle_;
     ViewerState* viewer_ = nullptr;

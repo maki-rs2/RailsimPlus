@@ -6,6 +6,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include "../action/ErrorDetail.h"
 
 namespace rs::app {
 struct UserSettingsData;
@@ -53,6 +54,7 @@ public:
     const ReleaseInfo& Release() const { return release_; }
     std::string DownloadUrl() const;
     void OpenDownloadPage() const;
+    std::optional<ErrorDetail> TakeDownloadPageFailure();
 
 private:
     struct Result {
@@ -65,5 +67,6 @@ private:
     std::mutex mutex_;
     std::optional<Result> pending_;
     std::jthread worker_;
+    mutable std::optional<ErrorDetail> downloadPageFailure_;
 };
 } // namespace rs::app

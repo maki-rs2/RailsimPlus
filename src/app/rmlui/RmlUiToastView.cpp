@@ -14,6 +14,7 @@ namespace {
 
 struct ToastRowModel {
     Rml::String text;
+    Rml::String detail;
     Rml::String severity;
     // ボタンの文言(空ならボタンなし)。
     Rml::String action;
@@ -52,6 +53,7 @@ RmlUiToastView::~RmlUiToastView() = default;
 void RmlUiToastView::RegisterModel(Rml::DataModelConstructor& constructor) {
     if (Rml::StructHandle<ToastRowModel> handle = constructor.RegisterStruct<ToastRowModel>()) {
         handle.RegisterMember("text", &ToastRowModel::text);
+        handle.RegisterMember("detail", &ToastRowModel::detail);
         handle.RegisterMember("severity", &ToastRowModel::severity);
         handle.RegisterMember("action", &ToastRowModel::action);
         handle.RegisterMember("style", &ToastRowModel::style);
@@ -90,7 +92,7 @@ void RmlUiToastView::Refresh(ToastQueue& queue) {
     Rml::Vector<ToastRowModel> rows;
     rows.reserve(queue.Items().size());
     for (const ToastItem& item : queue.Items()) {
-        rows.push_back({item.text, SeverityClass(item.severity), item.onAction ? item.actionLabel : Rml::String(),
+        rows.push_back({item.text, item.detail, SeverityClass(item.severity), item.onAction ? item.actionLabel : Rml::String(),
                         StyleClass(item.style), item.closable});
     }
     UpdateVariable(modelHandle_, kToastsKey, model_->toasts, rows);

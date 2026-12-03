@@ -46,11 +46,13 @@ class FormationAction;
 class PluginSelector;
 class SceneRenderer;
 class ToastQueue;
+class Localization;
 struct LayoutSession;
 
 // TickEditorViewport の入出力。参照メンバは呼び出し側(main)の状態を直接読み書き
 // する。
 struct EditorViewportContext {
+    const Localization&                       localization;
     rs::editor::Editor&                        editor;
     EditorViewportState&                       state;
     const CameraView&                          view;

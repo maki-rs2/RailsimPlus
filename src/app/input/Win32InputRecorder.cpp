@@ -117,6 +117,11 @@ void Win32InputRecorder::OnMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (down) keyPressedSincePump_[index] = true;
         break;
     }
+    case WM_CAPTURECHANGED:
+        // ほかのウィンドウへ捕捉が移ると離した通知が届かないので、ボタンは離した扱いにする
+        // (押したままの扱いが残ると、次に押したときに捕捉し直さない)。
+        if (reinterpret_cast<HWND>(lp) != hwnd) buttonDown_.fill(false);
+        break;
     case WM_KILLFOCUS:
         // 離したメッセージが届かないので、押していたものはすべて離した扱いにする。
         ReleaseAll();

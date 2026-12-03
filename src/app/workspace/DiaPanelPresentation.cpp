@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "DiaPanelFormat.h"
+#include "../locale/Localization.h"
 
 namespace rs::app::workspace {
 namespace {
@@ -12,6 +13,15 @@ bool Contains(const std::vector<T>& values, int index) {
     return index >= 0 && static_cast<std::size_t>(index) < values.size();
 }
 } // namespace
+
+void DiaPanelPresentation::SetLocalizedText(const Localization& localization) {
+    tagLayerTitleFormat_ = localization.Text("workspace.dia.tag_layer_title");
+    emptyLayerText_ = localization.Text("workspace.dia.empty_layer");
+    overwriteCatalog_.clear();
+    for (const DiaRunInfoFieldName& name : kDiaRunInfoFieldNames) {
+        overwriteCatalog_.push_back({localization.Text(name.labelKey), false, name.key, {}});
+    }
+}
 
 void DiaPanelPresentation::SetActive(bool active) {
     if (active_ == active) return;
@@ -191,7 +201,8 @@ void DiaPanelPresentation::UpdateBreadcrumb() {
     DiaPanelLayer* const layer = screen_ == 2 ? CurrentLayer() : nullptr;
     if (layer == nullptr) return;
     // 見出しは文字だけで、タグのチップが無いので、タグの層には「タグ:」を付けて見分ける。
-    inspectorTitle_ = layer->kind_ == "タグ" ? "タグ:" + layer->name_ : layer->name_;
+    inspectorTitle_ = layer->kind_ == "tag"
+        ? ExpandLocalizedText(tagLayerTitleFormat_, {{"{name}", layer->name_}}) : layer->name_;
     if (!Contains(layer->elements_, elementIndex_)) return;
     const DiaPanelElement& element = layer->elements_[elementIndex_];
     const std::string operation = element.summary_.substr(0, element.summary_.find(' '));
@@ -213,11 +224,11 @@ void DiaPanelPresentation::RefreshChoices() {
     DiaPanelLayer* const layer = CurrentLayer();
     if (layer == nullptr || !Contains(layer->elements_, elementIndex_)) return;
     const DiaPanelElement& element = layer->elements_[elementIndex_];
-    for (const DiaRunInfoFieldName& name : kDiaRunInfoFieldNames) {
-        const bool exists = std::any_of(element.overwrites_.begin(), element.overwrites_.end(), [&name](const DiaPanelField& field) {
-            return field.key_ == name.key;
+    for (const DiaPanelChoice& candidate : overwriteCatalog_) {
+        const bool exists = std::any_of(element.overwrites_.begin(), element.overwrites_.end(), [&candidate](const DiaPanelField& field) {
+            return field.key_ == candidate.key_;
         });
-        if (!exists) overwriteChoices_.push_back({name.label, false, name.key, {}});
+        if (!exists) overwriteChoices_.push_back(candidate);
     }
 }
 
@@ -232,7 +243,7 @@ void DiaPanelPresentation::RefreshDerived() {
                 layer.summary_ += element.summary_;
                 layer.empty_ = false;
             }
-            if (layer.empty_) layer.summary_ = "空 — 次の層へ";
+            if (layer.empty_) layer.summary_ = emptyLayerText_;
         }
     }
 }

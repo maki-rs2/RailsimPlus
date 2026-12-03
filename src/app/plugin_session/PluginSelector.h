@@ -1,5 +1,5 @@
 //
-// PluginSelector.h - 種別ごとのプラグイン選択状態を保持する(敷設/編成/
+// PluginSelector.h - 種類ごとのプラグイン選択状態を保持する(敷設/編成/
 // 情景配置の土台)。
 //
 // ・レール系(Rail/Tie/Girder/Pier/Line/Pole)は重複無しの読込キャッシュ
@@ -12,10 +12,10 @@
 // ・Trainは単体配置させず、必ず編成(Formation)へ追加する。複数編成を
 //   作り分ける定義と選択はFormationCatalogが所有する。AddPathは選択中の編成へ
 //   追加する(重複可、車両ごとに反転フラグを持つ)。
-// ・それ以外(Station/Struct/Surface/Env/Skin等)は種別ごとに1件のみ保持する
+// ・それ以外(Station/Struct/Surface/Env/Skin等)は種類ごとに1件のみ保持する
 //   (Surfaceの複数リスト化・実際の配置/レンダリングは行わない)。
 //
-// 実プラグイン(LoadedPlugin)は常駐させず、パス+種別+表示名の記述子のみを
+// 実プラグイン(LoadedPlugin)は常駐させず、パス+種類+表示名の記述子のみを
 // 保持する(GPU常駐管理は既存のPluginSession単一プラグイン読込パターンを
 // そのまま踏襲し、本クラスでは扱わない)。
 //
@@ -40,6 +40,7 @@ struct TrackEdge;
 }
 
 namespace rs::app {
+class Localization;
 
 // レール系プラグインの1エントリ。defはAddPath時にヘッダ+RailInfo/Profile等を
 // 読込済みのPluginDefinitionをそのまま保持する(「追加された瞬間に読み込み」を
@@ -55,8 +56,13 @@ struct TrackPluginEntry {
 
 class PluginSelector {
 public:
+    void AttachLocalization(const Localization& localization) {
+        localization_ = &localization;
+        formationCatalog_.AttachLocalization(localization);
+    }
+    const Localization* AttachedLocalization() const { return localization_; }
     // folderUtf8 のプラグイン定義をヘッダのみパースし(loadMeshes=false)、
-    // 種別に応じて適切な保持先(レール系リスト/編成リスト/単一選択スロット)へ
+    // 種類に応じて適切な保持先(レール系リスト/編成リスト/単一選択スロット)へ
     // 追加する。失敗時(定義パース失敗/レール系の重複パス)はfalseを返し
     // errorOutへ理由を入れる。
     bool AddPath(const std::string& folderUtf8, std::string& errorOut);
@@ -76,7 +82,7 @@ public:
     // 区間と取り込み用の橋脚・架線柱参照を登録済みの表記へ揃え、区間内の重複を除く。
     void CanonicalizeTrackPluginFolders(rs::world::TrackEdge& edge) const;
 
-    // folderUtf8に一致する読込済みTrackPluginEntryを探す(表示名/種別/間隔などの
+    // folderUtf8に一致する読込済みTrackPluginEntryを探す(表示名/種類/間隔などの
     // 参照用、無ければnullptr)。
     const TrackPluginEntry* FindTrackPluginEntry(const std::string& folderUtf8) const;
 
@@ -108,6 +114,7 @@ public:
     uint64_t EntryRevision() const { return entryRevision_; }
 
 private:
+    const Localization* localization_ = nullptr;
     // trackPluginEntries_ へ1件追加し、検索索引(normalizedIndex_)へ登録して
     // rawLookupCache_ を捨てる(否定キャッシュが古くなるため)。追加経路は
     // 必ずここを通し、索引と実体がずれないようにする。
@@ -126,7 +133,7 @@ private:
     std::unordered_map<std::string, size_t>         normalizedIndex_;
     mutable std::unordered_map<std::string, size_t> rawLookupCache_;
     FormationCatalog formationCatalog_;
-    std::map<rs::legacy_pi::PluginType, std::string> singleSlots_; // 種別 -> フォルダパス(1件のみ)
+    std::map<rs::legacy_pi::PluginType, std::string> singleSlots_; // 種類 -> フォルダパス(1件のみ)
     uint64_t entryRevision_ = 0;
 };
 

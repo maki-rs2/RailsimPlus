@@ -1,4 +1,335 @@
 {
+  "error.reason.invalid_executable": {"ja": "実行ファイルの形式が不正", "en": "Invalid executable format"},
+  "error.reason.invalid_data": {"ja": "内容が不正", "en": "Invalid data"},
+  "error.operation.ui_init": {"ja": "UI の初期化", "en": "UI initialization"},
+  "error.ui_init.render": {"ja": "レンダラー初期化", "en": "Renderer initialization"},
+  "error.ui_init.core": {"ja": "画面の部品の初期化", "en": "UI library initialization"},
+  "error.ui_init.font": {"ja": "フォント読み込み", "en": "Font loading"},
+  "error.ui_init.context": {"ja": "画面の作成", "en": "Screen creation"},
+  "error.ui_init.data_model": {"ja": "画面に出す値の準備", "en": "Screen data setup"},
+  "error.ui_init.document": {"ja": "画面の定義の読み込み", "en": "Screen layout loading"},
+  "error.operation.rename": {"ja": "ファイル名変更", "en": "File rename"},
+  "error.operation.remove": {"ja": "ファイル削除", "en": "File removal"},
+  "error.operation.launch": {"ja": "実行ファイル起動", "en": "Executable launch"},
+  "error.operation.update_directory": {"ja": "更新先フォルダ作成", "en": "Update directory creation"},
+  "error.operation.update_writable": {"ja": "更新先への書き込み確認", "en": "Update directory write check"},
+  "error.operation.update_size": {"ja": "更新ファイルのサイズ取得", "en": "Update file size check"},
+  "error.operation.update_space": {"ja": "更新先の空き容量確認", "en": "Update disk space check"},
+  "update.failed.title": {"ja": "RailsimPlus の更新に失敗しました", "en": "RailsimPlus update failed"},
+  "update.failed.apply": {
+    "ja": "更新を適用できませんでした。今の版のまま終了します。",
+    "en": "The update could not be applied. RailsimPlus will close with the current version unchanged."
+  },
+  "update.failed.relaunch_rolled_back": {
+    "ja": "更新後の RailsimPlus を起動できなかったため、元の版に戻しました。もう一度起動してください。",
+    "en": "The updated RailsimPlus could not start, so the previous version was restored. Please start it again."
+  },
+  "update.failed.rollback": {
+    "ja": "更新を元に戻せませんでした。配布ページから入れ直してください。",
+    "en": "The update could not be rolled back. Please reinstall RailsimPlus from the download page."
+  },
+  "update.failed.startup_rollback": {
+    "ja": "前回の更新を元に戻せませんでした。配布ページから入れ直してください。",
+    "en": "The previous update could not be rolled back. Please reinstall RailsimPlus from the download page."
+  },
+  "update.failed.startup_relaunch": {
+    "ja": "元の版に戻しましたが、起動できませんでした。もう一度起動してください。",
+    "en": "The previous version was restored, but it could not start. Please start it again."
+  },
+  "error.detail.api": {"ja": "{operation}エラー({target}, {code})", "en": "{operation} error ({target}, {code})"},
+  "error.detail.api_reason": {"ja": "{operation}エラー:{reason}({target}, {code})", "en": "{operation} error: {reason} ({target}, {code})"},
+  "error.reason.access_denied": {"ja": "アクセス拒否", "en": "Access denied"},
+  "error.reason.file_not_found": {"ja": "対象ファイルなし", "en": "File not found"},
+  "error.reason.path_not_found": {"ja": "パスなし", "en": "Path not found"},
+  "error.reason.write_protected": {"ja": "書き込み保護", "en": "Write-protected"},
+  "error.reason.disk_full": {"ja": "空き容量不足", "en": "Insufficient disk space"},
+  "error.reason.in_use": {"ja": "使用中", "en": "File in use"},
+  "error.reason.locked": {"ja": "ロック中", "en": "File locked"},
+  "error.reason.out_of_memory": {"ja": "メモリ不足", "en": "Insufficient memory"},
+  "error.reason.invalid_argument": {"ja": "引数不正", "en": "Invalid argument"},
+  "error.reason.invalid_path": {"ja": "不正なパス名", "en": "Invalid path name"},
+  "error.reason.path_too_long": {"ja": "パスの長さ超過", "en": "Path too long"},
+  "error.reason.device_lost": {"ja": "GPU の応答が途絶えた", "en": "GPU stopped responding"},
+  "error.operation.file": {"ja": "ファイル保存", "en": "File save"},
+  "error.operation.directory": {"ja": "保存フォルダ作成", "en": "Save folder creation"},
+  "error.operation.open": {"ja": "一時ファイル作成", "en": "Temporary file creation"},
+  "error.operation.write": {"ja": "一時ファイル書き込み", "en": "Temporary file write"},
+  "error.operation.close": {"ja": "一時ファイルの書き込み確定", "en": "Temporary file commit"},
+  "error.operation.replace": {"ja": "ファイルの置き換え", "en": "File replacement"},
+  "error.operation.encoding": {"ja": "文字コード変換", "en": "Text conversion"},
+  "error.operation.screenshot_directory": {"ja": "保存先フォルダ作成", "en": "Destination folder creation"},
+  "error.operation.readback_create": {"ja": "画面の画像の読み取り準備", "en": "Screen image read preparation"},
+  "error.operation.readback_map": {"ja": "画面の画像の読み取り", "en": "Screen image read"},
+  "error.operation.png": {"ja": "PNG 書き込み", "en": "PNG write"},
+  "error.operation.wic": {"ja": "画像保存機能の初期化", "en": "Image encoder initialization"},
+  "error.template.empty_name": {"ja": "テンプレート名の未入力", "en": "Empty template name"},
+  "error.template.trailing_space": {"ja": "テンプレート名の末尾の空白", "en": "Trailing space in template name"},
+  "error.template.trailing_dot": {"ja": "テンプレート名の末尾のドット", "en": "Trailing dot in template name"},
+  "error.template.forbidden": {"ja": "テンプレート名の禁止文字", "en": "Forbidden character in template name"},
+  "error.template.name_quote": {"ja": "テンプレート名の二重引用符", "en": "Double quote in template name"},
+  "error.template.field_quote": {"ja": "テンプレート項目の二重引用符", "en": "Double quote in template field"},
+  "error.template.name_control": {"ja": "テンプレート名の制御文字", "en": "Control character in template name"},
+  "error.template.field_control": {"ja": "テンプレート項目の制御文字", "en": "Control character in template field"},
+  "error.template.name_del": {"ja": "テンプレート名の DEL 文字", "en": "DEL character in template name"},
+  "error.template.field_del": {"ja": "テンプレート項目の DEL 文字", "en": "DEL character in template field"},
+  "error.template.name_cp932": {"ja": "テンプレート名にRailSim2の文字コードで書けない文字", "en": "Template name has characters RailSim2 encoding cannot store"},
+  "error.template.field_cp932": {"ja": "テンプレート項目にRailSim2の文字コードで書けない文字", "en": "Template field has characters RailSim2 encoding cannot store"},
+  "error.layout.invalid_utf8": {"ja": "自動復元ファイルの文字コード不正", "en": "Invalid text encoding in auto-recovery file"},
+  "error.layout.exception": {"ja": "自動復元の保存中の予期しないエラー", "en": "Unexpected error during auto-recovery save"},
+  "error.photo.finder_unavailable": {"ja": "ファインダー非表示", "en": "Viewfinder unavailable"},
+  "error.photo.finder_empty": {"ja": "ファインダーサイズ0", "en": "Zero viewfinder size"},
+  "error.photo.screen_size": {"ja": "画面サイズの不正値", "en": "Invalid screen dimensions"},
+  "error.photo.crop_invalid": {"ja": "切り抜き範囲の不正値", "en": "Invalid crop values"},
+  "error.photo.crop_empty": {"ja": "ファインダー範囲が空", "en": "Empty viewfinder area"},
+  "error.photo.crop_width": {"ja": "切り抜き幅0", "en": "Zero crop width"},
+  "error.photo.crop_height": {"ja": "切り抜き高さ0", "en": "Zero crop height"},
+  "error.photo.copy_not_recorded": {"ja": "画面の画像のコピー未実行", "en": "Screen image not copied"},
+  "error.photo.readback_size": {"ja": "読み取った画像のサイズ不一致", "en": "Read image size mismatch"},
+  "error.photo.readback_row": {"ja": "読み取った画像の行のサイズ不足", "en": "Read image row too short"},
+  "error.photo.readback_data": {"ja": "読み取った画像のデータ不足", "en": "Read image data too short"},
+  "workspace.dia.disabled_suffix": {"ja": " (無効)", "en": " (disabled)"},
+  "workspace.dia.tag_layer_title": {"ja": "タグ:{name}", "en": "Tag:{name}"},
+  "workspace.history.undo": {"ja": "元に戻す (Ctrl+Z)", "en": "Undo (Ctrl+Z)"},
+  "workspace.history.undo_unavailable": {"ja": "元に戻せる操作がありません", "en": "Nothing to undo"},
+  "workspace.history.redo": {"ja": "やり直す (Ctrl+Y)", "en": "Redo (Ctrl+Y)"},
+  "workspace.history.redo_unavailable": {"ja": "やり直せる操作がありません", "en": "Nothing to redo"},
+  "workspace.scene.previous": {"ja": "前のシーン (Ctrl+↑)", "en": "Previous scene (Ctrl+↑)"},
+  "workspace.scene.list": {"ja": "シーン一覧", "en": "Scenes"},
+  "workspace.scene.next": {"ja": "次のシーン (Ctrl+↓)", "en": "Next scene (Ctrl+↓)"},
+  "workspace.camera.open": {"ja": "カメラ画面を開く", "en": "Open camera"},
+  "workspace.time.pause": {"ja": "一時停止", "en": "Pause"},
+  "workspace.time.change_date": {"ja": "日時を変更", "en": "Change date and time"},
+  "workspace.time.year": {"ja": "年", "en": " year"},
+  "workspace.time.month": {"ja": "月", "en": " month"},
+  "workspace.time.day": {"ja": "日", "en": " day"},
+  "workspace.time.hour": {"ja": "時", "en": " hour"},
+  "workspace.time.minute": {"ja": "分", "en": " minute"},
+  "workspace.time.rotation": {"ja": "自転", "en": "Rotation"},
+  "workspace.time.revolution": {"ja": "公転", "en": "Orbit"},
+  "common.confirm": {"ja": "確定", "en": "Confirm"},
+  "common.rename": {"ja": "名前を変える", "en": "Rename"},
+  "workspace.scene.delete": {"ja": "シーンを削除", "en": "Delete scene"},
+  "workspace.scene.environment": {"ja": "環境", "en": "Environment"},
+  "workspace.scene.terrain": {"ja": "地形", "en": "Terrain"},
+  "workspace.scene.edit_switches": {"ja": "ダブルクリックでスイッチを編集", "en": "Double-click to edit switches"},
+  "workspace.scene.add": {"ja": "シーンを追加", "en": "Add scene"},
+  "workspace.tabs.toggle_left": {"ja": "左のタブを開く・閉じる", "en": "Open or close the left tab"},
+  "workspace.tabs.left": {"ja": "左タブ", "en": "Left tab"},
+  "workspace.dia.stations_platforms": {"ja": "駅・番線", "en": "Stations and platforms"},
+  "common.back": {"ja": "戻る", "en": "Back"},
+  "workspace.dia.empty_stations": {"ja": "駅・番線がありません。駅を置くとここに出ます", "en": "No stations or platforms. Place a station to see it here"},
+  "common.toggle_fold": {"ja": "折りたたむ・広げる", "en": "Collapse or expand"},
+  "workspace.station.fly_to": {"ja": "ダブルクリックでカメラを駅へ動かす", "en": "Double-click to move the camera to the station"},
+  "workspace.station.delete": {"ja": "駅を削除", "en": "Delete station"},
+  "workspace.dia.timetable_unset": {"ja": "ダイヤが未設定", "en": "No timetable set"},
+  "workspace.dia.branch": {"ja": "分岐", "en": "Branch"},
+  "common.unset": {"ja": "未設定", "en": "Not set"},
+  "workspace.dia.doors": {"ja": "ドア", "en": "Doors"},
+  "common.left": {"ja": "左", "en": "Left"},
+  "common.right": {"ja": "右", "en": "Right"},
+  "workspace.dia.layer_priority": {"ja": "上から順に、当てはまる最初の1つを使う", "en": "Use the first matching layer from the top"},
+  "workspace.dia.delete_layer": {"ja": "層を削除", "en": "Delete layer"},
+  "workspace.dia.empty_layer": {"ja": "空なので次の層へ", "en": "Empty, so the next layer is used"},
+  "workspace.dia.conditions": {"ja": "条件", "en": "Conditions"},
+  "common.disable": {"ja": "無効化", "en": "Disable"},
+  "workspace.dia.delete_condition": {"ja": "条件を削除", "en": "Delete condition"},
+  "workspace.dia.start": {"ja": "開始", "en": "Start"},
+  "workspace.dia.end": {"ja": "終了", "en": "End"},
+  "workspace.dia.match_all": {"ja": "すべて", "en": "All"},
+  "workspace.dia.match_any": {"ja": "いずれか", "en": "Any"},
+  "workspace.dia.add_condition": {"ja": "条件を追加", "en": "Add condition"},
+  "workspace.dia.time_range": {"ja": "時刻範囲", "en": "Time range"},
+  "workspace.dia.block_occupancy": {"ja": "閉塞の在線", "en": "Block occupancy"},
+  "workspace.dia.has_overwrite": {"ja": "書換あり", "en": "Has overrides"},
+  "workspace.dia.delete_element": {"ja": "要素を削除", "en": "Delete element"},
+  "workspace.dia.loop_return": {"ja": "1に戻る", "en": "Back to 1"},
+  "workspace.dia.add_element": {"ja": "要素を追加", "en": "Add element"},
+  "workspace.dia.add_layer": {"ja": "層を追加", "en": "Add layer"},
+  "workspace.browser.selected": {"ja": "選択中:", "en": "Selected:"},
+  "workspace.browser.parent_folder": {"ja": "1つ上の階層へ戻る", "en": "Go up one level"},
+  "workspace.browser.sort_filter": {"ja": "並べ替え・絞り込み", "en": "Sort and filter"},
+  "workspace.browser.card_size_large": {"ja": "カードの大きさ: 大", "en": "Card size: large"},
+  "workspace.browser.card_size_medium": {"ja": "カードの大きさ: 中", "en": "Card size: medium"},
+  "workspace.browser.card_size_small": {"ja": "カードの大きさ: 小", "en": "Card size: small"},
+  "workspace.browser.sort": {"ja": "並べ替え", "en": "Sort"},
+  "common.name": {"ja": "名前", "en": "Name"},
+  "workspace.browser.ascending": {"ja": "昇順", "en": "Ascending"},
+  "workspace.browser.descending": {"ja": "降順", "en": "Descending"},
+  "workspace.browser.filter": {"ja": "絞り込み", "en": "Filter"},
+  "workspace.browser.clear_filter": {"ja": "解除", "en": "Clear"},
+  "workspace.formation.back_to_list": {"ja": "編成の一覧へ戻る", "en": "Back to formations"},
+  "workspace.formation.list": {"ja": "編成一覧", "en": "Formations"},
+  "workspace.formation.count_unit": {"ja": "編成", "en": " formations"},
+  "workspace.formation.empty": {"ja": "編成がありません。下の「編成を追加」で作ります", "en": "No formations. Use \"Add formation\" below to create one"},
+  "workspace.formation.remove_tag": {"ja": "タグを外す", "en": "Remove tag"},
+  "workspace.formation.add_tag": {"ja": "タグを追加", "en": "Add tag"},
+  "workspace.formation.add_tag_label": {"ja": "+ タグ", "en": "+ Tag"},
+  "workspace.formation.tag_name": {"ja": "タグ名", "en": "Tag name"},
+  "workspace.formation.create_tag_prefix": {"ja": "「", "en": "Create \""},
+  "workspace.formation.create_tag_suffix": {"ja": "」を新しく作る", "en": "\""},
+  "workspace.formation.car_count_unit": {"ja": "両", "en": " cars"},
+  "workspace.formation.placed": {"ja": "配置中", "en": "Placed"},
+  "workspace.formation.delete": {"ja": "編成を削除", "en": "Delete formation"},
+  "workspace.formation.add": {"ja": "編成を追加", "en": "Add formation"},
+  "workspace.placement.continuous": {"ja": "連続配置", "en": "Continuous placement"},
+  "workspace.placement.snap_to_rail": {"ja": "レールに合わせる", "en": "Snap to rail"},
+  "workspace.placement.include_station_rails": {"ja": "オフのとき、駅のレールも一緒に置きます", "en": "When off, station rails are also placed"},
+  "workspace.placement.arrow_rotation_step": {"ja": "矢印キーの回転刻み", "en": "Arrow key rotation step"},
+  "workspace.placement.yaw": {"ja": "左右の向き", "en": "Yaw"},
+  "workspace.placement.position_x": {"ja": "位置 X", "en": "Position X"},
+  "workspace.placement.position_y": {"ja": "位置 Y", "en": "Position Y"},
+  "workspace.placement.position_z": {"ja": "位置 Z", "en": "Position Z"},
+  "workspace.placement.pitch": {"ja": "上下の向き", "en": "Pitch"},
+  "workspace.placement.roll": {"ja": "傾き", "en": "Roll"},
+  "workspace.browser.add_template": {"ja": "テンプレートに追加", "en": "Add to templates"},
+  "workspace.dia.operation": {"ja": "動作", "en": "Operation"},
+  "workspace.dia.random": {"ja": "ランダム", "en": "Random"},
+  "workspace.dia.stop": {"ja": "停車", "en": "Stop"},
+  "workspace.dia.reverse": {"ja": "折返", "en": "Turn back"},
+  "workspace.dia.pass": {"ja": "通過", "en": "Pass"},
+  "workspace.dia.departure": {"ja": "発車", "en": "Departure"},
+  "workspace.dia.seconds": {"ja": "秒数", "en": "Seconds"},
+  "workspace.dia.time": {"ja": "時刻", "en": "Time"},
+  "workspace.dia.seconds_unit": {"ja": "秒", "en": " s"},
+  "workspace.dia.delete_time": {"ja": "時刻を削除", "en": "Delete time"},
+  "workspace.dia.add_departure_time": {"ja": "発車時刻を追加", "en": "Add departure time"},
+  "workspace.dia.stop_position": {"ja": "停止位置", "en": "Stop position"},
+  "workspace.dia.near": {"ja": "手前", "en": "Near"},
+  "workspace.dia.far": {"ja": "奥", "en": "Far"},
+  "workspace.dia.reset_platform_default": {"ja": "番線の既定に戻す", "en": "Reset to platform default"},
+  "workspace.dia.run_info_overrides": {"ja": "運行情報の書換", "en": "Service information overrides"},
+  "workspace.dia.delete_override": {"ja": "書換の項目を削除", "en": "Delete override"},
+  "workspace.dia.add_override": {"ja": "書換える項目を追加", "en": "Add override"},
+  "workspace.formation.reverse_direction": {"ja": "向きを反転", "en": "Reverse direction"},
+  "workspace.formation.remove_car": {"ja": "この車両を外す", "en": "Remove this car"},
+  "workspace.formation.drag_cars_here": {"ja": "ここに車両をドラッグ", "en": "Drag cars here"},
+  "workspace.signal.create_selected_block": {"ja": "選んでいるレールの範囲で閉塞を作る", "en": "Create a block from the selected rails"},
+  "workspace.signal.create_block": {"ja": "閉塞にする", "en": "Create block"},
+  "workspace.signal.direction": {"ja": "向き", "en": "Direction"},
+  "workspace.signal.forward": {"ja": "順", "en": "Forward"},
+  "workspace.signal.reverse": {"ja": "逆", "en": "Reverse"},
+  "workspace.signal.aspect": {"ja": "現示", "en": "Aspect"},
+  "workspace.signal.force_red": {"ja": "強制的に停止信号", "en": "Force stop"},
+  "workspace.signal.stages": {"ja": "段", "en": "Stages"},
+  "workspace.signal.remove_stage": {"ja": "段を外す", "en": "Remove stage"},
+  "workspace.signal.add_stage": {"ja": "段を追加", "en": "Add stage"},
+  "workspace.signal.add_selected_stage": {"ja": "選んだ段を追加", "en": "Add selected stage"},
+  "workspace.signal.delete_signal": {"ja": "信号を削除", "en": "Delete signal"},
+  "workspace.station.group_selected_platforms": {"ja": "選んだ番線を駅にまとめる", "en": "Group the selected platforms into a station"},
+  "workspace.station.group_platforms": {"ja": "駅にまとめる", "en": "Group into station"},
+  "workspace.cabin.leave_view": {"ja": "運転台視点をやめる (Esc)", "en": "Leave cab view (Esc)"},
+  "workspace.cabin.reverse": {"ja": "後退", "en": "Reverse"},
+  "workspace.cabin.stop": {"ja": "停止", "en": "Stop"},
+  "workspace.cabin.forward": {"ja": "前進", "en": "Forward"},
+  "workspace.formation.remove_train": {"ja": "この列車を撤去", "en": "Remove this train"},
+  "workspace.cabin.enter_train_view": {"ja": "この列車の運転席から見る", "en": "View from this train's cab"},
+  "common.collapse_expand": {"ja": "折りたたみ・展開", "en": "Collapse or expand"},
+  "workspace.scene.toggle_right_tab": {"ja": "右のタブを開く・閉じる", "en": "Open or close the right tab"},
+  "workspace.scene.right_tab": {"ja": "右タブ", "en": "Right tab"},
+  "workspace.camera.close_screen": {"ja": "カメラ画面を閉じる (Esc)", "en": "Close camera screen (Esc)"},
+  "workspace.camera.settings": {"ja": "カメラ設定", "en": "Camera settings"},
+  "workspace.camera.finder": {"ja": "ファインダー", "en": "Viewfinder"},
+  "workspace.camera.grid": {"ja": "三分割の線", "en": "Rule of thirds grid"},
+  "workspace.camera.horizon": {"ja": "水平線", "en": "Horizon line"},
+  "workspace.camera.aspect_ratio": {"ja": "縦横比", "en": "Aspect ratio"},
+  "workspace.camera.save_directory": {"ja": "保存先", "en": "Save folder"},
+  "workspace.camera.take_photo_shortcut": {"ja": "撮影 (Enter)", "en": "Take photo (Enter)"},
+  "workspace.camera.take_photo": {"ja": "撮影", "en": "Take photo"},
+  "common.decrease": {"ja": "下げる", "en": "Decrease"},
+  "common.increase": {"ja": "上げる", "en": "Increase"},
+  "workspace.camera.readout_separator": {"ja": "：", "en": ": "},
+  "workspace.camera.wheel_hint": {"ja": " (ホイールで変更)", "en": " (scroll to change)"},
+  "workspace.laying.editor": {"ja": "敷設エディタ", "en": "Track laying editor"},
+  "common.minimize_restore": {"ja": "最小化・元に戻す", "en": "Minimize or restore"},
+  "workspace.laying.lay_tab": {"ja": "敷設", "en": "Lay"},
+  "workspace.laying.angle_snap_always": {"ja": "角度スナップ(常時)", "en": "Angle snap (always)"},
+  "workspace.laying.height_snap": {"ja": "高さスナップ", "en": "Height snap"},
+  "workspace.laying.track_count": {"ja": "敷設本数", "en": "Track count"},
+  "workspace.laying.track_spacing": {"ja": "線路間隔", "en": "Track spacing"},
+  "workspace.laying.cant": {"ja": "カント", "en": "Cant"},
+  "workspace.laying.transition_curve": {"ja": "緩和曲線", "en": "Transition curve"},
+  "common.length": {"ja": "長さ", "en": "Length"},
+  "workspace.edge_edit.rails_unit": {"ja": "本", "en": " rails"},
+  "workspace.edge_edit.section": {"ja": "区間", "en": "Section"},
+  "workspace.edge_edit.split_section": {"ja": "区間を分割", "en": "Split section"},
+  "workspace.edge_edit.boundary_position": {"ja": "境界の位置", "en": "Boundary position"},
+  "workspace.edge_edit.delete_boundary": {"ja": "境界を削除", "en": "Delete boundary"},
+  "workspace.edge_edit.speed_limit": {"ja": "速度制限", "en": "Speed limit"},
+  "workspace.edge_edit.start_cant": {"ja": "始点のカント", "en": "Start cant"},
+  "workspace.edge_edit.end_cant": {"ja": "終点のカント", "en": "End cant"},
+  "workspace.edge_edit.automatic_cant": {"ja": "カント自動", "en": "Automatic cant"},
+  "common.mixed_values": {"ja": "(複数の値)", "en": "(Multiple values)"},
+  "workspace.edge_edit.maximum_cant": {"ja": "最大カント", "en": "Maximum cant"},
+  "workspace.edge_edit.curve_cant": {"ja": "曲線部のカント", "en": "Curve cant"},
+  "workspace.edge_edit.cant_taper_ratio": {"ja": "カント逓減率 1/N", "en": "Cant taper ratio 1/N"},
+  "workspace.edge_edit.transition_length": {"ja": "緩和曲線の長さ", "en": "Transition length"},
+  "workspace.edge_edit.delete_selected_rails": {"ja": "選択中のレールを削除", "en": "Delete selected rails"},
+  "workspace.edge_edit.node": {"ja": "ノード", "en": "Node"},
+  "workspace.edge_edit.elevation": {"ja": "標高", "en": "Elevation"},
+  "workspace.edge_edit.connections_unit": {"ja": "接続", "en": " connections"},
+  "workspace.edge_edit.warp_destination": {"ja": "ワープ先 シーン ", "en": "Warp to scene "},
+  "workspace.edge_edit.delete_warp": {"ja": "ワープを削除", "en": "Delete warp"},
+  "workspace.edge_edit.warp_pending": {"ja": "ワープの端点を保留中", "en": "Warp endpoint pending"},
+  "workspace.edge_edit.set_warp": {"ja": "ワープを設定", "en": "Set warp"},
+  "workspace.edge_edit.merge_rails": {"ja": "レールを結合", "en": "Merge rails"},
+  "workspace.laying.plugin_set": {"ja": "敷設プラグインセット", "en": "Track laying plugin set"},
+  "common.reenable": {"ja": "有効に戻す", "en": "Re-enable"},
+  "workspace.laying.remove_from_set": {"ja": "セットから外す", "en": "Remove from set"},
+  "common.disable_item": {"ja": "無効にする", "en": "Disable"},
+  "workspace.browser.favorite": {"ja": "お気に入り", "en": "Favorite"},
+  "workspace.browser.toggle_laying_set": {"ja": "敷設プラグインセットへ追加・外す", "en": "Add to or remove from the track laying plugin set"},
+  "workspace.browser.duplicate_plugin": {"ja": "同じプラグインが複数のフォルダにあります", "en": "This plugin is in multiple folders"},
+  "workspace.browser.missing_plugins": {"ja": "見つからないプラグインがあります", "en": "Some plugins are missing"},
+  "workspace.browser.template_name": {"ja": "テンプレート名", "en": "Template name"},
+  "common.move_up": {"ja": "上へ", "en": "Move up"},
+  "common.move_down": {"ja": "下へ", "en": "Move down"},
+  "common.add": {"ja": "追加", "en": "Add"},
+  "workspace.plugin_settings.title": {"ja": "プラグイン設定", "en": "Plugin settings"},
+  "workspace.help.title": {"ja": "操作ガイド", "en": "Controls guide"},
+  "workspace.help.operation": {"ja": "操作", "en": "Action"},
+  "workspace.help.mouse": {"ja": "マウス", "en": "Mouse"},
+  "workspace.help.key": {"ja": "キー", "en": "Key"},
+  "workspace.help.tutorial": {"ja": "チュートリアル", "en": "Tutorial"},
+  "workspace.help.open_help": {"ja": "ヘルプを開く", "en": "Open help"},
+  "workspace.plugin_roots.priority_note": {"ja": "上ほど優先。同じプラグインが複数のフォルダにあるときは、上のものを使う", "en": "Folders higher in the list take priority when a plugin appears in multiple folders"},
+  "workspace.plugin_roots.select_folder_note": {"ja": "RailSim II のフォルダを「追加…」で選んでください。", "en": "Use Add… to choose your RailSim II folder."},
+  "workspace.plugin_roots.settings_note": {"ja": "あとからゲーム設定でも変えられます。", "en": "You can change this later in Game settings."},
+  "workspace.plugin_roots.add": {"ja": "追加…", "en": "Add…"},
+  "workspace.plugin_roots.rescan": {"ja": "再走査", "en": "Rescan"},
+  "workspace.recovery.title": {"ja": "レイアウトの復元", "en": "Recover layout"},
+  "workspace.recovery.restore": {"ja": "復元", "en": "Restore"},
+  "workspace.recovery.discard": {"ja": "復元データを消す", "en": "Delete recovery data"},
+  "workspace.recovery.normal_start": {"ja": "通常起動", "en": "Start normally"},
+  "workspace.recovery.normal_note": {"ja": "復元せずに、いつもの設定で起動します", "en": "Start with your usual settings without restoring"},
+  "workspace.recovery.safe_mode": {"ja": "セーフモード", "en": "Safe mode"},
+  "workspace.recovery.safe_note": {"ja": "復元せずに、描画の設定を軽くして新しいレイアウトで起動します", "en": "Start a new layout with lower graphics settings without restoring"},
+  "workspace.terrain.select_prompt": {"ja": "地形を選んでください", "en": "Choose a terrain"},
+  "workspace.terrain.no_surfaces": {"ja": "使える地形がありません", "en": "No terrain available"},
+  "viewer.switches.title": {"ja": "プラグインスイッチ", "en": "Plugin switches"},
+  "viewer.settings.title": {"ja": "ビューアー設定", "en": "Viewer settings"},
+  "viewer.info.plugin": {"ja": "プラグイン", "en": "Plugin"},
+  "viewer.info.type": {"ja": "種類", "en": "Type"},
+  "viewer.info.author": {"ja": "作者", "en": "Author"},
+  "viewer.info.part_count": {"ja": "パーツ数", "en": "Parts"},
+  "viewer.info.missing_files": {"ja": "不足ファイル", "en": "Missing files"},
+  "viewer.settings.lights": {"ja": "ライト", "en": "Lights"},
+  "viewer.settings.lights_on": {"ja": "ON(昼)", "en": "ON (day)"},
+  "viewer.settings.lights_off": {"ja": "OFF(夜)", "en": "OFF (night)"},
+  "viewer.system_switches.title": {"ja": "システムスイッチ", "en": "System switches"},
+  "viewer.system_switches.automatic": {"ja": "自動計算", "en": "auto-calculated"},
+  "workspace.menu.title": {"ja": "メニュー", "en": "Menu"},
+  "workspace.menu.save": {"ja": "保存", "en": "Save"},
+  "workspace.menu.save_as": {"ja": "名前を付けて保存", "en": "Save as"},
+  "workspace.menu.load": {"ja": "ロード", "en": "Load"},
+  "workspace.menu.game_settings": {"ja": "ゲーム設定", "en": "Game settings"},
+  "workspace.menu.quit": {"ja": "ゲーム終了", "en": "Quit game"},
+  "workspace.layout_files.saved_layouts": {"ja": "保存したレイアウト", "en": "Saved layouts"},
+  "workspace.layout_files.rs2_layouts": {"ja": "RailSim II のレイアウト", "en": "RailSim II layouts"},
+  "workspace.layout_files.recent_files": {"ja": "最近使ったファイル", "en": "Recent files"},
+  "workspace.layout_files.save_folder": {"ja": "保存先のフォルダ", "en": "Save folder"},
+  "workspace.layout_files.open_other": {"ja": "ほかの場所から開く", "en": "Open from another location"},
+  "workspace.layout_files.new_layout": {"ja": "新規レイアウト", "en": "New layout"},
+  "workspace.layout_files.open_title": {"ja": "レイアウトを開く", "en": "Open layout"},
   "camera.photo.directory_failed": {"ja": "写真の保存先フォルダを作れませんでした", "en": "Could not create the photo folder"},
   "camera.photo.readback_failed": {"ja": "写真を撮れませんでした", "en": "Could not take the photo"},
   "camera.photo.write_failed": {"ja": "写真を保存できませんでした", "en": "Could not save the photo"},
@@ -19,6 +350,28 @@
   "layout.warning.group": {"ja":"{}({}件)","en":"{} ({})"},
   "layout.warning.missing_toast": {"ja":"見つからないプラグインが{}件あります","en":"Missing plugins: {}"},
   "layout.warning.copy": {"ja":"コピー","en":"Copy"},
+  "layout.subject.track": {"ja": "線路 {value}", "en": "Track {value}"},
+  "layout.subject.connector": {"ja": "つなぎ目 {value}", "en": "Connector {value}"},
+  "layout.subject.warp": {"ja": "ワープ {value}", "en": "Warp {value}"},
+  "layout.subject.wire": {"ja": "架線 {value}", "en": "Wire {value}"},
+  "layout.subject.pole": {"ja": "架線柱 {value}", "en": "Pole {value}"},
+  "layout.subject.pier": {"ja": "橋脚 {value}", "en": "Pier {value}"},
+  "layout.subject.struct": {"ja": "建造物 {value}", "en": "Structure {value}"},
+  "layout.subject.station": {"ja": "駅 {value}", "en": "Station {value}"},
+  "layout.subject.surface": {"ja": "地面 {value}", "en": "Surface {value}"},
+  "layout.subject.platform": {"ja": "{value}番線", "en": "platform {value}"},
+  "layout.subject.train": {"ja": "列車 {value}", "en": "Train {value}"},
+  "layout.subject.train_named": {"ja": "列車「{value}」", "en": "Train \"{value}\""},
+  "layout.subject.platform_named": {"ja": "番線「{value}」", "en": "Platform \"{value}\""},
+  "layout.subject.expected": {"ja": "期待値 {value}", "en": "expected {value}"},
+  "layout.subject.actual": {"ja": "実際の値 {value}", "en": "actual {value}"},
+  "layout.subject.saved_count": {"ja": "保存側 {value}", "en": "saved: {value}"},
+  "layout.subject.plugin_count": {"ja": "プラグイン側 {value}", "en": "plugin: {value}"},
+  "layout.subject.train_count": {"ja": "{value}本", "en": "Trains: {value}"},
+  "layout.subject.item_count": {"ja": "{value}件", "en": "Items: {value}"},
+  "layout.import.platform_name": {"ja": "{value}番線", "en": "Platform {value}"},
+  "point.default_name": {"ja": "分岐 {number}", "en": "Point {number}"},
+  "file_type.layout": {"ja": "レイアウト (*.rsl, *.rs2)", "en": "Layout (*.rsl, *.rs2)"},
   "layout.loading.pending": {"ja": "レイアウトを読み込んでいます…", "en": "Loading the layout…"},
   "layout.loading.prefetch": {"ja": "プラグインを読み込んでいます…", "en": "Loading plugins…"},
   "layout.loading.checking": {"ja": "確認しています…", "en": "Checking…"},
@@ -260,6 +613,10 @@
   "game_settings.layout_save_directory": {
     "ja": "レイアウト保存先",
     "en": "Layout save folder"
+  },
+  "game_settings.photo_save_directory": {
+    "ja": "写真の保存先",
+    "en": "Photo folder"
   },
   "game_settings.layout_save_picker_title": {
     "ja": "レイアウトの保存先を選択",
@@ -546,7 +903,7 @@
     "en": "Unassigned"
   },
   "game_settings.input_conflict_message": {
-    "ja": "{key}は「{operation}」で使われています。入れ替えますか？",
+    "ja": "{key} は「{operation}」で使われています。入れ替えますか？",
     "en": "{key} is used by \"{operation}\". Swap them?"
   },
   "game_settings.input_confirm": {
@@ -867,5 +1224,1272 @@
   "scene.delete.last_scene": {"ja": "シーンが1つしかないため削除できません", "en": "The last scene cannot be deleted"},
   "scene.delete.failed": {"ja": "シーンを削除できませんでした", "en": "Could not delete the scene"},
   "scene.restore.done": {"ja": "シーン「{}」を元に戻しました", "en": "Restored scene \"{}\""},
-  "scene.restore.failed": {"ja": "シーンを元に戻せませんでした", "en": "Could not restore the scene"}
+  "scene.restore.failed": {"ja": "シーンを元に戻せませんでした", "en": "Could not restore the scene"},
+  "scene.action.loading": {
+    "ja": "読込中はシーンを操作できません",
+    "en": "Scenes cannot be edited while loading"
+  },
+  "scene.action.add_failed": {
+    "ja": "シーンを追加できませんでした",
+    "en": "Could not add the scene"
+  },
+  "point.action.occupied": {
+    "ja": "列車がいるので切り替えられません",
+    "en": "Cannot switch while a train is present"
+  },
+  "time.input.date_format": {
+    "ja": "日付は「年/月/日」の形で入力してください",
+    "en": "Enter the date as year/month/day"
+  },
+  "time.input.time_format": {
+    "ja": "時刻は「時:分」の形で入力してください",
+    "en": "Enter the time as hour:minute"
+  },
+  "time.input.year_range": {
+    "ja": "年は1〜9999で入力してください",
+    "en": "Enter a year from 1 to 9999"
+  },
+  "time.input.invalid_date": {
+    "ja": "存在しない日付です",
+    "en": "This date does not exist"
+  },
+  "time.input.time_range": {
+    "ja": "時刻は0:00〜23:59で入力してください",
+    "en": "Enter a time from 0:00 to 23:59"
+  },
+  "scene.environment.unavailable": {
+    "ja": "{name}(選べない環境)",
+    "en": "{name} (unavailable environment)"
+  },
+  "scene.environment.default_sky": {
+    "ja": "デフォルトの空",
+    "en": "Default sky"
+  },
+  "station.action.new_station": {
+    "ja": "新しい駅",
+    "en": "New station"
+  },
+  "station.action.new_platform": {
+    "ja": "新しい番線",
+    "en": "New platform"
+  },
+  "signal.placement.no_block": {
+    "ja": "この位置を含む閉塞がありません",
+    "en": "No block contains this position"
+  },
+  "signal.placement.same_direction": {
+    "ja": "この閉塞には同じ向きの信号が既にあります",
+    "en": "This block already has a signal facing this direction"
+  },
+  "signal.placement.block_full": {
+    "ja": "この閉塞の信号は上下で2個までです",
+    "en": "A block can have at most two signals, one in each direction"
+  },
+  "signal.aspect.unlimited": {
+    "ja": "現示: 制限なし",
+    "en": "Aspect: unrestricted"
+  },
+  "signal.aspect.top_stage": {
+    "ja": "現示: 最上段({speed} km/h)",
+    "en": "Aspect: top stage ({speed} km/h)"
+  },
+  "signal.aspect.forced_red": {
+    "ja": "現示: 強制R(0 km/h)",
+    "en": "Aspect: forced red (0 km/h)"
+  },
+  "signal.aspect.occupied": {
+    "ja": "現示: 在線中({speed} km/h)",
+    "en": "Aspect: occupied ({speed} km/h)"
+  },
+  "signal.aspect.stage": {
+    "ja": "現示: 段{stage}({speed} km/h)",
+    "en": "Aspect: stage {stage} ({speed} km/h)"
+  },
+  "signal.kind.main": {
+    "ja": "主信号",
+    "en": "Main signal"
+  },
+  "signal.kind.relay": {
+    "ja": "中継信号",
+    "en": "Repeater signal"
+  },
+  "signal.kind.distant": {
+    "ja": "遠方信号",
+    "en": "Distant signal"
+  },
+  "signal.kind.shunting": {
+    "ja": "入換信号",
+    "en": "Shunting signal"
+  },
+  "signal.action.direction_failed": {
+    "ja": "向きを変えられません: {reason}",
+    "en": "Cannot change direction: {reason}"
+  },
+  "signal.panel.default_name": {
+    "ja": "信号{number}",
+    "en": "Signal {number}"
+  },
+  "template.action.save_failed": {
+    "ja": "テンプレートを保存できませんでした",
+    "en": "Could not save the template"
+  },
+  "template.action.save_invalid_field": {
+    "ja": "テンプレートを保存できませんでした({field} に使えない文字があります)",
+    "en": "Could not save the template ({field} contains unsupported characters)"
+  },
+  "template.action.no_save_root": {
+    "ja": "プラグインフォルダが未登録のため保存できません",
+    "en": "Cannot save because no plugin folder is registered"
+  },
+  "template.action.no_load_root": {
+    "ja": "プラグインフォルダが未登録のため読み込めません",
+    "en": "Cannot load because no plugin folder is registered"
+  },
+  "template.action.no_formation": {
+    "ja": "保存する編成が見つからないか、車両がありません",
+    "en": "The formation to save was not found or has no cars"
+  },
+  "template.action.no_scenery": {
+    "ja": "保存する駅・施設が選択されていません",
+    "en": "No stations or structures are selected to save"
+  },
+  "template.action.load_failed": {
+    "ja": "テンプレート「{name}」を読み込めませんでした",
+    "en": "Could not load template \"{name}\""
+  },
+  "template.action.cars_missing": {
+    "ja": "テンプレート「{name}」の車両が見つからないため、入れられませんでした",
+    "en": "Could not insert cars from template \"{name}\" because they were not found"
+  },
+  "template.action.cars_partly_inserted": {
+    "ja": "テンプレート「{name}」から{inserted}両を入れました(見つからない{skipped}両は入れていません)",
+    "en": "Inserted {inserted} cars from template \"{name}\" ({skipped} missing cars skipped)"
+  },
+  "scenery.template.plugins_missing": {
+    "ja": "テンプレートのプラグインが見つからないため、配置できませんでした",
+    "en": "Could not place the template because its plugins were not found"
+  },
+  "scenery.template.plugins_skipped": {
+    "ja": "{count}個の見つからないプラグインを飛ばしました",
+    "en": "Skipped {count} missing plugins"
+  },
+  "laying.set.materialized": {
+    "ja": "このレールでは、このプラグインが個別の配置になっているため、セットに追加できません",
+    "en": "This plugin is placed individually on this rail, so it cannot be added to the set"
+  },
+  "template.action.invalid_format": {
+    "ja": "テンプレートとして読めませんでした(ファイルの形式を確認してください)",
+    "en": "Could not read the template (check the file format)"
+  },
+  "template.action.unreadable": {
+    "ja": "テンプレートを読み込めませんでした",
+    "en": "Could not load the template"
+  },
+  "browser.status.no_roots": {
+    "ja": "プラグインフォルダが未登録です(ゲーム設定から追加)",
+    "en": "No plugin folders (add one in game settings)"
+  },
+  "browser.status.no_tabs": {
+    "ja": "このモードで出せるプラグインはありません",
+    "en": "No plugins available in this mode"
+  },
+  "browser.status.no_favorites": {
+    "ja": "お気に入りがありません(カードの星で登録)",
+    "en": "No favorites (use the star on a card)"
+  },
+  "browser.status.no_favorites_match": {
+    "ja": "検索に一致するお気に入りがありません",
+    "en": "No favorites match your search"
+  },
+  "browser.status.no_filter_match": {
+    "ja": "絞り込みに一致するプラグインがありません(漏斗で解除)",
+    "en": "No plugins match the filters (clear them with the filter button)"
+  },
+  "browser.status.no_match": {
+    "ja": "検索に一致するプラグインがありません(言葉を変えて探す)",
+    "en": "No plugins match your search (try another term)"
+  },
+  "browser.status.empty_folder": {
+    "ja": "このフォルダにはプラグインがありません",
+    "en": "No plugins in this folder"
+  },
+  "browser.status.empty_kind": {
+    "ja": "この種類のプラグインが見つかりません",
+    "en": "No plugins of this type found"
+  },
+  "browser.status.no_templates": {
+    "ja": "テンプレートがありません",
+    "en": "No templates"
+  },
+  "browser.status.scanning": {
+    "ja": "読込中 {count}件",
+    "en": "Loading {count} items"
+  },
+  "browser.detail.active": {
+    "ja": "採用: {path}",
+    "en": "Active: {path}"
+  },
+  "browser.detail.shadowed": {
+    "ja": "重複: {path}",
+    "en": "Duplicate: {path}"
+  },
+  "browser.signal.create_block_first": {
+    "ja": "先にレールを選んで閉塞を作ってください",
+    "en": "Select rails and create a block first"
+  },
+  "plugin_roots.title.first_run": {
+    "ja": "最初の設定: RailSim II のフォルダ",
+    "en": "First setup: RailSim II folder"
+  },
+  "plugin_roots.title.picker": {
+    "ja": "プラグインフォルダを選択",
+    "en": "Choose a plugin folder"
+  },
+  "edge_edit.heading.centerline": {
+    "ja": "複線中心線",
+    "en": "Multi-track centerline"
+  },
+  "edge_edit.heading.selected_rails": {
+    "ja": "選択中のレール",
+    "en": "Selected rails"
+  },
+  "edge_edit.heading.rail": {
+    "ja": "レール",
+    "en": "Rail"
+  },
+  "browser.folder.count": {
+    "ja": "{count}件",
+    "en": "{count} items"
+  },
+  "formation.confirm.remove": {
+    "ja": "「{name}」を削除しますか?",
+    "en": "Delete \"{name}\"?"
+  },
+  "formation.confirm.clear_placed_tags": {
+    "ja": "\n配置済みの列車({count}編成)のタグが空になります。",
+    "en": "\nTags will be cleared for {count} placed trains."
+  },
+  "train.confirm.remove_unnamed": {
+    "ja": "この列車を撤去しますか?",
+    "en": "Remove this train?"
+  },
+  "train.confirm.remove_named": {
+    "ja": "「{name}」を撤去しますか?",
+    "en": "Remove \"{name}\"?"
+  },
+  "train.confirm.remove": {
+    "ja": "撤去",
+    "en": "Remove"
+  },
+  "template.confirm.overwrite": {
+    "ja": "「{name}」は既にあります。上書きしますか?",
+    "en": "\"{name}\" already exists. Overwrite it?"
+  },
+  "formation.name.automatic": {
+    "ja": "編成{number}",
+    "en": "Formation {number}"
+  },
+  "formation.name.copy": {
+    "ja": "{name} のコピー",
+    "en": "Copy of {name}"
+  },
+  "plugin.error.definition_load": {
+    "ja": "プラグイン定義の読込に失敗しました: {path}",
+    "en": "Could not load plugin definition: {path}"
+  },
+  "plugin.error.folder_missing": {
+    "ja": "プラグインのフォルダがありません(未インストール): {path}",
+    "en": "Plugin folder is missing (not installed): {path}"
+  },
+  "plugin.error.track_already_added": {
+    "ja": "既に敷設プラグインセットに入っています: {path}",
+    "en": "Already in the track laying plugin set: {path}"
+  },
+  "plugin.error.not_track": {
+    "ja": "敷設プラグインセットに入れられない種類です(Rail/Tie/Girder/Pier/Line/Pole のみ): {path}",
+    "en": "This type cannot be added to the track laying plugin set (Rail/Tie/Girder/Pier/Line/Pole only): {path}"
+  },
+  "plugin.error.not_train": {
+    "ja": "列車プラグインではありません: {path}",
+    "en": "Not a train plugin: {path}"
+  },
+  "plugin.error.formation_position_invalid": {
+    "ja": "挿入先の編成か位置が範囲外です",
+    "en": "Target formation or position is out of range"
+  },
+  "editor.split.near_end": {
+    "ja": "分割できません: この位置はレールの端に近すぎます",
+    "en": "Cannot split: this position is too close to the end of the rail"
+  },
+  "editor.split.centerline": {
+    "ja": "分割できません: 複線の中心線に関わるレールです",
+    "en": "Cannot split: this rail belongs to a multi-track centerline"
+  },
+  "editor.split.shape_failed": {
+    "ja": "分割できません: 分割後の形を両端の向きから作れません",
+    "en": "Cannot split: the split shape cannot be built from the directions at both ends"
+  },
+  "editor.split.platform_seam": {
+    "ja": "分割できません: 駅の番線につながる継ぎ目を持つレールです",
+    "en": "Cannot split: this rail has a joint connected to a station platform"
+  },
+  "editor.split.failed": {
+    "ja": "分割できません: この位置では分割できませんでした",
+    "en": "Cannot split at this position"
+  },
+  "editor.node.cannot_move": {
+    "ja": "このノードは動かせません",
+    "en": "This node cannot be moved"
+  },
+  "editor.node.centerline_follow_failed": {
+    "ja": "複線のレールを中心線に合わせて動かせません",
+    "en": "The multi-track rails cannot follow the centerline"
+  },
+  "editor.node.missing": {
+    "ja": "ノードがありません",
+    "en": "Node not found"
+  },
+  "editor.node.radius_too_small": {
+    "ja": "曲線が急すぎます(半径が最小半径未満です)",
+    "en": "The curve is too sharp (below the minimum radius)"
+  },
+  "editor.node.tangent_locked": {
+    "ja": "孤立ノードと分岐ノードの接線は変えられません",
+    "en": "The tangent of an isolated or branching node cannot be changed"
+  },
+  "editor.laying.reference_node_missing": {
+    "ja": "基準ノードが見つかりません",
+    "en": "Reference node not found"
+  },
+  "editor.laying.nodes_misaligned": {
+    "ja": "選択したノードの向きか前後の位置が揃っていません",
+    "en": "The selected nodes do not align in direction or position"
+  },
+  "editor.laying.cannot_branch": {
+    "ja": "この位置では分岐を開始できません(分割不可)",
+    "en": "Cannot start a branch here (the rail cannot be split)"
+  },
+  "editor.wire.no_line": {
+    "ja": "接続できません: この柱の区間に架線プラグインがありません",
+    "en": "Cannot connect: this pole section has no overhead wire plugin"
+  },
+  "editor.wire.both_struct": {
+    "ja": "接続できません: 建造物の接続点どうしは結べません(柱の側の架線プラグインが必要です)",
+    "en": "Cannot connect: two structure connection points cannot be joined (an overhead wire plugin on the pole side is required)"
+  },
+  "editor.laying.shape_failed": {
+    "ja": "線の形を作れません",
+    "en": "Cannot build the track shape"
+  },
+  "editor.laying.numbered_shape_failed": {
+    "ja": "{line}本目の線の形を作れません(半径や線間隔を見直してください)",
+    "en": "Cannot build track {line} (check the radius and track spacing)"
+  },
+  "editor.laying.centerline_shape_failed": {
+    "ja": "複線の中心線の形を作れません(半径や線間隔を見直してください)",
+    "en": "Cannot build the multi-track centerline (check the radius and track spacing)"
+  },
+  "editor.laying.centerline_failed": {
+    "ja": "複線の中心線の形を作れません",
+    "en": "Cannot build the multi-track centerline"
+  },
+  "editor.laying.start_node_missing": {
+    "ja": "{line}本目の線: 始点のノードが見つかりません",
+    "en": "Track {line}: start node not found"
+  },
+  "editor.laying.start_direction_missing": {
+    "ja": "{line}本目の線: 始点の向きが決まりません",
+    "en": "Track {line}: cannot determine the start direction"
+  },
+  "editor.laying.end_node_missing": {
+    "ja": "{line}本目の線: 終点のノードが見つかりません",
+    "en": "Track {line}: end node not found"
+  },
+  "editor.laying.end_direction_missing": {
+    "ja": "{line}本目の線: 終点の向きが決まりません",
+    "en": "Track {line}: cannot determine the end direction"
+  },
+  "editor.laying.cannot_connect_smoothly": {
+    "ja": "{line}本目の線: 始点と終点をなめらかに結べません",
+    "en": "Track {line}: cannot connect the ends smoothly"
+  },
+  "editor.laying.track_shape_failed": {
+    "ja": "{line}本目の線: 形を作れません",
+    "en": "Track {line}: cannot build the shape"
+  },
+  "laying.preview.s_curve": {
+    "ja": "S字接続(双円弧)",
+    "en": "S-curve connection (biarc)"
+  },
+  "laying.preview.end_node": {
+    "ja": "終点ノード接続(厳密)",
+    "en": "End node connection (exact)"
+  },
+  "laying.preview.angle_snap": {
+    "ja": "角度スナップ",
+    "en": "Angle snap"
+  },
+  "laying.preview.free": {
+    "ja": "自由",
+    "en": "Free"
+  },
+  "laying.status.place_height": {
+    "ja": "(敷設高 Y={height}m)",
+    "en": "(Laying height Y={height}m)"
+  },
+  "laying.status.transition_shortened": {
+    "ja": "この形状では最大 {maximum}m まで（指定 {requested}m は自動短縮）",
+    "en": "This shape allows up to {maximum}m (requested {requested}m is shortened automatically)"
+  },
+  "laying.status.cannot_commit": {
+    "ja": "確定不可: {reason}",
+    "en": "Cannot confirm: {reason}"
+  },
+  "laying.status.cannot_lay": {
+    "ja": "敷設できません: {reason}",
+    "en": "Cannot lay track: {reason}"
+  },
+  "laying.status.start_selection": {
+    "ja": "開始ノード選択: {count} 本",
+    "en": "Start nodes selected: {count}"
+  },
+  "laying.status.invalid_selection": {
+    "ja": "選択が不正です",
+    "en": "Invalid selection"
+  },
+  "laying.status.end_selection": {
+    "ja": "S字複線接続: 終点ノード {count}/{total} 選択",
+    "en": "Multi-track S-curve: {count}/{total} end nodes selected"
+  },
+  "laying.preview.awaiting_midpoint": {
+    "ja": "円弧敷設: クリックして中間点を決めてください",
+    "en": "Arc laying: click to set the midpoint"
+  },
+  "laying.preview.end_unreachable": {
+    "ja": "接続先の角度に合わせられません(2接線の交点が求まりません)",
+    "en": "Cannot match the target angle (the tangents do not intersect)"
+  },
+  "laying.preview.straight": {
+    "ja": "{mode}  直線で代用  全長={length}m",
+    "en": "{mode}  Shown as straight  Length={length}m"
+  },
+  "laying.preview.biarc": {
+    "ja": "{mode}  旋回角={angle}deg  R1={radius1}m  R2={radius2}m",
+    "en": "{mode}  Turn={angle}deg  R1={radius1}m  R2={radius2}m"
+  },
+  "laying.preview.arc": {
+    "ja": "{mode}  旋回角={angle}deg  R={radius}m",
+    "en": "{mode}  Turn={angle}deg  R={radius}m"
+  },
+  "laying.preview.transition_segments": {
+    "ja": "前直線={before}m  緩和={transition}m  円弧長={arc}m  緩和={transition}m  後直線={after}m",
+    "en": "Before={before}m  Transition={transition}m  Arc={arc}m  Transition={transition}m  After={after}m"
+  },
+  "laying.preview.segments": {
+    "ja": "前直線={before}m  円弧長={arc}m  後直線={after}m",
+    "en": "Before={before}m  Arc={arc}m  After={after}m"
+  },
+  "laying.status.unknown_reason": {
+    "ja": "不明",
+    "en": "Unknown"
+  },
+  "laying.choice.clothoid": {
+    "ja": "クロソイド",
+    "en": "Clothoid"
+  },
+  "laying.choice.cubic_parabola": {
+    "ja": "3次放物線",
+    "en": "Cubic parabola"
+  },
+  "laying.choice.sine_half": {
+    "ja": "サイン半波長",
+    "en": "Half sine"
+  },
+  "laying.choice.line": {
+    "ja": "直線",
+    "en": "Straight"
+  },
+  "laying.choice.arc": {
+    "ja": "円弧",
+    "en": "Arc"
+  },
+  "geometry.arc.start_leg_too_short": {
+    "ja": "始点側の直線が短すぎます",
+    "en": "The start straight is too short"
+  },
+  "geometry.arc.end_leg_too_short": {
+    "ja": "終点側の直線が短すぎます",
+    "en": "The end straight is too short"
+  },
+  "geometry.arc.length_too_short": {
+    "ja": "長さが0.5m未満です",
+    "en": "Length is below 0.5m"
+  },
+  "geometry.arc.turn_too_large": {
+    "ja": "曲がる角度が175度以上です",
+    "en": "Turn angle is 175 degrees or more"
+  },
+  "geometry.arc.zero_turn": {
+    "ja": "曲がる角度が0です",
+    "en": "Turn angle is zero"
+  },
+  "geometry.arc.below_minimum_radius": {
+    "ja": "半径が最小半径未満です",
+    "en": "Radius is below the minimum"
+  },
+  "geometry.arc.zero_chord": {
+    "ja": "弦の長さが0です",
+    "en": "Chord length is zero"
+  },
+  "geometry.arc.zero_tangent": {
+    "ja": "接線の長さが0です",
+    "en": "Tangent length is zero"
+  },
+  "geometry.arc.identical_endpoints": {
+    "ja": "両端が同じ位置です",
+    "en": "Both endpoints are at the same position"
+  },
+  "geometry.arc.opposite_direction": {
+    "ja": "進行方向と逆向きです",
+    "en": "The curve runs against the direction of travel"
+  },
+  "geometry.arc.no_solution": {
+    "ja": "解が見つかりません",
+    "en": "No solution found"
+  },
+  "geometry.arc.radius_too_small": {
+    "ja": "半径が小さすぎます",
+    "en": "Radius is too small"
+  },
+  "workspace.dia.run_info_type": {
+    "ja": "種別",
+    "en": "Service type"
+  },
+  "workspace.dia.run_info_destination": {
+    "ja": "行先",
+    "en": "Destination"
+  },
+  "workspace.dia.run_info_line_name": {
+    "ja": "路線名",
+    "en": "Line name"
+  },
+  "workspace.dia.run_info_train_number": {
+    "ja": "列番",
+    "en": "Train number"
+  },
+  "workspace.dia.run_info_duty_number": {
+    "ja": "運用番号",
+    "en": "Duty number"
+  },
+  "workspace.dia.duration_summary": {
+    "ja": "{operation} {seconds}秒",
+    "en": "{operation} {seconds} s"
+  },
+  "workspace.dia.unset_time_summary": {
+    "ja": "{operation} 時刻未設定",
+    "en": "{operation} time not set"
+  },
+  "workspace.dia.departure_summary": {
+    "ja": "{operation} {time}",
+    "en": "{operation} {time}"
+  },
+  "workspace.dia.extra_times_summary": {
+    "ja": "{summary} 他{count}",
+    "en": "{summary} +{count} more"
+  },
+  "workspace.dia.disabled_summary": {
+    "ja": "{summary} (無効)",
+    "en": "{summary} (disabled)"
+  },
+  "workspace.dia.platform_default": {
+    "ja": "番線の既定",
+    "en": "Platform default"
+  },
+  "workspace.dia.element_stop_offset": {
+    "ja": "要素で指定 {offset}",
+    "en": "Set by element {offset}"
+  },
+  "workspace.dia.common_layer": {
+    "ja": "全列車共通",
+    "en": "All trains"
+  },
+  "workspace.dia.unassigned": {
+    "ja": "未所属",
+    "en": "Unassigned"
+  },
+  "workspace.dia.deleted_formation": {
+    "ja": "(削除された編成)",
+    "en": "(deleted formation)"
+  },
+  "workspace.dia.deleted_tag": {
+    "ja": "(削除されたタグ)",
+    "en": "(deleted tag)"
+  },
+  "workspace.dia.time_condition_summary": {
+    "ja": "{start}-{end} → {hand}",
+    "en": "{start}-{end} → {hand}"
+  },
+  "workspace.dia.no_blocks": {
+    "ja": "閉塞なし",
+    "en": "No blocks"
+  },
+  "workspace.dia.block_count": {
+    "ja": "閉塞{count}つ",
+    "en": "{count} block(s)"
+  },
+  "workspace.dia.block_condition_summary": {
+    "ja": "{blocks} {match} → {hand}",
+    "en": "{blocks} {match} → {hand}"
+  },
+  "workspace.dia.station_without_camera_target": {
+    "ja": "この駅には番線のレールがないので、カメラを動かせません",
+    "en": "Cannot move the camera because this station has no platform tracks"
+  },
+  "workspace.dia.delete_station_question": {
+    "ja": "この駅を削除しますか? 番線とダイヤは残ります。",
+    "en": "Delete this station? Its platforms and timetables will remain."
+  },
+  "workspace.dia.open_point": {
+    "ja": "分岐の画面を開く",
+    "en": "Open branch settings"
+  },
+  "workspace.dia.open_platform": {
+    "ja": "番線の画面を開く",
+    "en": "Open platform settings"
+  },
+  "scene.name.automatic": {
+    "ja": "シーン({number})",
+    "en": "Scene ({number})"
+  },
+  "signal.block.default_name": {
+    "ja": "閉塞 {number}",
+    "en": "Block {number}"
+  },
+  "app.window.viewer_title": {
+    "ja": "Railsim Plus プラグインビューワー",
+    "en": "Railsim Plus Plugin Viewer"
+  },
+  "app.window.title": {
+    "ja": "Railsim Plus",
+    "en": "Railsim Plus"
+  },
+  "template.count.items": {
+    "ja": "{count}個",
+    "en": "{count} items"
+  },
+  "template.count.vehicles": {
+    "ja": "{count}両",
+    "en": "{count} cars"
+  },
+  "workspace.dia.open_station": {"ja": "駅を選択", "en": "Select station"},
+  "browser.view.cards": {"ja": "カード表示", "en": "Card view"},
+  "browser.view.list": {"ja": "リスト表示", "en": "List view"},
+  "browser.filter.gauge": {"ja": "軌間", "en": "Gauge"},
+  "browser.filter.spanning": {"ja": "またぐ線路の本数", "en": "Tracks spanned"},
+  "browser.filter.supported": {"ja": "対応する線路の本数", "en": "Tracks supported"},
+  "browser.filter.tracks": {"ja": "本", "en": " tracks"},
+  "browser.filter.stoppable": {"ja": "停車できる番線", "en": "Platforms with stops"},
+  "browser.filter.sound": {"ja": "効果音", "en": "Sound effects"},
+  "browser.filter.cabin": {"ja": "運転台", "en": "Cab"},
+  "browser.filter.used": {"ja": "このレイアウトで使用中", "en": "Used in this layout"},
+  "browser.filter.pbr": {"ja": "PBRの指定", "en": "PBR maps"},
+  "browser.filter.sidecar": {"ja": "拡張JSON", "en": "Extension JSON"},
+  "browser.filter.yes": {"ja": "あり", "en": "Yes"},
+  "browser.filter.no": {"ja": "なし", "en": "No"},
+  "browser.filter.front_car": {"ja": "先頭車(運転台あり)", "en": "End car (with cab)"},
+  "browser.filter.middle_car": {"ja": "中間車(なし)", "en": "Middle car (no cab)"},
+  "browser.filter.in_use": {"ja": "使用中", "en": "In use"},
+  "browser.filter.unused": {"ja": "未使用", "en": "Unused"},
+  "browser.filter.in_set": {
+    "ja": "セットに入っている",
+    "en": "In set"
+  },
+  "browser.filter.not_in_set": {
+    "ja": "セットに入っていない",
+    "en": "Not in set"
+  },
+  "browser.filter.duplicate": {
+    "ja": "重複あり",
+    "en": "Duplicates"
+  },
+  "browser.filter.signal": {
+    "ja": "信号つき",
+    "en": "With signals"
+  },
+  "browser.tab.templates": {
+    "ja": "テンプレート",
+    "en": "Templates"
+  },
+  "browser.tab.station_templates": {
+    "ja": "駅テンプレート",
+    "en": "Station templates"
+  },
+  "browser.tab.struct_templates": {
+    "ja": "施設テンプレート",
+    "en": "Structure templates"
+  },
+  "browser.tab.station": {
+    "ja": "駅",
+    "en": "Stations"
+  },
+  "browser.tab.struct": {
+    "ja": "施設",
+    "en": "Structures"
+  },
+  "browser.kind.tie": {
+    "ja": "枕木",
+    "en": "Ties"
+  },
+  "browser.kind.girder": {
+    "ja": "桁",
+    "en": "Girders"
+  },
+  "browser.kind.pier": {
+    "ja": "橋脚",
+    "en": "Piers"
+  },
+  "browser.kind.line": {
+    "ja": "架線",
+    "en": "Overhead wires"
+  },
+  "browser.kind.pole": {
+    "ja": "架線柱",
+    "en": "Poles"
+  },
+  "browser.kind.struct": {
+    "ja": "建造物",
+    "en": "Structures"
+  },
+  "browser.kind.signal": {
+    "ja": "信号機",
+    "en": "Signals"
+  },
+  "signal.plugin.not_selected": {
+    "ja": "信号プラグインを選んでください",
+    "en": "Select a signal plugin"
+  },
+  "signal.switch.linked_to_block": {
+    "ja": "閉塞に連動中",
+    "en": "Linked to block"
+  },
+  "workspace.context_menu.duplicate_formation": {
+    "ja": "編成を複製",
+    "en": "Duplicate formation"
+  },
+  "workspace.context_menu.remove_formation": {
+    "ja": "この編成を削除",
+    "en": "Delete this formation"
+  },
+  "workspace.operation_hint.rail": {
+    "ja": "Enter:決定  Esc:取り消し  Delete:削除",
+    "en": "Enter: Confirm  Esc: Cancel  Delete: Delete"
+  },
+  "workspace.operation_hint.train": {
+    "ja": "↑↓:編成を選択  Esc:取り消し  Delete:削除",
+    "en": "↑↓: Select formation  Esc: Cancel  Delete: Delete"
+  },
+  "workspace.operation_hint.signal": {
+    "ja": "Esc:取り消し  Delete:削除",
+    "en": "Esc: Cancel  Delete: Delete"
+  },
+  "workspace.operation_hint.dia": {
+    "ja": "Esc:一つ戻る",
+    "en": "Esc: Go back"
+  },
+  "workspace.operation_hint.scenery": {
+    "ja": "←→:回転  Esc:取り消し  Delete:撤去",
+    "en": "←→: Rotate  Esc: Cancel  Delete: Remove"
+  },
+  "workspace.operation_hint.camera": {
+    "ja": "Q/E:傾き  R:傾きを戻す  Enter:撮影  Esc:閉じる",
+    "en": "Q/E: Roll  R: Reset roll  Enter: Take photo  Esc: Close"
+  },
+  "workspace.operation_hint.cabin_view": {
+    "ja": "WASD:移動  ↑↓:高さ  右ドラッグ:見回す  Esc:戻る",
+    "en": "WASD: Move  ↑↓: Height  Right drag: Look around  Esc: Back"
+  },
+  "workspace.operation_hint.signal_placing_label": {
+    "ja": "信号を配置中",
+    "en": "Placing a signal"
+  },
+  "workspace.operation_hint.signal_placing": {
+    "ja": "クリック:置く  Shift:逆向き  Esc:やめる",
+    "en": "Click: Place  Shift: Reverse  Esc: Cancel"
+  },
+  "workspace.mode.rail": {
+    "ja": "レール",
+    "en": "Rails"
+  },
+  "workspace.mode.train": {
+    "ja": "列車",
+    "en": "Trains"
+  },
+  "workspace.mode.signal": {
+    "ja": "信号",
+    "en": "Signals"
+  },
+  "workspace.mode.dia": {
+    "ja": "ダイヤ",
+    "en": "Timetable"
+  },
+  "workspace.mode.scenery": {
+    "ja": "情景",
+    "en": "Scenery"
+  },
+  "workspace.mode.terrain": {
+    "ja": "地形編集",
+    "en": "Edit terrain"
+  },
+  "workspace.screen.scene": {
+    "ja": "シーン",
+    "en": "Scene"
+  },
+  "workspace.screen.camera": {
+    "ja": "カメラ",
+    "en": "Camera"
+  },
+  "workspace.mode.shortcut_tooltip": {
+    "ja": "{name} ({key})",
+    "en": "{name} ({key})"
+  },
+  "layout.warning.plugin_tree.invalid_format": {
+    "ja": "プラグイン一覧の書式が正しくありません",
+    "en": "Invalid plugin list format"
+  },
+  "layout.warning.file.missing_header": {
+    "ja": "ファイルの先頭部分が欠けています",
+    "en": "File header is missing"
+  },
+  "layout.warning.template.missing_laying_definition": {
+    "ja": "敷設プラグインセットの定義がありません",
+    "en": "Track plugin set definition is missing"
+  },
+  "layout.warning.template.missing_formation_definition": {
+    "ja": "編成テンプレートの定義がありません",
+    "en": "Formation template definition is missing"
+  },
+  "layout.warning.template.missing_scenery_definition": {
+    "ja": "情景テンプレートの定義がありません",
+    "en": "Scenery template definition is missing"
+  },
+  "layout.warning.file.unreadable": {
+    "ja": "ファイルを読み取れません",
+    "en": "Could not read the file"
+  },
+  "layout.warning.part.duplicate_name": {
+    "ja": "部品の名前が重複しています",
+    "en": "Duplicate part names"
+  },
+  "layout.warning.part.missing_reference": {
+    "ja": "部品の位置の基準が見つかりません",
+    "en": "Part position reference was not found"
+  },
+  "layout.warning.part.unresolved_position": {
+    "ja": "位置がわからない部品があります(原点に表示)",
+    "en": "Some part positions are unknown (shown at the origin)"
+  },
+  "layout.warning.rs2.missing_warp_endpoint": {
+    "ja": "端点が見つからないワープがあります",
+    "en": "Some warp endpoints were not found"
+  },
+  "layout.warning.rs2.identical_warp_endpoints": {
+    "ja": "両端が同じワープがあります",
+    "en": "Some warps have identical endpoints"
+  },
+  "layout.warning.rs2.overlapping_warp_endpoint": {
+    "ja": "ワープの端点が重なっています",
+    "en": "Warp endpoints overlap"
+  },
+  "layout.warning.rs2.unsupported_item": {
+    "ja": "未対応の項目があります",
+    "en": "Some items are unsupported"
+  },
+  "layout.warning.rs2.unsupported_scene_item": {
+    "ja": "シーンに未対応の項目があります",
+    "en": "Some scene items are unsupported"
+  },
+  "layout.warning.rs2.missing_scene_list": {
+    "ja": "シーンの一覧がありません",
+    "en": "Scene list is missing"
+  },
+  "layout.warning.rs2.duplicate_default_timetable": {
+    "ja": "既定のダイヤが重複しています",
+    "en": "Duplicate default timetables"
+  },
+  "layout.warning.rs2.duplicate_train_timetable": {
+    "ja": "列車のダイヤが重複しています",
+    "en": "Duplicate train timetables"
+  },
+  "layout.warning.rs2.missing_platform_parent": {
+    "ja": "番線の親の部品が見つかりません",
+    "en": "Platform parent part was not found"
+  },
+  "layout.warning.rs2.unknown_platform_parent_position": {
+    "ja": "番線の親の部品の位置がわかりません",
+    "en": "Platform parent part position is unknown"
+  },
+  "layout.warning.rs2.missing_platform_track": {
+    "ja": "番線の線路が見つかりません",
+    "en": "Platform track was not found"
+  },
+  "layout.warning.rs2.incomplete_platform_track": {
+    "ja": "番線の線路の形が足りません",
+    "en": "Platform track shape is incomplete"
+  },
+  "layout.warning.rs2.missing_platform_connector": {
+    "ja": "番線のつなぎ目が見つかりません",
+    "en": "Platform connector was not found"
+  },
+  "layout.warning.rs2.unnumbered_connector": {
+    "ja": "番号のないつなぎ目があります",
+    "en": "Some connectors have no number"
+  },
+  "layout.warning.rs2.duplicate_connector_number": {
+    "ja": "つなぎ目の番号が重複しています",
+    "en": "Duplicate connector numbers"
+  },
+  "layout.warning.rs2.unnumbered_track": {
+    "ja": "番号のない線路があります",
+    "en": "Some tracks have no number"
+  },
+  "layout.warning.rs2.duplicate_track_number": {
+    "ja": "線路の番号が重複しています",
+    "en": "Duplicate track numbers"
+  },
+  "layout.warning.rs2.platform_without_track": {
+    "ja": "線路が見つからない番線があります",
+    "en": "Some platforms have no track"
+  },
+  "layout.warning.rs2.unspecified_placement_plugin": {
+    "ja": "プラグインが指定されていない配置物があります",
+    "en": "Some placements have no plugin specified"
+  },
+  "layout.warning.rs2.inconsistent_date": {
+    "ja": "通算日数と日付が合いません",
+    "en": "Total day count does not match the date"
+  },
+  "layout.warning.rs2.missing_connected_track": {
+    "ja": "つなぎ先の線路が見つかりません",
+    "en": "Connected track was not found"
+  },
+  "layout.warning.rs2.invalid_point_value": {
+    "ja": "ポイントの切替値が正しくありません",
+    "en": "Invalid point setting"
+  },
+  "layout.warning.rs2.duplicate_point_instruction": {
+    "ja": "列車のポイント切替の指示が重複しています",
+    "en": "Duplicate train point instructions"
+  },
+  "layout.warning.rs2.missing_track_attachment": {
+    "ja": "線路に付く橋脚・架線柱が見つかりません",
+    "en": "Track pier or pole was not found"
+  },
+  "layout.warning.rs2.missing_attachment_plugin": {
+    "ja": "橋脚・架線柱のプラグインが見つかりません",
+    "en": "Pier or pole plugin was not found"
+  },
+  "layout.warning.rs2.track_without_connector": {
+    "ja": "つなぎ目が見つからない線路があります",
+    "en": "Some tracks have missing connectors"
+  },
+  "layout.warning.rs2.incomplete_track_shape": {
+    "ja": "線路の形の情報が足りません",
+    "en": "Track shape information is incomplete"
+  },
+  "layout.warning.track.shape_failed": {
+    "ja": "形を作れない線路があります",
+    "en": "Some track shapes could not be built"
+  },
+  "layout.warning.track.relaxed_shape": {
+    "ja": "線路の形が通常の条件で作れません",
+    "en": "Track shape could not be built with the normal constraints"
+  },
+  "layout.warning.track.shape_fallback": {
+    "ja": "線路の形が通常の方法で作れません",
+    "en": "Track shape could not be built with the normal method"
+  },
+  "layout.warning.track.straight_fallback": {
+    "ja": "形を作れない線路があります(直線で表示)",
+    "en": "Some track shapes could not be built (shown as straight lines)"
+  },
+  "layout.warning.train.switch_count_mismatch": {
+    "ja": "スイッチの保存値の数がプラグインと合いません",
+    "en": "Saved switch count does not match the plugin"
+  },
+  "layout.warning.train.unreadable_car": {
+    "ja": "読み込めない車両があります(仮の車両で表示)",
+    "en": "Some cars could not be loaded (shown as placeholders)"
+  },
+  "layout.warning.train.invalid_plugin_type": {
+    "ja": "車両用でないプラグインを車両に使っています",
+    "en": "A non-vehicle plugin is used as a car"
+  },
+  "layout.warning.plugin.load_failed": {
+    "ja": "読み込めないプラグインがあります",
+    "en": "Some plugins could not be loaded"
+  },
+  "layout.warning.plugin.track_load_failed": {
+    "ja": "線路のプラグインを読み込めません",
+    "en": "Could not load the track plugin"
+  },
+  "layout.warning.train.unspecified_plugin": {
+    "ja": "プラグインが指定されていない車両があります",
+    "en": "Some cars have no plugin specified"
+  },
+  "layout.warning.rs2.no_scenes": {
+    "ja": "シーンが見つかりません",
+    "en": "No scenes were found"
+  },
+  "layout.warning.rs2.wire_without_pole": {
+    "ja": "架線柱が見つからない架線があります",
+    "en": "Some overhead wires have no pole"
+  },
+  "layout.warning.train.point_instruction_without_point": {
+    "ja": "編成別の切替指示の対象ポイントがありません",
+    "en": "Target point for a formation-specific point instruction is missing"
+  },
+  "layout.warning.train.stop_instruction_without_platform": {
+    "ja": "編成別の停車指示の対象番線がありません",
+    "en": "Target platform for a formation-specific stop instruction is missing"
+  },
+  "layout.warning.train.no_vehicles": {
+    "ja": "車両のない列車があります",
+    "en": "Some trains have no cars"
+  },
+  "layout.warning.train.unknown_scene": {
+    "ja": "列車の配置先のシーンがわかりません",
+    "en": "Train placement scene is unknown"
+  },
+  "layout.warning.train.unavailable_scene": {
+    "ja": "列車の配置先のシーンが使えません",
+    "en": "Train placement scene is unavailable"
+  },
+  "layout.warning.train.placement_failed": {
+    "ja": "線路に載せられない列車があります",
+    "en": "Some trains could not be placed on tracks"
+  },
+  "layout.warning.train.load_failed": {
+    "ja": "車両を読み込めない列車があります",
+    "en": "Cars for some trains could not be loaded"
+  },
+  "layout.warning.train.point_instruction_without_formation": {
+    "ja": "編成別のポイント切替指示の編成が見つかりません",
+    "en": "Formation for a point instruction was not found"
+  },
+  "layout.warning.train.stop_instruction_without_formation": {
+    "ja": "編成別の停車指示の編成が見つかりません",
+    "en": "Formation for a stop instruction was not found"
+  },
+  "layout.warning.train.braking_restore_failed": {
+    "ja": "停車前の減速状態を復元できません",
+    "en": "Could not restore the braking state before stopping"
+  },
+  "layout.warning.train.stopped_platform_missing": {
+    "ja": "停車中の列車の番線が見つかりません",
+    "en": "Platform for a stopped train was not found"
+  },
+  "layout.warning.train.door_state_mismatch": {
+    "ja": "ドアの状態が番線の設定と合いません",
+    "en": "Door state does not match the platform settings"
+  },
+  "layout.warning.rsl.missing_scene_reference": {
+    "ja": "存在しないシーンを参照しています",
+    "en": "A referenced scene does not exist"
+  },
+  "layout.warning.rsl.invalid_car_list": {
+    "ja": "車両一覧の書式が正しくありません",
+    "en": "Invalid car list format"
+  },
+  "layout.warning.rsl.invalid_formation_list": {
+    "ja": "編成一覧の書式が正しくありません",
+    "en": "Invalid formation list format"
+  },
+  "layout.warning.rsl.invalid_formation_car_list": {
+    "ja": "編成の車両一覧の書式が正しくありません",
+    "en": "Invalid formation car list format"
+  },
+  "layout.warning.rsl.unknown_car_track_scene": {
+    "ja": "車両の線路があるシーンがわかりません",
+    "en": "The scene containing a car's track is unknown"
+  },
+  "layout.warning.rsl.invalid_run_state": {
+    "ja": "走行状態の書式が正しくありません",
+    "en": "Invalid running state format"
+  },
+  "layout.warning.rsl.inconsistent_train_state": {
+    "ja": "列車の走行状態が線路と合いません",
+    "en": "Train running state does not match the tracks"
+  },
+  "layout.warning.template.no_vehicles": {
+    "ja": "編成テンプレートに車両の定義がありません",
+    "en": "Formation template has no car definitions"
+  },
+  "layout.warning.graph.invalid_guid": {
+    "ja": "識別番号が空か重複しています",
+    "en": "An identifier is empty or duplicated"
+  },
+  "layout.warning.graph.invalid_track_reference": {
+    "ja": "使えない線路を参照しています",
+    "en": "An invalid track is referenced"
+  },
+  "layout.warning.graph.invalid_connection": {
+    "ja": "線路がないか、端点が合わない接続があります",
+    "en": "Some connections have missing tracks or mismatched endpoints"
+  },
+  "layout.warning.graph.point_out_of_range": {
+    "ja": "ポイントの切替位置が範囲外です",
+    "en": "Point setting is out of range"
+  },
+  "layout.warning.graph.invalid_connector_reference": {
+    "ja": "使えないつなぎ目を参照しています",
+    "en": "An invalid connector is referenced"
+  },
+  "layout.warning.graph.empty_block_range": {
+    "ja": "範囲のない閉塞があります",
+    "en": "Some blocks have no range"
+  },
+  "layout.warning.graph.missing_block_range": {
+    "ja": "閉塞の範囲がありません",
+    "en": "Block range is missing"
+  },
+  "layout.warning.graph.invalid_signal_reference": {
+    "ja": "線路か閉塞のない信号があります",
+    "en": "Some signals have no track or block"
+  },
+  "layout.warning.graph.node_guid_mismatch": {
+    "ja": "つなぎ目の番号が内部の記録と合いません",
+    "en": "Connector identifier does not match the internal records"
+  },
+  "layout.warning.graph.connection_direction_out_of_range": {
+    "ja": "線路の接続方向が範囲外です",
+    "en": "Track connection direction is out of range"
+  },
+  "layout.warning.graph.endpoint_mismatch": {
+    "ja": "接続先と線路の端のつなぎ目が合いません",
+    "en": "Connection target does not match the track endpoint"
+  },
+  "layout.warning.graph.edge_guid_mismatch": {
+    "ja": "線路の番号が内部の記録と合いません",
+    "en": "Track identifier does not match the internal records"
+  },
+  "layout.warning.graph.identical_endpoints": {
+    "ja": "両端が同じつなぎ目につながる線路があります",
+    "en": "Some tracks connect to the same connector at both ends"
+  },
+  "layout.warning.graph.zero_length": {
+    "ja": "長さのない線路があります",
+    "en": "Some tracks have no length"
+  },
+  "layout.warning.graph.unconnected_endpoint": {
+    "ja": "線路の端に接続がありません",
+    "en": "Track endpoint has no connection"
+  },
+  "layout.warning.graph.unneeded_centerline_mapping": {
+    "ja": "線路に不要な中心線の対応表があります",
+    "en": "Track has an unnecessary centerline mapping"
+  },
+  "layout.warning.graph.centerline_mismatch": {
+    "ja": "中心線と線路の対応が合いません",
+    "en": "Centerline and track mapping is inconsistent"
+  },
+  "layout.warning.graph.excess_centerline_members": {
+    "ja": "中心線の本数より対応する線路が多くなっています",
+    "en": "Centerline has more member tracks than its track count"
+  },
+  "screenshot.save_failed": {
+    "ja": "スクリーンショットを保存できませんでした",
+    "en": "Could not save the screenshot"
+  },
+  "settings.load_failed": {
+    "ja": "ユーザー設定を読み込めませんでした",
+    "en": "Could not load user settings"
+  },
+  "settings.save_failed": {
+    "ja": "ユーザー設定を保存できませんでした",
+    "en": "Could not save user settings"
+  },
+  "settings.detail.invalid": {
+    "ja": "設定ファイルの形式エラー",
+    "en": "Invalid settings file format"
+  },
+  "error.operation.read": {
+    "ja": "ファイル読み込み",
+    "en": "File read"
+  },
+  "plugin_browser.config_failed": {
+    "ja": "プラグインブラウザの設定を読み込めませんでした",
+    "en": "Could not load plugin browser settings"
+  },
+  "error.operation.plugin_config": {
+    "ja": "プラグインブラウザ設定の読み込み",
+    "en": "Plugin browser configuration read"
+  },
+  "error.plugin_config.invalid": {
+    "ja": "プラグインブラウザ設定の読み込みか解析のエラー",
+    "en": "Plugin browser configuration read or parse error"
+  },
+  "update.browser_failed": {
+    "ja": "ダウンロードページを開けませんでした",
+    "en": "Could not open the download page"
+  },
+  "error.operation.browser": {
+    "ja": "ブラウザの起動",
+    "en": "Browser launch"
+  },
+  "plugin.open_failed": {
+    "ja": "プラグインを読み込めませんでした",
+    "en": "Could not load the plugin"
+  },
+  "error.plugin.placement_failed": {
+    "ja": "プラグインの読み込みか表示用形状の作成のエラー",
+    "en": "Plugin load or model creation error"
+  },
+  "audio.output_device_failed": {
+    "ja": "保存済みの出力デバイスを使用できませんでした",
+    "en": "Could not use the saved output device"
+  },
+  "audio.initialize_failed": {
+    "ja": "音声を初期化できませんでした",
+    "en": "Could not initialize audio"
+  },
+  "audio.reinitialize_failed": {
+    "ja": "音声出力を再開できませんでした",
+    "en": "Could not resume audio output"
+  },
+  "error.detail.audio_fallback": {
+    "ja": "システム既定の出力先で再生",
+    "en": "Playback through the system default output"
+  },
+  "error.detail.audio_api": {
+    "ja": "音声出力のエラー",
+    "en": "Audio output error"
+  },
+  "environment.load_failed": {
+    "ja": "環境プラグインを読み込めませんでした",
+    "en": "Could not load the environment plugin"
+  },
+  "error.detail.env_load": {
+    "ja": "環境定義の読み込みエラー(プリセットで代用)",
+    "en": "Environment definition read error (preset used)"
+  },
+  "layout.default_plugins_failed": {
+    "ja": "既定プラグインを配置できませんでした",
+    "en": "Could not place the default plugins"
+  },
+  "error.detail.default_plugins": {
+    "ja": "既定プラグイン不足のため自動配置を省略",
+    "en": "Automatic placement skipped due to missing default plugins"
+  },
+  "layout.save.absolute_plugins": {
+    "ja": "一部のプラグインを相対パスで保存できませんでした",
+    "en": "Could not save some plugin paths as relative paths"
+  },
+  "error.detail.absolute_plugins": {
+    "ja": "登録したプラグインフォルダの外にあるため絶対パスで保存",
+    "en": "Saved as absolute paths because they are outside the registered plugin folders"
+  },
+  "layout.warning.graph.signal_out_of_range": {
+    "ja": "線路の範囲外に信号があります",
+    "en": "Some signals are outside the track range"
+  }
 }

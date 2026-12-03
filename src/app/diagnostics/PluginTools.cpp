@@ -224,7 +224,7 @@ int RunTestPlugin(const std::string& folderUtf8, const std::string& defFile) {
         std::pair<double, size_t> uniR = decodeAll(uniquePaths);
         std::printf("[profile] texdecode all=%zu paths %.1fms (%.1fMB) | "
                     "unique=%zu paths %.1fms | dup-savings=%.1fms\n",
-                    allPaths.size(), allR.first, allR.second / (1024.0 * 1024.0),
+                    allPaths.size(), allR.first, static_cast<double>(allR.second) / (1024.0 * 1024.0),
                     uniquePaths.size(), uniR.first, allR.first - uniR.first);
     }
     return lp.ok ? 0 : 1;

@@ -6,6 +6,7 @@
 #include "../../plugins/layout/SceneryTemplateResolve.h"
 #include "../../world/scene/SceneRegistry.h"
 #include "ToastQueue.h"
+#include "../locale/Localization.h"
 #include <memory>
 
 namespace rs::app {
@@ -62,7 +63,7 @@ void SceneryPlacementAction::BeginTemplate(const std::string& key,
 }
 
 bool SceneryPlacementAction::PlaceTemplate(rs::world::SceneRegistry& registry,
-    const rs::core::Vec3& origin, ToastQueue* queue) {
+    const rs::core::Vec3& origin, ToastQueue* queue, const Localization& localization) {
     std::vector<rs::editor::SceneEntityCommand::Change> changes;
     std::vector<rs::world::Guid> ids;
     for (const rs::world::SceneEntity& source : editor_.sceneryTemplateEntities) {
@@ -78,7 +79,7 @@ bool SceneryPlacementAction::PlaceTemplate(rs::world::SceneRegistry& registry,
         ids.push_back(entity.guid);
     }
     if (changes.empty()) {
-        if (queue) queue->Post(ToastSeverity::Warning, "テンプレートのプラグインが見つからないため、配置できませんでした");
+        if (queue) queue->Post(ToastSeverity::Warning, localization.Text("scenery.template.plugins_missing"));
         return false;
     }
     if (!editor_.ExecuteCommand(std::make_unique<rs::editor::SceneEntityCommand>(std::move(changes)), &registry))
@@ -86,8 +87,8 @@ bool SceneryPlacementAction::PlaceTemplate(rs::world::SceneRegistry& registry,
     editor_.NotePlaced();
     editor_.SelectSceneEntities(ids);
     if (queue && editor_.sceneryTemplateMissingCount > 0)
-        queue->Post(ToastSeverity::Warning, std::to_string(editor_.sceneryTemplateMissingCount) +
-                    "個の見つからないプラグインを飛ばしました");
+        queue->Post(ToastSeverity::Warning, ExpandLocalizedText(localization.Text("scenery.template.plugins_skipped"),
+                        {{"{count}", std::to_string(editor_.sceneryTemplateMissingCount)}}));
     return true;
 }
 

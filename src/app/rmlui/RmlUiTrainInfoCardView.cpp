@@ -1,4 +1,5 @@
 #include "RmlUiTrainInfoCardView.h"
+#include "../locale/Localization.h"
 
 #include <algorithm>
 #include <cmath>
@@ -35,6 +36,8 @@ struct TrainCardModel {
     Rml::String id;
     // 折りたたんでいるか。広げているのは1本だけで、ほかは折りたたむ(アイコンと編成名だけを残す)。
     bool collapsed = false;
+    // カメラから離れている(薄く出す)。マウスが乗っている間は不透明に戻す(見た目はRCSS)。
+    bool far = false;
     Rml::String trainType;
     Rml::String destination;
     Rml::String trainNumber;
@@ -76,7 +79,7 @@ constexpr KeyRepeatTiming kStepRepeatTiming{kStepRepeatDelaySeconds, 1.0 / kStep
 
 // カードの余白・大きさ(dp)。値の出どころはworkspace.rcssの寸法トークン(C++からRCSSの変数は読めないため合わせて書く)。
 constexpr float kDefaultCardWidthDp = 240.0f;  // = --train-card-width。カードがまだ描かれていない最初の1フレームだけ使う
-constexpr float kDefaultCardHeightDp = 190.0f; // カードの高さの目安。同上
+constexpr float kDefaultCardHeightDp = 199.0f; // = --train-card-height(広げた状態の固定の高さ)。同上
 
 std::optional<rs::world::Guid> ParseId(const std::string& id) {
     return rs::world::GuidFromHex(id);
@@ -86,6 +89,7 @@ void RegisterModelTypes(Rml::DataModelConstructor& constructor) {
     if (Rml::StructHandle<TrainCardModel> handle = constructor.RegisterStruct<TrainCardModel>()) {
         handle.RegisterMember("id", &TrainCardModel::id);
         handle.RegisterMember("collapsed", &TrainCardModel::collapsed);
+        handle.RegisterMember("far", &TrainCardModel::far);
         handle.RegisterMember("trainType", &TrainCardModel::trainType);
         handle.RegisterMember("destination", &TrainCardModel::destination);
         handle.RegisterMember("trainNumber", &TrainCardModel::trainNumber);
@@ -134,10 +138,10 @@ TrainCardModel BuildCard(const PlacedGroupViewModel& group, const FormationViewM
 }
 
 bool SameCardContent(const TrainCardModel& left, const TrainCardModel& right) {
-    return std::tie(left.id, left.collapsed, left.trainType, left.destination, left.trainNumber,
+    return std::tie(left.id, left.collapsed, left.far, left.trainType, left.destination, left.trainNumber,
                     left.name, left.carCount, left.icon, left.speedDirection, left.targetKmh,
                     left.speedKmh, left.speedClass) ==
-           std::tie(right.id, right.collapsed, right.trainType, right.destination, right.trainNumber,
+           std::tie(right.id, right.collapsed, right.far, right.trainType, right.destination, right.trainNumber,
                     right.name, right.carCount, right.icon, right.speedDirection, right.targetKmh,
                     right.speedKmh, right.speedClass);
 }
@@ -235,10 +239,10 @@ void RmlUiTrainInfoCardView::RequestRemove(const std::string& cardId) {
     for (const TrainCardModel& card : model_->cards) {
         if (card.id == cardId) name = card.name;
     }
-    const std::string message = name.empty() ? std::string("この列車を撤去しますか?") : "「" + name + "」を撤去しますか?";
+    const std::string message = name.empty() ? refs_->localization.Text("train.confirm.remove_unnamed") : ExpandLocalizedText(refs_->localization.Text("train.confirm.remove_named"), {{"{name}", name}});
     // 確認の間に列車が消えても困らないよう、確定時はidだけで削除する(無い列車の削除は何も起きない)。
     const rs::world::TrainId target = *trainId;
-    confirmDialog_->Open(message, "撤去", true, [this, target]() {
+    confirmDialog_->Open(message, refs_->localization.Text("train.confirm.remove"), true, [this, target]() {
         if (refs_) FormationAction(*refs_).RemoveGroup(target);
     });
 }
@@ -336,8 +340,9 @@ void RmlUiTrainInfoCardView::UpdatePositions(const rs::core::Mat4& viewProj, con
     for (std::size_t i = 0; i < model_->allCards.size(); ++i) {
         TrainCardModel& card = model_->allCards[i];
         rs::core::Vec3 anchor;
-        if (action.ResolveLeadCarAnchor(trainIds_[i], anchor) &&
-            workspace::IsWithinCardDistance((anchor - eye).Length(), maxDistanceM)) {
+        // 先頭車が描かれていないときは出さない。離れているときは薄く出す。
+        if (action.ResolveLeadCarAnchor(trainIds_[i], anchor)) {
+            card.far = !workspace::IsWithinCardDistance((anchor - eye).Length(), maxDistanceM);
             PlaceMeasuredAnchoredElement(measured, card.id,
                 {ProjectAnchoredPoint(anchor, viewProj), screenWidth, screenHeight, area.left, area.top, area.right, area.bottom,
                  defaultSize.width, defaultSize.height,

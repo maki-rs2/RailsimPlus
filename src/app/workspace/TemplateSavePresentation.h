@@ -5,6 +5,8 @@
 #include <vector>
 #include <magic_enum/magic_enum.hpp>
 
+namespace rs::app { class Localization; }
+
 namespace rs::app::workspace {
 
 enum class TemplateSaveTarget { LayingSet, Formation, Scenery };
@@ -35,7 +37,7 @@ public:
     std::string Draft() const;
     void SetDraft(std::string draft);
     bool IsOverwritePending() const;
-    std::string OverwriteMessage() const;
+    std::string OverwriteMessage(const Localization& localization) const;
 
 private:
     struct Editing {

@@ -10,38 +10,38 @@
 namespace rs::app::scene_action {
 namespace {
 // 読込中は、シーンの操作を受け付けずに理由を伝える。
-bool Accept(const LayoutPersistenceAction& action, ToastQueue& queue) {
+bool Accept(const LayoutPersistenceAction& action, ToastQueue& queue, const Localization& localization) {
     if (!action.IsLoading()) return true;
-    queue.Post(ToastSeverity::Info, "読込中はシーンを操作できません");
+    queue.Post(ToastSeverity::Info, localization.Text("scene.action.loading"));
     return false;
 }
 } // namespace
 
-void SwitchScene(LayoutPersistenceAction& action, ToastQueue& queue, int row) {
-    if (row >= 0 && Accept(action, queue)) action.SwitchSceneTo(static_cast<size_t>(row));
+void SwitchScene(LayoutPersistenceAction& action, ToastQueue& queue, const Localization& localization, int row) {
+    if (row >= 0 && Accept(action, queue, localization)) action.SwitchSceneTo(static_cast<size_t>(row));
 }
-void PreviousScene(LayoutPersistenceAction& action, ToastQueue& queue) {
-    if (Accept(action, queue)) action.SwitchScene(-1);
+void PreviousScene(LayoutPersistenceAction& action, ToastQueue& queue, const Localization& localization) {
+    if (Accept(action, queue, localization)) action.SwitchScene(-1);
 }
-void NextScene(LayoutPersistenceAction& action, ToastQueue& queue) {
-    if (Accept(action, queue)) action.SwitchScene(+1);
+void NextScene(LayoutPersistenceAction& action, ToastQueue& queue, const Localization& localization) {
+    if (Accept(action, queue, localization)) action.SwitchScene(+1);
 }
-void RenameScene(LayoutPersistenceAction& action, ToastQueue& queue, int row, std::string_view name) {
-    if (row >= 0 && Accept(action, queue)) action.RenameScene(static_cast<size_t>(row), std::string(name));
+void RenameScene(LayoutPersistenceAction& action, ToastQueue& queue, const Localization& localization, int row, std::string_view name) {
+    if (row >= 0 && Accept(action, queue, localization)) action.RenameScene(static_cast<size_t>(row), std::string(name));
 }
-void ReorderScene(LayoutPersistenceAction& action, ToastQueue& queue, int source, int destination) {
-    if (source >= 0 && destination >= 0 && Accept(action, queue)) {
+void ReorderScene(LayoutPersistenceAction& action, ToastQueue& queue, const Localization& localization, int source, int destination) {
+    if (source >= 0 && destination >= 0 && Accept(action, queue, localization)) {
         action.ReorderScene(static_cast<size_t>(source), static_cast<size_t>(destination));
     }
 }
-bool AddScene(LayoutPersistenceAction& action, ToastQueue& queue, const std::string& surfaceFolderUtf8) {
-    if (surfaceFolderUtf8.empty() || !Accept(action, queue)) return false;
+bool AddScene(LayoutPersistenceAction& action, ToastQueue& queue, const Localization& localization, const std::string& surfaceFolderUtf8) {
+    if (surfaceFolderUtf8.empty() || !Accept(action, queue, localization)) return false;
     if (action.AddScene(surfaceFolderUtf8).Ok()) return true;
-    queue.Post(ToastSeverity::Warning, "シーンを追加できませんでした");
+    queue.Post(ToastSeverity::Warning, localization.Text("scene.action.add_failed"));
     return false;
 }
 bool DeleteScene(LayoutPersistenceAction& action, ToastQueue& queue, const Localization& localization, int row) {
-    if (row < 0 || !Accept(action, queue)) return false;
+    if (row < 0 || !Accept(action, queue, localization)) return false;
     if (action.SceneViewModel().sceneCount <= 1) {
         queue.Post(ToastSeverity::Info, localization.Text("scene.delete.last_scene"));
         return false;
@@ -59,7 +59,7 @@ bool DeleteScene(LayoutPersistenceAction& action, ToastQueue& queue, const Local
     return true;
 }
 bool RestoreDeletedScene(LayoutPersistenceAction& action, ToastQueue& queue, const Localization& localization) {
-    if (!Accept(action, queue)) return false;
+    if (!Accept(action, queue, localization)) return false;
     const std::string name = action.DeletedSceneName();
     if (!action.RestoreDeletedScene()) {
         queue.Post(ToastSeverity::Warning, localization.Text("scene.restore.failed"));
@@ -68,7 +68,7 @@ bool RestoreDeletedScene(LayoutPersistenceAction& action, ToastQueue& queue, con
     queue.Post(ToastSeverity::Info, std::vformat(localization.Text("scene.restore.done"), std::make_format_args(name)));
     return true;
 }
-void ApplyEnvironment(LayoutPersistenceAction& action, ToastQueue& queue, int row, const std::string& envPlugin) {
-    if (row >= 0 && Accept(action, queue)) action.SetSceneEnvironment(static_cast<size_t>(row), envPlugin);
+void ApplyEnvironment(LayoutPersistenceAction& action, ToastQueue& queue, const Localization& localization, int row, const std::string& envPlugin) {
+    if (row >= 0 && Accept(action, queue, localization)) action.SetSceneEnvironment(static_cast<size_t>(row), envPlugin);
 }
 }

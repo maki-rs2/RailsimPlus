@@ -100,6 +100,11 @@ struct FrameLoopState {
     SceneCycleSmokeDriver sceneCycleSmoke;
     // --profile-frames: レイアウトを順に開いて、1本ごとに計測の区間を作る。
     ProfileRunDriver profileRun;
+    // --screen: 読込が落ち着いたら1回だけ入る(計測の進行役が動くときは進行役が入るので使わない)。
+    bool startupScreenPending = false;
+    // --train-view: 読込が落ち着いたあと、列車が出るまで待って1回だけ視点を切り替える。
+    bool startupTrainViewPending = false;
+    int startupTrainViewWaitFrames = 0;
 
     // F12の3Dだけスクリーンショット(撮影待ちの状態を持つ)。
     ScreenshotCapture screenshot;
@@ -127,8 +132,10 @@ struct FrameLoopState {
           frameProfiler(FrameProfilerOptions{s.cli.profile || s.cli.profileFrames > 0,
                                              UserSettings::ExecutableDirectory() / "profiles"}),
           switchFlipSmoke(switchFlipSmokeActive), sceneCycleSmoke(s.cli.sceneCycleSmokeSwitches),
-          profileRun(ProfileRunOptions{s.cli.profileFrames, s.cli.profileFromLoad, s.cli.profileMode},
+          profileRun(ProfileRunOptions{s.cli.profileFrames, s.cli.profileFromLoad, s.cli.startupScreen},
                      s.cli.openLayoutPaths),
+          startupScreenPending(s.cli.startupScreen.has_value() && s.cli.profileFrames <= 0),
+          startupTrainViewPending(s.cli.startupTrainView.has_value()),
           placementHeight(g.editor) {
         s.sceneRenderer.SetProfiling(frameProfiler.Enabled());
         // 操作する計測は、起動から終了までを1つの区間にする(起動するだけの計測は進行役が区間を作る)。
@@ -224,6 +231,8 @@ PhotoRenderInputs ResolvePhotoRender(FrameLoopState& loopState, FrameScratch& sc
 
 // App::Render の直後に毎回呼ぶ。測光の結果が読み戻せていれば、画面の輝度にして次の追従で使えるよう覚える。
 void CollectPhotoMeter(FrameLoopState& loopState);
+// --screen の画面への入場と、--profile-frames の進行(Syncの後に毎フレーム呼ぶ)。
+void TickStartupDrivers(FrameLoopState& loopState);
 
 // --- AppRuntimeFrameSim.cpp ---
 

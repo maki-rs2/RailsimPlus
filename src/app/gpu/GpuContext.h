@@ -7,6 +7,7 @@
 // 扱う。
 //
 #pragma once
+#include "BackBufferCaptureResult.h"
 
 #include <d3d12.h>
 #include <dxgi1_6.h>
@@ -49,6 +50,7 @@ constexpr float kViewerBackgroundNightSrgb[3] = {14.0f / 255.0f, 17.0f / 255.0f,
 
 // バックバッファ読み戻しを撮る時点。
 enum class BackBufferCaptureStage { AfterUi, SceneOnly };
+
 
 enum class UploadCompletion { Wait, NoWait };
 
@@ -147,12 +149,13 @@ public:
     // SceneOnlyの要求があり未記録なら、いまの時点(バックバッファはRENDER_TARGET状態)でコピーを記録する。
     void RecordSceneOnlyCaptureIfRequested(rs::rhi::CommandList commandList);
     bool TakeCapturedBackBuffer(std::vector<uint8_t>& outPixels, UINT& outWidth,
-                                UINT& outHeight, UINT& outRowPitch) const {
-        if (!captured_.valid) return false;
+                                UINT& outHeight, UINT& outRowPitch, BackBufferCaptureResult* result = nullptr) const {
+        if (result != nullptr) *result = captured_.result;
+        if (captured_.result.status != BackBufferCaptureStatus::Ready) return false;
         outPixels = captured_.pixels;
-        outWidth = captured_.width;
-        outHeight = captured_.height;
-        outRowPitch = captured_.rowPitch;
+        outWidth = captured_.result.width;
+        outHeight = captured_.result.height;
+        outRowPitch = captured_.result.rowPitch;
         return true;
     }
 
@@ -277,11 +280,8 @@ private:
     ComPtr<rs::rhi::GpuResource> captureBuf_;
     rs::rhi::GpuPlacedFootprint captureLayout_ = {};
     struct CapturedFrame {
-        bool                 valid = false;
+        BackBufferCaptureResult result;
         std::vector<uint8_t> pixels; // RGBA8、rowPitch詰め(パディング込み)
-        UINT                 width = 0;
-        UINT                 height = 0;
-        UINT                 rowPitch = 0;
     } captured_;
 };
 

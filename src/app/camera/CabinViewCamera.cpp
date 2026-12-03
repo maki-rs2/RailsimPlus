@@ -152,6 +152,12 @@ bool CabinViewCamera::OnLeftDown(int x, int y, bool shiftDown) {
     return true;
 }
 
+void CabinViewCamera::CancelDrags() {
+    rotating_ = false;
+    heightPressed_ = false;
+    heightDragging_ = false;
+}
+
 void CabinViewCamera::OnLeftUp() {
     heightPressed_ = false;
     heightDragging_ = false;

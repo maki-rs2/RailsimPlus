@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <utility>
+#include <unordered_map>
+#include "../../world/alignment/TrackGraph.h"
 
 namespace rs::app::workspace {
 namespace {
@@ -14,6 +16,55 @@ bool IsOnScreen(const ClipPoint& clip) {
 }
 
 } // namespace
+
+std::vector<DiaCardCandidate> GroupDiaStationCards(std::vector<DiaCardCandidate> candidates,
+                                                  const rs::world::TrackGraph& graph,
+                                                  const rs::world::Guid& expandedStation) {
+    struct Group { ClipPoint center{0.0, 0.0, 1.0}; std::size_t anchors = 0; std::size_t count = 0; };
+    std::unordered_map<rs::world::Guid, Group, rs::world::GuidHash> groups;
+    for (const rs::world::StationInfo& station : graph.stations) groups.try_emplace(station.id);
+    for (const rs::world::PlatformStopInfo& platform : graph.platforms) {
+        const auto group = groups.find(platform.stationId);
+        if (group != groups.end()) ++group->second.count;
+    }
+    for (const DiaCardCandidate& card : candidates) {
+        const auto group = groups.find(card.stationId);
+        if (group == groups.end() || card.clip.w <= kClipFrontMinW) continue;
+        group->second.center.x += card.clip.x / card.clip.w;
+        group->second.center.y += card.clip.y / card.clip.w;
+        ++group->second.anchors;
+    }
+    std::erase_if(candidates, [&](const DiaCardCandidate& card) {
+        return groups.contains(card.stationId) && card.stationId != expandedStation;
+    });
+    for (const rs::world::StationInfo& station : graph.stations) {
+        const Group& group = groups.at(station.id);
+        if (group.anchors == 0) continue;
+        const double count = static_cast<double>(group.anchors);
+        candidates.push_back({DiaCardKind::Station, station.id, station.name, station.id == expandedStation,
+                              {group.center.x / count, group.center.y / count, 1.0}, station.id, group.count});
+    }
+    return candidates;
+}
+
+bool DiaCardSelection::OpenStation(const rs::world::Guid& station) {
+    if (expandedStation == station) return false;
+    expandedStation = station;
+    stationExpansionSeconds = 0.0;
+    platforms.clear();
+    return true;
+}
+
+bool DiaCardSelection::CloseStation() {
+    if (expandedStation == rs::world::NilGuid()) return false;
+    expandedStation = rs::world::NilGuid();
+    stationExpansionSeconds = 0.0;
+    return true;
+}
+
+double DiaCardSelection::StationExpansion(double durationSeconds) const {
+    return durationSeconds > 0.0 ? std::clamp(stationExpansionSeconds / durationSeconds, 0.0, 1.0) : 1.0;
+}
 
 std::vector<DiaCardCandidate> ChooseVisibleDiaCards(std::vector<DiaCardCandidate> candidates, std::size_t maxCount) {
     std::erase_if(candidates, [](const DiaCardCandidate& candidate) { return !IsOnScreen(candidate.clip); });

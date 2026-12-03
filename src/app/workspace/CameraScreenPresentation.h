@@ -59,6 +59,8 @@ struct CameraScreenPresentation {
     std::vector<CameraScreenResolution> resolutions_;
     int resolution_ = -1;
     CameraFinderRect finder_;
+    // 撮影情報の数字の行の上端(数字を置く範囲の上端からのpx)。枠の下端と操作説明の上端の真ん中に合わせる。
+    double readoutTop_ = 0.0;
     std::vector<CameraFinderRect> masks_;
     void RequestPhoto();
     bool BeginPhotoCapture(bool otherCaptureRequested);

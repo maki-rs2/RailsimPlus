@@ -9,6 +9,7 @@
 #include <spdlog/spdlog.h>
 
 #include "AppRuntime.h"
+#include "../action/ErrorDetail.h"
 #include "StartupFailureDialog.h"
 #include "../plugin_session/StartupAssetLoad.h"
 #include "../scene/SceneSceneryPicker.h"
@@ -154,6 +155,12 @@ void TickOpenedPlugin(AppRuntimeGlobals& globals, AppRuntimeState& state) {
             state.sceneRenderer.IsEntityPlacementFailed(opened.entityId)) {
             spdlog::warn("[plugin] 開いたプラグインを情景スロットに載せられませんでした: {}", opened.folderUtf8);
             opened.failureReported = true;
+            ToastQueue* const toasts = state.rmlUiIntegration.Toasts();
+            if (toasts == nullptr) return;
+            ToastPostOptions options;
+            options.key = "plugin.open_failed";
+            options.detail = FormatErrorDetail({{}, {}, 0, opened.folderUtf8, "error.plugin.placement_failed"}, state.localization);
+            toasts->UpsertKeyed(ToastSeverity::Error, state.localization.Text("plugin.open_failed"), std::move(options));
         }
         return;
     }

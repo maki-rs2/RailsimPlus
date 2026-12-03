@@ -7,6 +7,7 @@
     <link type="text/rcss" href="viewer.rcss" />
     <link type="text/template" href="../workspace/plugin_switch_list.rml" />
     <link type="text/template" href="../workspace/loading_layer.rml" />
+    <link type="text/template" href="../workspace/toast_layer.rml" />
 </head>
 <body data-model="viewer">
 <!-- プラグインビューアー(起動引数にPI定義のtxtを渡したときの画面)。ウィンドウは2枚。
@@ -15,53 +16,52 @@
 
 <!-- 1枚目: プラグインスイッチ。ワークスペースのプラグイン設定パネルと同じ部品(plugin_switch_list.rml)。
      スイッチが無いプラグインでは出さない。 -->
-<div class="float-window float-window-translucent viewer-switches-window" data-if="pluginSwitchRows.size > 0">
-    <handle class="float-window-titlebar" move_target="#parent" edge_margin="0dp">プラグインスイッチ</handle>
+<div class="float-window float-window-sized float-window-translucent viewer-switches-window" data-if="pluginSwitchRows.size > 0">
+    <handle class="float-window-titlebar" move_target="#parent" edge_margin="0dp">{{ lang | t('viewer.switches.title') }}</handle>
     <div class="float-window-body plugin-switch-list">
         <template src="plugin-switch-list" />
     </div>
-    <handle class="float-window-resize-handle" size_target="#parent" edge_margin="0dp"></handle>
 </div>
 
 <!-- 2枚目: それ以外(プラグイン情報・ライト・システムスイッチ)。読込が終わるまでは出さない。 -->
-<div class="float-window float-window-translucent viewer-settings-window" data-if="viewerLoaded">
-    <handle class="float-window-titlebar" move_target="#parent" edge_margin="0dp">ビューアー設定</handle>
-    <div class="float-window-body viewer-settings-body">
+<div class="float-window float-window-sized float-window-translucent viewer-settings-window" data-if="viewerLoaded">
+    <handle class="float-window-titlebar" move_target="#parent" edge_margin="0dp">{{ lang | t('viewer.settings.title') }}</handle>
+    <div class="float-window-body">
         <div class="form-row">
-            <div class="form-label">プラグイン</div>
+            <div class="form-label">{{ lang | t('viewer.info.plugin') }}</div>
             <div>{{ viewerPluginName }}</div>
         </div>
         <div class="form-row">
-            <div class="form-label">種別</div>
+            <div class="form-label">{{ lang | t('viewer.info.type') }}</div>
             <div>{{ viewerTypeName }}</div>
         </div>
         <div class="form-row">
-            <div class="form-label">作者</div>
+            <div class="form-label">{{ lang | t('viewer.info.author') }}</div>
             <div>{{ viewerAuthor }}</div>
         </div>
         <div class="form-row">
-            <div class="form-label">パーツ数</div>
+            <div class="form-label">{{ lang | t('viewer.info.part_count') }}</div>
             <div>{{ viewerPartCount }}</div>
         </div>
         <div class="form-row">
-            <div class="form-label">欠けたファイル</div>
+            <div class="form-label">{{ lang | t('viewer.info.missing_files') }}</div>
             <div>{{ viewerMissingFiles }}</div>
         </div>
 
         <div class="form-row">
-            <div class="form-label">ライト</div>
+            <div class="form-label">{{ lang | t('viewer.settings.lights') }}</div>
             <div class="segmented compact">
                 <div class="segment-indicator"></div>
-                <div class="segment" data-class-selected="viewerLightOn" data-event-click="viewer_set_light(1)"><span>ON(昼)</span></div>
-                <div class="segment" data-class-selected="!viewerLightOn" data-event-click="viewer_set_light(0)"><span>OFF(夜)</span></div>
+                <div class="segment" data-class-selected="viewerLightOn" data-event-click="viewer_set_light(1)"><span>{{ lang | t('viewer.settings.lights_on') }}</span></div>
+                <div class="segment" data-class-selected="!viewerLightOn" data-event-click="viewer_set_light(0)"><span>{{ lang | t('viewer.settings.lights_off') }}</span></div>
             </div>
         </div>
 
-        <div class="tab-title form-section" data-if="viewerSystemRows.size > 0">システムスイッチ ({{ viewerSystemRows.size }})</div>
+        <div class="tab-title form-section" data-if="viewerSystemRows.size > 0">{{ lang | t('viewer.system_switches.title') }} ({{ viewerSystemRows.size }})</div>
         <div data-for="row, rowIndex : viewerSystemRows">
             <div class="form-row" data-if="row.kind == 'readonly'">
                 <div class="form-label">{{ row.name }}</div>
-                <div>{{ row.value }} (自動計算)</div>
+                <div>{{ row.value }} ({{ lang | t('viewer.system_switches.automatic') }})</div>
             </div>
             <div class="form-row" data-if="row.kind == 'checkbox'">
                 <div class="form-label">{{ row.name }}</div>
@@ -87,5 +87,6 @@
 <div class="loading-layer" data-if="loadingVisible">
     <template src="loading-layer" />
 </div>
+<template src="toast-layer" />
 </body>
 </rml>

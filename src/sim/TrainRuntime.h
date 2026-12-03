@@ -80,6 +80,7 @@ public:
     // 未配置のgroupIdを指定しても次回Tick時に無視されるだけで安全。
     void SetGroupTargetSpeed(TrainId trainId, double targetSpeedKmh);
     void SetGroupCurrentSpeed(TrainId trainId, double speedKmh);
+    void SeedPointSeekDecisions(TrainId trainId, rs::world::NodeSlotOverride decisions);
     double GroupTargetSpeedKmh(TrainId trainId) const;
     double GroupCurrentSpeedKmh(TrainId trainId) const;
     bool GroupLastTravelReversed(TrainId trainId) const;
@@ -173,6 +174,8 @@ public:
     std::vector<const TrainOccupiedPath*> AllOccupiedPaths() const;
 
     std::vector<TrainRuntimeSnapshot> Snapshot() const;
+    rs::world::PointRoutineCursorsSnapshot PointRoutineSnapshot() const;
+    void RestorePointRoutine(const rs::world::PointRoutineCursorsSnapshot& snapshot);
     // trainIdsに含まれる編成だけの走行状態(Sceneの削除の控え用)。
     std::vector<TrainRuntimeSnapshot> SnapshotOf(const std::vector<TrainId>& trainIds) const;
     void Restore(const std::vector<TrainRuntimeSnapshot>& snapshots);

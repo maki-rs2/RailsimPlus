@@ -19,7 +19,7 @@ std::vector<std::array<float, 3>> ResolveSessionEmissive(const SessionMaterialSt
         const rs::legacy_plugin::PartMaterialRuntime& material = runtimes[static_cast<std::size_t>(placement.partDefIndex)];
         if (material.Empty()) continue;
         for (const rs::legacy_plugin::MaterialApplyResult& result :
-             material.Apply(state.resolve, state.switchGeneration, state.dayAlpha)) {
+             material.ApplyCached(state.resolve, state.switchGeneration, state.dayAlpha)) {
             if (result.materialId < 0) continue;
             const std::size_t index = placement.matBase + static_cast<std::size_t>(result.materialId);
             if (index >= emissive.size()) continue;
@@ -29,28 +29,18 @@ std::vector<std::array<float, 3>> ResolveSessionEmissive(const SessionMaterialSt
     return emissive;
 }
 
-void AppendEmissiveSources(const std::vector<rs::render::EmissiveCluster>& clusters,
-                           const std::vector<std::array<float, 3>>& emissiveOfMaterial,
-                           const std::function<const rs::core::Mat4*(std::uint32_t partIndex)>& partWorld,
-                           std::vector<EmissiveSource>& out) {
-    for (std::size_t i = 0; i < clusters.size(); ++i) {
-        const rs::render::EmissiveCluster& cluster = clusters[i];
-        if (cluster.materialIndex >= emissiveOfMaterial.size()) continue;
-        const std::array<float, 3>& emissive = emissiveOfMaterial[cluster.materialIndex];
-        if (emissive[0] <= 0.0f && emissive[1] <= 0.0f && emissive[2] <= 0.0f) continue;
-        const rs::core::Mat4* world = partWorld(cluster.partIndex);
-        if (world == nullptr) continue;
-        EmissiveSource local;
-        local.clusterIndex = static_cast<std::uint32_t>(i);
-        local.position = rs::core::Vec3(cluster.center[0], cluster.center[1], cluster.center[2]);
-        local.normal = rs::core::Vec3(cluster.normal[0], cluster.normal[1], cluster.normal[2]);
-        local.halfU = rs::core::Vec3(cluster.halfU[0], cluster.halfU[1], cluster.halfU[2]);
-        local.halfV = rs::core::Vec3(cluster.halfV[0], cluster.halfV[1], cluster.halfV[2]);
-        EmissiveSource source = TransformEmissiveSource(local, *world);
-        const float scale = cluster.litFraction * cluster.area;
-        for (int c = 0; c < 3; ++c) source.radiance[c] = emissive[c] * cluster.color[c] * scale;
-        out.push_back(source);
-    }
+EmissiveSource MakeClusterEmissiveSource(const rs::render::EmissiveCluster& cluster, std::uint32_t clusterIndex,
+                                         const std::array<float, 3>& emissive, const rs::core::Mat4& world) {
+    EmissiveSource local;
+    local.clusterIndex = clusterIndex;
+    local.position = rs::core::Vec3(cluster.center[0], cluster.center[1], cluster.center[2]);
+    local.normal = rs::core::Vec3(cluster.normal[0], cluster.normal[1], cluster.normal[2]);
+    local.halfU = rs::core::Vec3(cluster.halfU[0], cluster.halfU[1], cluster.halfU[2]);
+    local.halfV = rs::core::Vec3(cluster.halfV[0], cluster.halfV[1], cluster.halfV[2]);
+    EmissiveSource source = TransformEmissiveSource(local, world);
+    const float scale = cluster.litFraction * cluster.area;
+    for (int c = 0; c < 3; ++c) source.radiance[c] = emissive[c] * cluster.color[c] * scale;
+    return source;
 }
 
 EmissiveSource TransformEmissiveSource(const EmissiveSource& source, const rs::core::Mat4& world) {

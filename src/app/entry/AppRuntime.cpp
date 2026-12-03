@@ -19,16 +19,19 @@
 #include <cstdlib>
 #include <filesystem>
 #include <format>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 
 #include <spdlog/spdlog.h>
 
 #include "../../platform/text/Encoding.h"
+#include "StartupFailureInjection.h"
 #include "../gpu/AppInit.h"
 #include "../../render/postprocess/TonemapMath.h"
 #include "../action/EditToolScope.h"
 #include "../action/RenderSettingsAction.h"
+#include "../action/ErrorDetail.h"
 
 namespace rs::app {
 
@@ -51,7 +54,9 @@ bool InitializeAppRuntime(AppRuntimeGlobals& globals, const AppCommandLine& cli,
     };
 
     // ウィンドウ生成(Win32メッセージポンプ・カメラ入力の委譲はMainWindowへ集約)。
-    if (!state.mainWindow.Create(globals.camera, viewerMode, 1280, 720)) {
+    const InjectedStartupFailure injected = ReadInjectedStartupFailure();
+    if (injected == InjectedStartupFailure::Window ||
+        !state.mainWindow.Create(globals.camera, viewerMode, 1280, 720, state.localization)) {
         if (!IsUnattendedRun(state.cli)) {
             const std::string code = std::to_string(state.mainWindow.CreateError());
             ShowStartupFailureDialog(state.localization,
@@ -65,11 +70,12 @@ bool InitializeAppRuntime(AppRuntimeGlobals& globals, const AppCommandLine& cli,
 
     // D3D12デバイス・スワップチェーン・描画パイプラインの初期化。
     const StartupClock::time_point tGfx0 = StartupClock::now();
-    if (!InitGraphics(globals.app, hwnd, state.mainWindow.Width(), state.mainWindow.Height(),
-                     viewerMode)) {
+    if (!InitGraphics(globals.app, hwnd, state.mainWindow.Width(), state.mainWindow.Height(), viewerMode) ||
+        injected == InjectedStartupFailure::Gpu) {
         if (!IsUnattendedRun(state.cli)) ShowGpuInitFailureDialog(state.localization, globals.app.Gpu().InitFailure());
         return false;
     }
+    if (injected == InjectedStartupFailure::Throw) throw std::runtime_error("RS_FAIL_STARTUP=throw");
     // プラグインビューワーモードは単体プラグイン表示のみで空背景が不要なため、
     // 空(SkyPass)を無効化する。
     globals.app.SetSkyEnabled(!viewerMode);
@@ -80,34 +86,26 @@ bool InitializeAppRuntime(AppRuntimeGlobals& globals, const AppCommandLine& cli,
     state.mainWindow.SetInputSource(&state.input);
     state.mainWindow.SetCabinViewCamera(&globals.cabinCamera);
     const double gfxMs = sinceMs(tGfx0);
-
     // RmlUi + DX12統合。読み込む文書の種類はRmlUiDocumentKindFor(AppCommandLine.h)が決める。
-    {
-        const rmlui::RmlUiDocumentKind kind = RmlUiDocumentKindFor(state.cli);
-        if (!state.rmlUiIntegration.Init(globals.app.Gpu(), hwnd, state.mainWindow.Width(),
-                                          state.mainWindow.Height(), kind, state.userSettings.uiTheme)) {
-            spdlog::error("[rmlui] RmlUiIntegration::Init()に失敗したため、RmlUiの画面を無効にします");
-        } else {
-            globals.app.SetRmlUiIntegration(&state.rmlUiIntegration);
-            state.mainWindow.SetRmlUiIntegration(&state.rmlUiIntegration);
-            state.rmlUiIntegration.SetUiSound(&state.uiSound);
-            if (state.cli.hideUi) state.rmlUiIntegration.ToggleUiHidden();
-            if (rs::app::rmlui::RmlUiViewerView* const viewerView = state.rmlUiIntegration.ViewerView()) {
-                viewerView->Attach(state.sceneRegistry, state.sceneRenderer, globals.editor, state.viewer,
-                                   [&state]() { return FindOpenedPluginSession(state); });
-            }
-        }
+    ErrorDetail failure;
+    if (!state.rmlUiIntegration.Init(globals.app.Gpu(), hwnd, state.mainWindow.Width(), state.mainWindow.Height(),
+                                     RmlUiDocumentKindFor(state.cli), state.userSettings.uiTheme, failure)) {
+        const std::string reason = FormatErrorDetail(failure, state.localization);
+        spdlog::error("[rmlui] UI を初期化できなかったため、起動を取りやめます: {}", reason);
+        if (!IsUnattendedRun(state.cli)) ShowStartupFailureDialog(state.localization, reason);
+        return false;
     }
-
-    // サウンド基盤:XAudio2を初期化する(BVE5互換列車音等の本実装は後続)。
+    globals.app.SetRmlUiIntegration(&state.rmlUiIntegration);
+    state.mainWindow.SetRmlUiIntegration(&state.rmlUiIntegration);
+    state.rmlUiIntegration.SetUiSound(&state.uiSound);
+    if (state.cli.hideUi) state.rmlUiIntegration.ToggleUiHidden();
+    state.rmlUiIntegration.AttachLocalization(state.localization);
+    if (rs::app::rmlui::RmlUiViewerView* const viewerView = state.rmlUiIntegration.ViewerView()) {
+        viewerView->Attach(state.sceneRegistry, state.sceneRenderer, globals.editor, state.viewer,
+                           [&state]() { return FindOpenedPluginSession(state); });
+    }
     const StartupClock::time_point tAudio0 = StartupClock::now();
-    state.audioEngine.SetOutputDeviceName(state.userSettings.audioOutputDeviceName);
-    state.audioEngine.SetUserMasterVolume(state.userSettings.audioMasterVolume);
-    state.audioEngine.SetUserTrainVolume(state.userSettings.audioTrainVolume);
-    state.audioEngine.SetUserEnvironmentVolume(state.userSettings.audioEnvironmentVolume);
-    state.audioEngine.SetUserEffectsVolume(state.userSettings.audioEffectsVolume);
-    state.audioEngine.Init();
-    state.uiSound.Load(state.audioEngine);
+    InitAudio(state);
     const double audioMs = sinceMs(tAudio0);
 
     // 起動時のCLI指定読込(--openplugin/--scene-instance-smoke/--scene-residency-smoke)。
@@ -153,7 +151,7 @@ bool InitializeAppRuntime(AppRuntimeGlobals& globals, const AppCommandLine& cli,
                                                      state.sceneRenderer, globals.gameClock,
                                                      globals.solarOverrides, state.userSettings,
                                                      state.layoutDocument, state.autoRecoveryRoot, state.modePanels.WarpAuthoring(), globals.cabinCamera,
-                                                     *state.activePreset});
+                                                     *state.activePreset, state.localization});
 
     // 復元の画面を出すときは、選ぶまでレイアウトを開かない(開くレイアウトが異常終了の原因かもしれないため)。
     if (!state.recoveryChoicePending) {
@@ -232,7 +230,7 @@ void RunOneFrame(AppRuntimeGlobals& globals, AppRuntimeState& state, FrameLoopSt
                                  state.rmlUiIntegration.IsConfirmDialogOpen()));
     // プラグインビューアーの2枚のウィンドウへ、開いているプラグインの値を渡す。
     if (rmlui::RmlUiViewerView* const viewerView = state.rmlUiIntegration.ViewerView()) {
-        viewerView->Refresh(state.openedPlugin.entityId);
+        viewerView->Refresh(state.openedPlugin.entityId, loopState.deltaSeconds);
     }
     // ワークスペース(--rmlui-workspace)の画面状態と編集ツールをつなぐ。Escの受け持ちは
     // ここ(WorkspaceBack)の1か所で、編集ツール側はEditorCancelを読まない

@@ -13,6 +13,8 @@
 #include <RmlUi/Core/Core.h>
 
 #include "RmlUiDataEventArgs.h"
+#include "RmlUiUpdateVariable.h"
+#include "../locale/Localization.h"
 #include "../../platform/file/ShellFileTypes.h"
 #include "../../platform/text/AsciiCase.h"
 #include "../../platform/text/SearchTerms.h"
@@ -43,9 +45,9 @@ struct LayoutFilesModel {
 namespace {
 
 constexpr const char* kNameInputId = "layout-file-name-input";
-constexpr const char* kTitleLoad = "ロード";
-constexpr const char* kTitleSaveAs = "名前を付けて保存";
-constexpr const char* kPickerTitle = "レイアウトを開く";
+constexpr const char* kTitleLoad = "workspace.menu.load";
+constexpr const char* kTitleSaveAs = "workspace.menu.save_as";
+constexpr const char* kPickerTitle = "workspace.layout_files.open_title";
 constexpr const char* kTabOwn = "own";
 constexpr const char* kTabRs2 = "rs2";
 constexpr const char* kScrollSelector = ".layout-files-scroll";
@@ -68,6 +70,10 @@ Rml::Vector<LayoutFileCardModel> ToCards(const std::vector<LayoutFileEntry>& ent
 
 RmlUiLayoutFilesView::RmlUiLayoutFilesView() : model_(std::make_unique<LayoutFilesModel>()) {}
 RmlUiLayoutFilesView::~RmlUiLayoutFilesView() = default;
+
+void RmlUiLayoutFilesView::AttachLocalization(const Localization& localization) {
+    localization_ = &localization;
+}
 
 void RmlUiLayoutFilesView::RegisterModel(Rml::DataModelConstructor& constructor) {
     if (Rml::StructHandle<LayoutFileCardModel> handle = constructor.RegisterStruct<LayoutFileCardModel>()) {
@@ -150,7 +156,7 @@ void RmlUiLayoutFilesView::SetContent(LayoutFilesMode mode, std::vector<LayoutFi
     for (const std::vector<LayoutFileEntry>* entries : {&recent_, &folder_}) {
         for (const LayoutFileEntry& entry : *entries) thumbnailLoader_.Post({imageGeneration_, entry.pathUtf8});
     }
-    model_->title = mode == LayoutFilesMode::SaveAs ? kTitleSaveAs : kTitleLoad;
+    RefreshTitle();
     model_->saveMode = mode == LayoutFilesMode::SaveAs;
     RebuildCards();
     RebuildRs2Cards();
@@ -160,6 +166,7 @@ void RmlUiLayoutFilesView::SetContent(LayoutFilesMode mode, std::vector<LayoutFi
 }
 
 void RmlUiLayoutFilesView::Refresh(Rml::ElementDocument& document) {
+    RefreshTitle();
     // 画面を閉じても、見えなくなった入力欄にフォーカスが残ると、キー入力がずっと文字入力として扱われ、
     // ビューポートのショートカット(Scene切替など)が止まる。見えなくなったらフォーカスを外す。
     if (Rml::Context* const context = document.GetContext()) {
@@ -258,7 +265,15 @@ void RmlUiLayoutFilesView::RebuildCards() {
 }
 
 void RmlUiLayoutFilesView::OnOpenOther() {
-    picker_.StartOpenFile(ownerWindow_, kPickerTitle, rs::platform_file::kLayoutFileType); // 開いている間は何もしない(ボタンも無効)
+    if (localization_ == nullptr) return;
+    picker_.StartOpenFile(ownerWindow_, localization_->Text(kPickerTitle),
+                          {localization_->Text("file_type.layout"), rs::platform_file::kLayoutFilePattern}); // 開いている間は何もしない(ボタンも無効)
+}
+
+void RmlUiLayoutFilesView::RefreshTitle() {
+    if (localization_ == nullptr || !modelHandle_) return;
+    UpdateVariable(modelHandle_, "layoutFilesTitle", model_->title,
+                   localization_->Text(mode_ == LayoutFilesMode::SaveAs ? kTitleSaveAs : kTitleLoad));
 }
 
 std::optional<LayoutFilesCommand> RmlUiLayoutFilesView::TakeCommand() {

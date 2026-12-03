@@ -323,7 +323,7 @@ Rs2Layout ParseRs2Layout(const rs::legacy_pi::PiDocument& doc, std::vector<rs::c
             layout.time = ParseTime(n);
         } else if (!IsKnownIgnoredTopLevelBlock(n.name)) {
             ++layout.unknownBlockCount;
-            warnings.push_back({"未対応の項目があります", n.name, false});
+            warnings.push_back({"layout.warning.rs2.unsupported_item", n.name, false});
         }
     }
 
@@ -337,7 +337,7 @@ Rs2Layout ParseRs2Layout(const rs::legacy_pi::PiDocument& doc, std::vector<rs::c
         layout.railSimVersion = GetString(*header, "RailSimVersion");
         layout.datafileType = GetString(*header, "DatafileType");
     } else {
-        warnings.push_back({"ファイルの先頭部分が欠けています", "DatafileHeader", false});
+        warnings.push_back({"layout.warning.file.missing_header", "DatafileHeader", false});
     }
 
     if (sceneList) {
@@ -350,12 +350,12 @@ Rs2Layout ParseRs2Layout(const rs::legacy_pi::PiDocument& doc, std::vector<rs::c
                     b.name != "PoleList" && b.name != "PierList" &&
                     b.name != "LineList" && b.name != "Camera") {
                     ++layout.unknownBlockCount;
-                    warnings.push_back({"シーンに未対応の項目があります", b.name, false});
+                    warnings.push_back({"layout.warning.rs2.unsupported_scene_item", b.name, false});
                 }
             }
         }
     } else {
-        warnings.push_back({"シーンの一覧がありません", "SceneList", false});
+        warnings.push_back({"layout.warning.rs2.missing_scene_list", "SceneList", false});
     }
 
     // 全Sceneパース後に、WarpのAddress集合を使ってRailConnectorスロットへwarp印を付ける

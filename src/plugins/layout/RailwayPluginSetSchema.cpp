@@ -20,9 +20,9 @@ RailwayPluginSetDef ParseRailwayPluginSet(const rs::legacy_pi::PiDocument& doc,
         if (n.name == "DatafileHeader") header = &n;
         else if (n.name == "RailwayPluginSet") set = &n;
     }
-    if (!header) warnings.push_back({"ファイルの先頭部分が欠けています", "DatafileHeader", false});
+    if (!header) warnings.push_back({"layout.warning.file.missing_header", "DatafileHeader", false});
     if (!set) {
-        warnings.push_back({"敷設プラグインセットの定義がありません", "RailwayPluginSet", false});
+        warnings.push_back({"layout.warning.template.missing_laying_definition", "RailwayPluginSet", false});
         return out;
     }
 

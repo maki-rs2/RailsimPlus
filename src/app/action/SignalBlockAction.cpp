@@ -1,4 +1,5 @@
 #include "SignalBlockAction.h"
+#include "../locale/Localization.h"
 
 #include "../../world/alignment/NumberedName.h"
 #include "../../world/alignment/SpeedSignalRegistry.h"
@@ -23,39 +24,39 @@ rs::world::Guid OwnerBlockToPlace(std::span<const rs::editor::SpeedSignalOwnerCa
     return candidates.size() == 1 ? candidates.front().block : rs::world::NilGuid();
 }
 
-std::string NextBlockName(const rs::world::TrackGraph& graph) {
+std::string NextBlockName(const rs::world::TrackGraph& graph, const Localization& localization) {
     std::unordered_set<std::string> used;
     for (const rs::world::Block& block : graph.blocks) used.insert(block.name);
-    return rs::world::NextNumberedName("閉塞 ", used);
+    return rs::world::NextNumberedNameFromPattern(localization.Text("signal.block.default_name"), used);
 }
 
 } // namespace
 
-const char* SpeedSignalPlacementText(rs::world::SpeedSignalPlacementError error) {
+std::string SpeedSignalPlacementText(rs::world::SpeedSignalPlacementError error, const Localization& localization) {
     switch (error) {
     case rs::world::SpeedSignalPlacementError::None:
         return "";
     case rs::world::SpeedSignalPlacementError::NoBlock:
-        return "この位置を含む閉塞がありません";
+        return localization.Text("signal.placement.no_block");
     case rs::world::SpeedSignalPlacementError::SameDirectionExists:
-        return "この閉塞には同じ向きの信号が既にあります";
+        return localization.Text("signal.placement.same_direction");
     case rs::world::SpeedSignalPlacementError::BlockFull:
-        return "この閉塞の信号は上下で2個までです";
+        return localization.Text("signal.placement.block_full");
     }
     return "";
 }
 
 std::string SignalAspectDisplayText(const rs::sim::SignalAspectRuntime& runtime,
-                                    const rs::world::SpeedSignal& signal) {
+                                    const rs::world::SpeedSignal& signal, const Localization& localization) {
     const rs::sim::SignalDisplay display = rs::sim::ResolveSignalDisplay(&runtime, signal);
-    if (!display.speedKmh.has_value()) return "現示: 制限なし";
-    const std::string speedText = "(" + std::to_string(*display.speedKmh) + " km/h)";
-    if (!display.stage.has_value()) return "現示: 最上段" + speedText;
+    if (!display.speedKmh.has_value()) return localization.Text("signal.aspect.unlimited");
+    const std::string speed = std::to_string(*display.speedKmh);
+    if (!display.stage.has_value()) return ExpandLocalizedText(localization.Text("signal.aspect.top_stage"), {{"{speed}", speed}});
     // 強制Rの切り替えは次のtickで現示へ反映されるので、速度は0と決めて出す。
-    if (runtime.IsForcedRed(signal.guid)) return "現示: 強制R(0 km/h)";
+    if (runtime.IsForcedRed(signal.guid)) return localization.Text("signal.aspect.forced_red");
     const rs::sim::SignalAspectState* state = runtime.Find(signal.guid);
-    if (state != nullptr && !state->occupants.empty()) return "現示: 在線中" + speedText;
-    return "現示: 段" + std::to_string(*display.stage) + speedText;
+    if (state != nullptr && !state->occupants.empty()) return ExpandLocalizedText(localization.Text("signal.aspect.occupied"), {{"{speed}", speed}});
+    return ExpandLocalizedText(localization.Text("signal.aspect.stage"), {{"{stage}", std::to_string(*display.stage)}, {"{speed}", speed}});
 }
 
 SignalBlockAction::SignalBlockAction(rs::editor::Editor& editor, ISignalSidecarSource& sidecarSource,
@@ -80,11 +81,11 @@ bool SignalBlockAction::BlockCreateAnchor(rs::world::Guid& outEdge, double& outS
     return false;
 }
 
-bool SignalBlockAction::CreateBlockFromSelection() {
+bool SignalBlockAction::CreateBlockFromSelection(const Localization& localization) {
     if (!CanCreateBlockFromSelection()) return false;
     rs::world::Block block;
     block.guid = rs::world::GenerateGuid();
-    block.name = NextBlockName(editor_.graph);
+    block.name = NextBlockName(editor_.graph, localization);
     for (const rs::world::Guid& edge : editor_.SelectedEdges()) {
         const std::unordered_map<rs::world::Guid, rs::world::TrackEdge, rs::world::GuidHash>::const_iterator it =
             editor_.graph.edges.find(edge);
@@ -147,12 +148,12 @@ std::string SignalBlockAction::SelectSignalPlugin(const std::string& folderUtf8)
 }
 
 
-const char* SpeedSignalKindText(rs::world::SpeedSignalKind kind) {
+std::string SpeedSignalKindText(rs::world::SpeedSignalKind kind, const Localization& localization) {
     switch (kind) {
-    case rs::world::SpeedSignalKind::Main: return "主信号";
-    case rs::world::SpeedSignalKind::Relay: return "中継信号";
-    case rs::world::SpeedSignalKind::Distant: return "遠方信号";
-    case rs::world::SpeedSignalKind::Shunting: return "入換信号";
+    case rs::world::SpeedSignalKind::Main: return localization.Text("signal.kind.main");
+    case rs::world::SpeedSignalKind::Relay: return localization.Text("signal.kind.relay");
+    case rs::world::SpeedSignalKind::Distant: return localization.Text("signal.kind.distant");
+    case rs::world::SpeedSignalKind::Shunting: return localization.Text("signal.kind.shunting");
     }
     return "";
 }
@@ -264,7 +265,7 @@ SignalPlaceOutcome SignalBlockAction::PlaceSpeedSignalAt(const rs::world::Guid& 
     return outcome;
 }
 
-SignalBlockViewModel::SignalRow SignalBlockAction::SignalRow(const rs::world::SpeedSignal& signal) const {
+SignalBlockViewModel::SignalRow SignalBlockAction::SignalRow(const rs::world::SpeedSignal& signal, const Localization& localization) const {
     SignalBlockViewModel::SignalRow row;
     row.guid = signal.guid;
     row.direction = signal.direction;
@@ -279,17 +280,17 @@ SignalBlockViewModel::SignalRow SignalBlockAction::SignalRow(const rs::world::Sp
     }
     row.forcedRed = aspectSource_.Aspects().IsForcedRed(signal.guid);
     row.entryPermitted = aspectSource_.Aspects().IsEntryPermitted(signal.guid);
-    row.aspectText = SignalAspectDisplayText(aspectSource_.Aspects(), signal);
+    row.aspectText = SignalAspectDisplayText(aspectSource_.Aspects(), signal, localization);
     return row;
 }
 
-SignalBlockViewModel SignalBlockAction::ViewModel() const {
+SignalBlockViewModel SignalBlockAction::ViewModel(const Localization& localization) const {
     SignalBlockViewModel viewModel;
     if (editor_.speedSignalPending) {
         const rs::editor::SpeedSignalHover& pending = *editor_.speedSignalPending;
         viewModel.candidateAnchor = workspace::RailLabelAnchor{pending.edge, pending.s};
         for (const rs::editor::SpeedSignalOwnerCandidate& candidate : pending.candidates) {
-            viewModel.ownerCandidates.push_back({candidate.block, SpeedSignalPlacementText(candidate.error)});
+            viewModel.ownerCandidates.push_back({candidate.block, SpeedSignalPlacementText(candidate.error, localization)});
         }
     }
     viewModel.armedAction = editor_.signalBlockArmedAction;
@@ -301,12 +302,12 @@ SignalBlockViewModel SignalBlockAction::ViewModel() const {
         viewModel.selectedBlock.edgeCount = block->edges.size();
         for (const rs::world::SpeedSignal* signal :
              rs::world::SpeedSignalsOfBlock(editor_.graph, *block)) {
-            viewModel.selectedBlock.signals.push_back(SignalRow(*signal));
+            viewModel.selectedBlock.signals.push_back(SignalRow(*signal, localization));
         }
     }
     for (const rs::world::SpeedSignal& signal : editor_.graph.speedSignals) {
         if (!rs::world::IsBlockBoundarySignal(signal.kind)) {
-            viewModel.displayOnlySignals.push_back(SignalRow(signal));
+            viewModel.displayOnlySignals.push_back(SignalRow(signal, localization));
         }
     }
     viewModel.signalPluginFolder = editor_.signalPluginFolder;
@@ -315,9 +316,9 @@ SignalBlockViewModel SignalBlockAction::ViewModel() const {
     const rs::editor::SpeedSignalHover& hover = editor_.speedSignalHover;
     if (editor_.signalBlockArmedAction == rs::editor::SignalBlockArmedAction::PlaceSpeedSignal) {
         if (editor_.signalPluginFolder.empty()) {
-            viewModel.placeBlockedMessage = kSignalPluginNotSelectedText;
+            viewModel.placeBlockedMessage = localization.Text(kSignalPluginNotSelectedText);
         } else if (hover.hasTarget) {
-            viewModel.placeBlockedMessage = SpeedSignalPlacementText(hover.error);
+            viewModel.placeBlockedMessage = SpeedSignalPlacementText(hover.error, localization);
         }
     }
     return viewModel;

@@ -34,6 +34,9 @@ public:
     void SetUiCapture(bool pointerCaptured, bool keyboardCaptured);
     void SetContextActive(InputContext context, bool active);
     bool ContextActive(InputContext context) const { return activeContexts_[static_cast<std::size_t>(context)]; }
+    // 無効にした操作は、割当のキーを押しても Held・Triggered に出てこない(設定で使わない操作に使う)。
+    void SetActionEnabled(InputAction action, bool enabled) { enabledActions_[magic_enum::enum_index(action).value()] = enabled; }
+    bool ActionEnabled(InputAction action) const { return enabledActions_[magic_enum::enum_index(action).value()]; }
     bool AllowsKeyboard(InputContext context) const;
     bool AllowsPointer(InputContext context) const;
     PointerButton ButtonFor(PointerAction action) const { return *GetPointerBinding(action).button; }
@@ -73,6 +76,11 @@ private:
         std::array<bool, magic_enum::enum_count<InputContext>()> contexts{};
         contexts.fill(true);
         return contexts;
+    }();
+    std::array<bool, magic_enum::enum_count<InputAction>()> enabledActions_ = [] {
+        std::array<bool, magic_enum::enum_count<InputAction>()> actions{};
+        actions.fill(true);
+        return actions;
     }();
     std::array<bool, static_cast<size_t>(InputKey::Count)> keys_{};
     std::array<bool, static_cast<size_t>(InputKey::Count)> keyPressed_{};

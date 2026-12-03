@@ -18,6 +18,7 @@ struct StartupMarkerOutcome {
     bool exitProcess = false;
     // 前回の更新が失敗して前の版に戻っていた。
     bool rolledBackNotice = false;
+    UpdateResult result;
 };
 
 // 起動の一番最初(GPU初期化より前)に、GUI起動のときだけ呼ぶ。マーカーの状態に従う。

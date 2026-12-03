@@ -31,7 +31,8 @@ bool IsInsideRoot(const std::filesystem::path& relative) {
 // ルート外の警告は参照文字列ごとに1回だけ出す。
 void TransformOneReference(nlohmann::json& slot, const std::vector<std::string>& rootsUtf8,
                            bool resolving, std::set<std::string>& warnedUtf8,
-                           const PluginPathCanonicalizer& canonicalize) {
+                           const PluginPathCanonicalizer& canonicalize,
+                           PluginReferenceSaveWarnings* saveWarnings) {
     if (!slot.is_string()) return;
     const std::string original = slot.get<std::string>();
     // 空参照(プラグイン無しの架線専用アンカー等)はそのまま保存し、ルート外警告の対象外。
@@ -43,30 +44,35 @@ void TransformOneReference(nlohmann::json& slot, const std::vector<std::string>&
         slot = (resolving && canonicalize) ? canonicalize(transformed) : transformed;
         return;
     }
-    if (!resolving && warnedUtf8.insert(original).second) {
+    if (!resolving && Utf8Path(original).is_absolute() && warnedUtf8.insert(original).second) {
         spdlog::warn("[plugin_root] プラグイン'{}'は登録済みのルートの外にあるため、絶対パスで保存します", original);
+        if (saveWarnings != nullptr) {
+            if (saveWarnings->count == 0) saveWarnings->firstPathUtf8 = original;
+            ++saveWarnings->count;
+        }
     }
 }
 
 void TransformPluginReferences(nlohmann::json& value, const std::vector<std::string>& rootsUtf8,
                                bool resolving, std::set<std::string>& warnedUtf8,
-                               const PluginPathCanonicalizer& canonicalize) {
+                               const PluginPathCanonicalizer& canonicalize,
+                               PluginReferenceSaveWarnings* saveWarnings) {
     if (value.is_object()) {
         for (nlohmann::json::iterator item = value.begin(); item != value.end(); ++item) {
             if (item.key() == "plugin" && item.value().is_string()) {
-                TransformOneReference(item.value(), rootsUtf8, resolving, warnedUtf8, canonicalize);
+                TransformOneReference(item.value(), rootsUtf8, resolving, warnedUtf8, canonicalize, saveWarnings);
             } else if ((item.key() == "plugins" || item.key() == "defaultPlugins") &&
                        item.value().is_array()) {
                 for (nlohmann::json& folder : item.value()) {
-                    TransformOneReference(folder, rootsUtf8, resolving, warnedUtf8, canonicalize);
+                    TransformOneReference(folder, rootsUtf8, resolving, warnedUtf8, canonicalize, saveWarnings);
                 }
             } else {
-                TransformPluginReferences(item.value(), rootsUtf8, resolving, warnedUtf8, canonicalize);
+                TransformPluginReferences(item.value(), rootsUtf8, resolving, warnedUtf8, canonicalize, saveWarnings);
             }
         }
     } else if (value.is_array()) {
         for (nlohmann::json& item : value) {
-            TransformPluginReferences(item, rootsUtf8, resolving, warnedUtf8, canonicalize);
+            TransformPluginReferences(item, rootsUtf8, resolving, warnedUtf8, canonicalize, saveWarnings);
         }
     }
 }
@@ -133,17 +139,19 @@ std::vector<std::string> BuildPluginRootCandidates(const std::string& derivedRoo
     return candidates;
 }
 
-void RelativizeLayoutPluginReferences(nlohmann::json& document,
-                                     const std::vector<std::string>& rootsUtf8) {
+PluginReferenceSaveWarnings RelativizeLayoutPluginReferences(nlohmann::json& document,
+                                                              const std::vector<std::string>& rootsUtf8) {
     std::set<std::string> warnedUtf8;
-    TransformPluginReferences(document, rootsUtf8, false, warnedUtf8, {});
+    PluginReferenceSaveWarnings warnings;
+    TransformPluginReferences(document, rootsUtf8, false, warnedUtf8, {}, &warnings);
+    return warnings;
 }
 
 void ResolveLayoutPluginReferences(nlohmann::json& document,
                                    const std::vector<std::string>& rootsUtf8,
                                    const PluginPathCanonicalizer& canonicalize) {
     std::set<std::string> warnedUtf8;
-    TransformPluginReferences(document, rootsUtf8, true, warnedUtf8, canonicalize);
+    TransformPluginReferences(document, rootsUtf8, true, warnedUtf8, canonicalize, nullptr);
 }
 
 }  // namespace rs::app

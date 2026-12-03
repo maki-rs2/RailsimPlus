@@ -74,19 +74,19 @@ std::string WideToBytes(const std::wstring& wide, const char* to) {
 
 } // namespace
 
-std::wstring Cp932ToWide(const std::string& sjis) {
+std::wstring Cp932ToWide(const std::string& sjis, EncodingFailure*) {
     return BytesToWide(sjis, "CP932");
 }
 
-std::string WideToCp932(const std::wstring& wide) {
+std::string WideToCp932(const std::wstring& wide, EncodingFailure*) {
     return WideToBytes(wide, "CP932");
 }
 
-std::wstring Utf8ToWide(const std::string& utf8) {
+std::wstring Utf8ToWide(const std::string& utf8, EncodingFailure*) {
     return BytesToWide(utf8, "UTF-8");
 }
 
-std::string WideToUtf8(const std::wstring& wide) {
+std::string WideToUtf8(const std::wstring& wide, EncodingFailure*) {
     return WideToBytes(wide, "UTF-8");
 }
 

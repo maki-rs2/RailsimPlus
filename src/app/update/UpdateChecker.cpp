@@ -13,6 +13,7 @@
 #include "../../core/ConfigJson.h"
 #include "../../platform/text/AsciiCase.h"
 #include "../settings/UserSettings.h"
+#include "../../platform/file/ErrorCode.h"
 #ifdef _WIN32
 #include "../../platform/net/HttpGet.h"
 #endif
@@ -171,7 +172,7 @@ bool UpdateChecker::Request(UserSettingsData& settings, bool manual) {
     }
     state_ = UpdateCheckState::Checking;
     settings.lastUpdateCheckTime = now;
-    SaveUserSettingsOrWarn(settings, "ユーザー設定の保存に失敗しました(更新確認の時刻)");
+    SaveUserSettingsOrWarn(settings, "update_check_time");
     return true;
 #else
     return false;
@@ -193,9 +194,16 @@ std::string UpdateChecker::DownloadUrl() const {
 
 void UpdateChecker::OpenDownloadPage() const {
 #ifdef _WIN32
-    if (state_ == UpdateCheckState::Available && !rs::platform_net::OpenHttpsUrl(DownloadUrl())) {
+    std::uint32_t error = 0;
+    if (state_ == UpdateCheckState::Available && !rs::platform_net::OpenHttpsUrl(DownloadUrl(), &error)) {
         spdlog::warn("[update] ダウンロードページを開けませんでした");
+        downloadPageFailure_ = ErrorDetail{"error.operation.browser", DownloadUrl(),
+            rs::platform_file::HResultFromWin32(static_cast<int>(error)), "ShellExecuteW", {}};
     }
 #endif
+}
+
+std::optional<ErrorDetail> UpdateChecker::TakeDownloadPageFailure() {
+    return std::exchange(downloadPageFailure_, std::nullopt);
 }
 } // namespace rs::app

@@ -11,6 +11,7 @@
 #include "TemplateSavePresentation.h"
 #include "WorkspaceShell.h"
 #include "../plugin_session/TemplateSaver.h"
+#include "../plugin_browser/BrowserProfileCatalog.h"
 
 namespace rs::app::workspace {
 
@@ -22,7 +23,9 @@ struct TemplateSaveTargetTraits {
     const char* inputSelector;
     WorkMode mode;
     bool (*closeWhileEditing)(bool hasSelectedSceneEntity);
-    bool sharesNameInput;
+    plugin_browser::BrowserProfile browserProfile;
+    std::span<const plugin_browser::BrowserKind> browserKinds;
+    bool openTrainBrowser;
     std::optional<ContextMenuKind> contextMenu;
     std::optional<std::string_view> fixedTargetId;
 };
@@ -31,17 +34,24 @@ struct TemplateSaveTargetTraits {
 inline constexpr std::array kLayingSaveKinds = {TemplateKind::RailwayPluginSet};
 inline constexpr std::array kFormationSaveKinds = {TemplateKind::TrainGroupTemplate};
 inline constexpr std::array kScenerySaveKinds = {TemplateKind::StationBuildTemplate, TemplateKind::StructBuildTemplate};
+inline constexpr std::array kLayingBrowserKinds = {plugin_browser::BrowserKind::Rail};
+inline constexpr std::array kFormationBrowserKinds = {plugin_browser::BrowserKind::Train};
+inline constexpr std::array kSceneryBrowserKinds = {plugin_browser::BrowserKind::Station, plugin_browser::BrowserKind::Struct};
+inline constexpr const char* kTemplateDraftInputSelector = ".browser-template-draft .formation-card-name-input";
 
 inline constexpr TemplateSaveTargetTraits kTemplateSaveTargets[] = {
     {TemplateSaveTarget::LayingSet, "laying", kLayingSaveKinds,
-     ".laying-plugin-set.is-editing .formation-card-name-input", WorkMode::Rail, nullptr, false,
+     kTemplateDraftInputSelector, WorkMode::Rail, nullptr,
+     plugin_browser::BrowserProfile::Rail, kLayingBrowserKinds, false,
      ContextMenuKind::LayingSet, "layingSet"},
     {TemplateSaveTarget::Formation, "formation", kFormationSaveKinds,
-     ".formation-card.is-template-saving .formation-card-name-input", WorkMode::Train, nullptr, true,
+     kTemplateDraftInputSelector, WorkMode::Train, nullptr,
+     plugin_browser::BrowserProfile::Train, kFormationBrowserKinds, true,
      ContextMenuKind::FormationCard, std::nullopt},
     {TemplateSaveTarget::Scenery, "scenery", kScenerySaveKinds,
-     ".scenery-template-save.is-editing .formation-card-name-input",
-     WorkMode::Scenery, [](bool selected) { return !selected; }, false, std::nullopt, ""},
+     kTemplateDraftInputSelector,
+     WorkMode::Scenery, [](bool selected) { return !selected; },
+     plugin_browser::BrowserProfile::Scenery, kSceneryBrowserKinds, false, std::nullopt, ""},
 };
 
 static_assert(std::size(kTemplateSaveTargets) == kTemplateSaveTargetCount);

@@ -56,7 +56,7 @@ LayoutActionResult DecodeRs2(const std::string& rs2PathUtf8, PluginSelector& sel
     rs::legacy_pi::Diagnostics diag;
     rs::legacy_pi::PiDocument doc = rs::legacy_pi::ParseFile(path, diag);
     if (diag.HasErrors()) {
-        result.warnings.push_back({"ファイルを読み取れません", rs2PathUtf8, true});
+        result.warnings.push_back({"layout.warning.file.unreadable", rs2PathUtf8, true});
         return result;
     }
 
@@ -64,7 +64,7 @@ LayoutActionResult DecodeRs2(const std::string& rs2PathUtf8, PluginSelector& sel
     rs::legacy_layout::Rs2Layout layout = rs::legacy_layout::ParseRs2Layout(doc, schemaWarnings);
     result.warnings.insert(result.warnings.end(), schemaWarnings.begin(), schemaWarnings.end());
     if (layout.scenes.empty()) {
-        result.warnings.push_back({"シーンが見つかりません", rs2PathUtf8, true});
+        result.warnings.push_back({"layout.warning.rs2.no_scenes", rs2PathUtf8, true});
         return result;
     }
 
@@ -162,7 +162,8 @@ LayoutActionResult DecodeRs2(const std::string& rs2PathUtf8, PluginSelector& sel
     const Rs2TrainApplyResult trainResult = ApplyRs2TrainGroups(
         layout, installRootUtf8, selector, sceneGraphs, sceneAddresses, scenePendingTrainRoutines,
         normalized.cars,
-        &normalized.placedTrainIds, &normalized.trainSpeedSeeds, &trainFormationLinks, restoreContext);
+        &normalized.placedTrainIds, &normalized.trainSpeedSeeds, &trainFormationLinks, restoreContext,
+        &normalized.trainPointSeekSeeds);
     normalized.trainTags = rs::world::TrainTagRegistrySnapshotOf(trainFormationLinks);
     normalized.formationDefsJson = formationStaging.StagedFormationsJson();
     result.warnings.insert(result.warnings.end(), trainResult.warnings.begin(), trainResult.warnings.end());

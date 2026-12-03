@@ -28,7 +28,7 @@ struct PointEntry {
 std::vector<PointEntry> SortedPoints(const rs::world::TrackGraph& graph);
 
 // 分岐の名前。空なら「分岐」。
-std::string PointDisplayName(const rs::world::TrackNode& node);
+std::string PointDisplayName(const rs::world::TrackNode& node, const Localization& localization);
 
 // 有効な要素を持つ層も、有効な条件も1つもないか。
 bool PointIsUnset(const rs::world::TrackNode& node);

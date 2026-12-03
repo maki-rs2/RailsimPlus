@@ -3,6 +3,6 @@
 <body>
     <div class="browser-card-count" data-if="card.count != ''">{{ card.count }}</div>
     <button class="icon browser-card-button browser-card-duplicate ic-status-warning" data-if="card.missing"
-            title="見つからないプラグインがあります"></button>
+            data-attr-title="lang | t('workspace.browser.missing_plugins')"></button>
 </body>
 </template>

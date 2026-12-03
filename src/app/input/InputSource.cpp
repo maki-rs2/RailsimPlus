@@ -103,7 +103,7 @@ bool InputSource::Matches(const InputBinding& binding) const {
     // UI以外のコンテキストのキーActionは、UIがキーボードを取っている間は発火させない
     // (テキスト入力中にショートカットが誤発火するのを防ぐ)。ポインタ側の捕捉は
     // 別ゲートであり、ここでは見ない。
-    if (binding.key == InputKey::None || !AllowsKeyboard(binding.context)) return false;
+    if (binding.key == InputKey::None || !AllowsKeyboard(binding.context) || !ActionEnabled(binding.action)) return false;
     return keys_[Index(binding.key)] && modifiers_.ctrl == binding.ctrl &&
            modifiers_.shift == binding.shift && modifiers_.alt == binding.alt;
 }
@@ -131,7 +131,7 @@ void InputSource::CancelPointerTaps() {
 bool InputSource::TriggeredInAnyContext(InputAction action) const {
     if (keyboardCapturedByUi_) return false;
     for (const InputBinding& binding : bindings_) {
-        if (binding.action != action || binding.held || binding.key == InputKey::None) continue;
+        if (binding.action != action || binding.held || binding.key == InputKey::None || !ActionEnabled(action)) continue;
         if (keys_[Index(binding.key)] && keyPressed_[Index(binding.key)] && modifiers_.ctrl == binding.ctrl &&
             modifiers_.shift == binding.shift && modifiers_.alt == binding.alt) {
             return true;

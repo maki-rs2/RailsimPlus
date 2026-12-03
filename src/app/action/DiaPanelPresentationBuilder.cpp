@@ -8,9 +8,11 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <numeric>
 #include <utility>
 
 #include "../workspace/DiaPanelFormat.h"
+#include "../locale/Localization.h"
 #include "../../world/alignment/PlatformRoutine.h"
 #include "../../core/Math.h"
 #include "../../world/alignment/TrackGraph.h"
@@ -22,32 +24,40 @@ using namespace workspace;
 using dia_builder::FormationName;
 using dia_builder::TagLabel;
 
-std::string ElementSummary(const rs::world::PlatformRoutineElement& element) {
-    std::string summary = DiaActionLabel(element.action);
+std::string ElementSummary(const Localization& localization, const rs::world::PlatformRoutineElement& element) {
+    const std::string operation = DiaActionLabel(localization, element.action);
+    std::string summary = operation;
     if (element.action != rs::world::DiaAction::Pass) {
         if (element.timeType == rs::world::DiaTimeType::ElapsedFromArrival) {
-            summary += " " + FormatDiaSeconds(element.dwellSeconds) + "秒";
+            summary = ExpandLocalizedText(localization.Text("workspace.dia.duration_summary"),
+                {{"{operation}", operation}, {"{seconds}", FormatDiaSeconds(element.dwellSeconds)}});
         } else if (element.departureTimes.empty()) {
-            summary += " 時刻未設定";
+            summary = ExpandLocalizedText(localization.Text("workspace.dia.unset_time_summary"),
+                {{"{operation}", operation}});
         } else {
-            summary += " " + FormatDiaTime(element.departureTimes.front());
-            if (element.departureTimes.size() > 1) summary += " 他" + std::to_string(element.departureTimes.size() - 1);
+            summary = ExpandLocalizedText(localization.Text("workspace.dia.departure_summary"),
+                {{"{operation}", operation}, {"{time}", FormatDiaTime(element.departureTimes.front())}});
+            if (element.departureTimes.size() > 1) {
+                summary = ExpandLocalizedText(localization.Text("workspace.dia.extra_times_summary"),
+                    {{"{summary}", summary}, {"{count}", std::to_string(element.departureTimes.size() - 1)}});
+            }
         }
     }
-    if (!element.enabled) summary += " (無効)";
+    if (!element.enabled) summary = ExpandLocalizedText(localization.Text("workspace.dia.disabled_summary"),
+        {{"{summary}", summary}});
     return summary;
 }
 
-std::string StopPositionText(const rs::world::PlatformRoutineElement& element) {
-    if (!element.stopOffsetNormalized.has_value()) return "番線の既定";
+std::string StopPositionText(const Localization& localization, const rs::world::PlatformRoutineElement& element) {
+    if (!element.stopOffsetNormalized.has_value()) return localization.Text("workspace.dia.platform_default");
     char buffer[48];
-    std::snprintf(buffer, sizeof(buffer), "要素で指定 %+.2f", *element.stopOffsetNormalized);
-    return buffer;
+    std::snprintf(buffer, sizeof(buffer), "%+.2f", *element.stopOffsetNormalized);
+    return ExpandLocalizedText(localization.Text("workspace.dia.element_stop_offset"), {{"{offset}", buffer}});
 }
 
-DiaPanelElement MakeElement(const rs::world::PlatformRoutineElement& source) {
+DiaPanelElement MakeElement(const Localization& localization, const rs::world::PlatformRoutineElement& source) {
     DiaPanelElement element;
-    element.summary_ = ElementSummary(source);
+    element.summary_ = ElementSummary(localization, source);
     element.overwrite_ = !source.runInfoChanges.empty();
     element.disabled_ = !source.enabled;
     element.operation_ = rs::world::DiaActionKey(source.action);
@@ -56,12 +66,12 @@ DiaPanelElement MakeElement(const rs::world::PlatformRoutineElement& source) {
     for (const rs::world::DiaTimeOfDay& time : source.departureTimes) {
         element.times_.push_back({"", FormatDiaTime(time), {}});
     }
-    element.stopPosition_ = StopPositionText(source);
+    element.stopPosition_ = StopPositionText(localization, source);
     element.stopCustom_ = source.stopOffsetNormalized.has_value();
     element.stopOffset_ = source.stopOffsetNormalized.value_or(0.0);
     for (const rs::world::RunInfoChange& change : source.runInfoChanges) {
         DiaPanelField field;
-        field.label_ = DiaRunInfoFieldLabel(change.field);
+        field.label_ = DiaRunInfoFieldLabel(localization, change.field);
         field.draft_ = change.value;
         field.key_ = static_cast<int>(change.field);
         element.overwrites_.push_back(std::move(field));
@@ -78,7 +88,7 @@ struct LayerSpec {
     rs::world::Guid formationId = rs::world::NilGuid();
 };
 
-DiaPanelLayer MakeLayer(LayerSpec spec, const std::vector<rs::world::PlatformRoutineElement>& routine) {
+DiaPanelLayer MakeLayer(const Localization& localization, LayerSpec spec, const std::vector<rs::world::PlatformRoutineElement>& routine) {
     DiaPanelLayer layer;
     layer.name_ = std::move(spec.name);
     layer.kind_ = std::move(spec.kind);
@@ -88,7 +98,7 @@ DiaPanelLayer MakeLayer(LayerSpec spec, const std::vector<rs::world::PlatformRou
     layer.formationId_ = spec.formationId;
     bool nextFound = false;
     for (const rs::world::PlatformRoutineElement& source : routine) {
-        DiaPanelElement element = MakeElement(source);
+        DiaPanelElement element = MakeElement(localization, source);
         if (source.enabled && !nextFound) {
             element.next_ = nextFound = true;
         }
@@ -106,16 +116,16 @@ DiaPanelTarget MakeTarget(const DiaPanelBuildInput& input, const rs::world::Plat
     target.platformId_ = platform.id;
     target.sceneIndex_ = sceneIndex;
     for (const rs::world::PlatformFormationRoutine& entry : platform.formationRoutines) {
-        target.layers_.push_back(MakeLayer({FormationName(input, entry.formationId), "編成", false, true,
+        target.layers_.push_back(MakeLayer(input.localization, {FormationName(input, entry.formationId), "formation", false, true,
                                             kDiaFormationLayerKey, entry.formationId},
                                            entry.routine));
     }
     for (const rs::world::PlatformTagRoutine& entry : platform.tagRoutines) {
-        target.layers_.push_back(MakeLayer({TagLabel(input, entry.tagId), "タグ", true, true,
+        target.layers_.push_back(MakeLayer(input.localization, {TagLabel(input, entry.tagId), "tag", true, true,
                                             rs::world::TagRoutineLayerKey(entry.tagId), rs::world::NilGuid()},
                                            entry.routine));
     }
-    target.layers_.push_back(MakeLayer({"全列車共通", "全列車共通", false, false, rs::world::kCommonRoutineLayerKey,
+    target.layers_.push_back(MakeLayer(input.localization, {input.localization.Text("workspace.dia.common_layer"), "common", false, false, rs::world::kCommonRoutineLayerKey,
                                         rs::world::NilGuid()},
                                        platform.routine));
     return target;
@@ -152,8 +162,10 @@ struct SceneRowContext {
     int sceneIndex = 0;
 };
 
+// 一覧に行を出すのは、駅に入っている(または1本だけの駅として取り込んだ)停車できる番線だけ。行を出さないものも、ビューポートのカードから
+// 開けるように表示対象(targets_)には入れる。
 void AddPlatformRow(SceneRowContext& context, const rs::world::PlatformStopInfo& platform,
-                    const std::string& parentName, int depth) {
+                    const std::string& parentName, int depth, bool listed) {
     DiaPanelPresentation& panel = context.panel;
     DiaPanelListRow row;
     row.kind_ = "target";
@@ -164,27 +176,27 @@ void AddPlatformRow(SceneRowContext& context, const rs::world::PlatformStopInfo&
     row.depth_ = depth;
     row.id_ = platform.id;
     row.sceneIndex_ = context.sceneIndex;
-    panel.rows_.push_back(std::move(row));
+    if (listed && platform.stoppable) panel.rows_.push_back(std::move(row));
     panel.targets_.push_back(MakeTarget(context.input, platform,
                                         parentName.empty() ? platform.name : parentName + " > " + platform.name,
                                         context.sceneIndex));
 }
 
 void AddPointRow(SceneRowContext& context, const dia_builder::PointEntry& point, const std::string& stationName,
-                 int depth) {
+                 int depth, bool listed) {
     DiaPanelPresentation& panel = context.panel;
     DiaPanelListRow row;
     row.kind_ = "target";
     row.point_ = true;
-    row.name_ = dia_builder::PointDisplayName(*point.node);
+    row.name_ = dia_builder::PointDisplayName(*point.node, context.input.localization);
     row.target_ = static_cast<int>(panel.targets_.size());
     row.gray_ = dia_builder::PointIsUnset(*point.node);
     row.draggable_ = true;
     row.depth_ = depth;
     row.id_ = point.id;
     row.sceneIndex_ = context.sceneIndex;
-    const std::string breadcrumb = (stationName.empty() ? std::string("未所属") : stationName) + " > " + row.name_;
-    panel.rows_.push_back(std::move(row));
+    const std::string breadcrumb = (stationName.empty() ? context.input.localization.Text("workspace.dia.unassigned") : stationName) + " > " + row.name_;
+    if (listed) panel.rows_.push_back(std::move(row));
     panel.targets_.push_back(dia_builder::MakeBranchTarget(context.input, *context.scene.graph, point, breadcrumb,
                                                           context.sceneIndex));
 }
@@ -223,24 +235,28 @@ void AddScene(SceneRowContext& context, bool showSceneRow) {
         panel.rows_.push_back(std::move(row));
         shownStations.push_back(station.id);
         for (const rs::world::PlatformStopInfo& platform : graph.platforms) {
-            if (platform.stationId == station.id) AddPlatformRow(context, platform, station.name, stationDepth + 1);
+            if (platform.stationId == station.id) AddPlatformRow(context, platform, station.name, stationDepth + 1, true);
         }
         for (const dia_builder::PointEntry& point : points) {
-            if (point.node->pointStationId == station.id) AddPointRow(context, point, station.name, stationDepth + 1);
+            if (point.node->pointStationId == station.id) AddPointRow(context, point, station.name, stationDepth + 1, true);
         }
     }
     for (const rs::world::PlatformStopInfo& platform : graph.platforms) {
         const bool known = !rs::world::GuidIsNil(platform.stationId) &&
                            std::any_of(graph.stations.begin(), graph.stations.end(),
                                        [&platform](const rs::world::StationInfo& station) { return station.id == platform.stationId; });
-        if (!known) AddPlatformRow(context, platform, showSceneRow ? context.scene.name : std::string(), stationDepth);
+        // 番線が1本だけの駅は取り込みで駅を作らず、駅名の番線として持つ(stationAddressを持つ)。これは駅として一覧に出す。
+        if (!known) {
+            AddPlatformRow(context, platform, showSceneRow ? context.scene.name : std::string(), stationDepth,
+                           !platform.stationAddress.empty());
+        }
     }
-    // 所属駅がない分岐と、一覧に出ていない駅(消えた駅など)を指す分岐は、未所属として番線の後ろに並べる。
+    // 所属駅がない分岐と、一覧に出ていない駅(消えた駅など)を指す分岐は、一覧には出さず表示対象にだけ入れる。
     for (const dia_builder::PointEntry& point : points) {
         const rs::world::Guid& stationId = point.node->pointStationId;
         const bool known = !rs::world::GuidIsNil(stationId) &&
                            std::find(shownStations.begin(), shownStations.end(), stationId) != shownStations.end();
-        if (!known) AddPointRow(context, point, std::string(), stationDepth);
+        if (!known) AddPointRow(context, point, std::string(), stationDepth, false);
     }
 }
 
@@ -298,24 +314,31 @@ std::string FormationName(const DiaPanelBuildInput& input, const rs::world::Guid
     for (const DiaPanelFormationName& formation : input.formations) {
         if (formation.id == id) return formation.name;
     }
-    return "(削除された編成)";
+    return input.localization.Text("workspace.dia.deleted_formation");
 }
 
 std::string TagLabel(const DiaPanelBuildInput& input, int tagId) {
     for (const DiaPanelTagName& tag : input.tags) {
         if (tag.id == tagId) return tag.label;
     }
-    return "(削除されたタグ)";
+    return input.localization.Text("workspace.dia.deleted_tag");
 }
 
 } // namespace dia_builder
 
 DiaPanelPresentation BuildDiaPanelPresentation(const DiaPanelBuildInput& input) {
     DiaPanelPresentation panel;
+    panel.SetLocalizedText(input.localization);
     panel.sceneCount_ = static_cast<int>(input.scenes.size());
     panel.activeScene_ = input.activeScene;
     const bool showSceneRow = input.scenes.size() > 1;
-    for (std::size_t index = 0; index < input.scenes.size(); ++index) {
+    // 元のシーン番号を保ち、表示順だけ現在のシーンを先頭にする。
+    std::vector<std::size_t> sceneOrder(input.scenes.size());
+    std::iota(sceneOrder.begin(), sceneOrder.end(), std::size_t{0});
+    std::stable_partition(sceneOrder.begin(), sceneOrder.end(), [&input](std::size_t index) {
+        return static_cast<int>(index) == input.activeScene;
+    });
+    for (std::size_t index : sceneOrder) {
         if (input.scenes[index].graph == nullptr) continue;
         SceneRowContext context{input, panel, input.scenes[index], static_cast<int>(index)};
         AddScene(context, showSceneRow);

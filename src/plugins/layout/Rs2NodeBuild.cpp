@@ -26,7 +26,7 @@ BuiltLinks BuildNodeLinks(const Rs2RailConnector& conn, const AddressMap& addrMa
         link.side = ref.face;
         const bool dangling = rs::world::GuidIsNil(link.edge);
         if (dangling) {
-            warnings.push_back({"つなぎ先の線路が見つかりません", "RailConnector " + conn.address + ": RailWay " + ref.slot->target, false});
+            warnings.push_back({"layout.warning.rs2.missing_connected_track", rs::core::LayoutWarningSubject("connector", conn.address) + ": " + rs::core::LayoutWarningSubject("track", ref.slot->target), false});
         }
         result.links.push_back(link);
         result.danglingSlot.push_back(dangling);
@@ -76,7 +76,7 @@ std::vector<rs::world::PointRoutineElement> BuildRoutineElements(
         }
         if (value != 1 && value != 2) {
             result.push_back({false, 0});
-            warnings.push_back({"ポイントの切替値が正しくありません", "RailConnector " + conn.address + ": " + std::to_string(value), false});
+            warnings.push_back({"layout.warning.rs2.invalid_point_value", rs::core::LayoutWarningSubject("connector", conn.address) + ": " + std::to_string(value), false});
             continue;
         }
         result.push_back({true, value - 1});
@@ -103,7 +103,7 @@ void ResolvePointRoutine(const Rs2RailConnector& conn, const BuiltLinks& /*built
             continue;
         }
         if (!seenTrainGroups.insert(routine.trainGroup).second) {
-            warnings.push_back({"列車のポイント切替の指示が重複しています", "RailConnector " + conn.address + ": TrainGroup " + routine.trainGroup, false});
+            warnings.push_back({"layout.warning.rs2.duplicate_point_instruction", rs::core::LayoutWarningSubject("connector", conn.address) + ": " + rs::core::LayoutWarningSubject("train", routine.trainGroup), false});
             continue;
         }
         // UseDefault=yesのリストは要素があっても使われず、その列車は既定のリストで走る。

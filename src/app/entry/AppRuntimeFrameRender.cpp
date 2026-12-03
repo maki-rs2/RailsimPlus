@@ -124,6 +124,9 @@ void UpdateCamera(FrameLoopState& loopState, FrameScratch& scratch) {
     state.input.SetContextActive(input::InputContext::Edit, traits.editContext);
     state.input.SetContextActive(input::InputContext::View, traits.cameraOperations);
     state.input.SetContextActive(input::InputContext::Drive, globals.cabinCamera.active);
+    // 視点操作が「ドラッグ」のときは、RailSim II と同じく移動キー(WASD)を操作として受け付けない。
+    for (const input::InputAction action : input::kCameraMoveActions)
+        state.input.SetActionEnabled(action, ViewOperationUsesMoveKeys(state.userSettings.viewOperation));
     // 視点操作が「ドラッグ」のとき、中ドラッグはどのモードでも、左ドラッグは対象のモードだけで基準点を動かす
     // (MainWindowは表示モードを参照しないので、ここで決めた値をカメラ経由で渡す)。
     const bool dragView = state.userSettings.viewOperation == ViewOperationMode::Drag;
@@ -186,9 +189,9 @@ void UpdateEditor(FrameLoopState& loopState, FrameScratch& scratch) {
     if (!state.viewerMode && !state.sceneRenderer.SyncJobActive()) {
         const FormationRefs formationRefs{state.pluginSelector, state.sceneRegistry, state.sceneRenderer,
                                           state.modePanels.TrainPlacementUi(), state.layoutDocument,
-                                          globals.cabinCamera, globals.camera};
+                                          globals.cabinCamera, globals.camera, state.localization};
         FormationAction formationAction(formationRefs);
-        EditorViewportContext editorCtx{
+        EditorViewportContext editorCtx{state.localization,
             globals.editor, state.modePanels.ViewportState(), scratch.view, globals.camera, loopState.input, state.mainWindow.Width(),
             state.mainWindow.Height(), globals.lastArcPreview,
             globals.editorMeshRevision,
@@ -313,9 +316,9 @@ void CaptureFrame(FrameLoopState& loopState, const FrameCaptureState& capture) {
     AppRuntimeState& state = loopState.state;
     rmlui::RmlUiWorkspaceView* const photoView = capture.photoView;
     CollectPhotoMeter(loopState);
-    loopState.screenshot.SaveIfPending(globals.app);
+    loopState.screenshot.SaveIfPending(globals.app, state.rmlUiIntegration.Toasts(), state.localization, state.userSettings);
     if (photoView != nullptr) {
-        loopState.cameraPhoto.AfterRender(globals.app, photoView->CameraScreen(), state.localization);
+        loopState.cameraPhoto.AfterRender(globals.app, photoView->CameraScreen(), state.localization, state.userSettings);
         if (loopState.cameraFocus.AfterRender(globals.app, photoView->CameraScreen())) state.uiSound.Push(UiSound::Focus);
     }
     loopState.layoutDocument.AfterRender(globals.app, state.LayoutAction(), state.localization);

@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "../../platform/text/Encoding.h"
+#include "../../editor/tool/TrackLayingSettings.h"
 #include "../../plugins/load/PluginPaths.h"
 #include "../scene/ParsedPluginCache.h"
 
@@ -25,7 +26,7 @@ void Mix(std::uint64_t& seed, std::uint64_t value) {
 
 } // namespace
 
-LayingPreviewKey MakeLayingPreviewKey(const std::vector<std::string>& folders) {
+LayingPreviewKey MakeLayingPreviewKey(const std::vector<std::string>& folders, int trackCount, float trackSpacing) {
     std::uint64_t key = GetParsedPluginCache().Generation();
     for (const std::string& folder : folders) {
         Mix(key, std::hash<std::string>()(folder));
@@ -36,6 +37,11 @@ LayingPreviewKey MakeLayingPreviewKey(const std::vector<std::string>& folders) {
             const std::filesystem::file_time_type writeTime = std::filesystem::last_write_time(path, error);
             Mix(key, error ? 0u : static_cast<std::uint64_t>(writeTime.time_since_epoch().count()));
         }
+    }
+    const int count = rs::editor::TrackLayingSettings::ClampTrackCount(trackCount);
+    if (count > 1) {
+        Mix(key, static_cast<std::uint64_t>(count));
+        Mix(key, std::hash<float>()(rs::editor::TrackLayingSettings::ClampTrackSpacing(trackSpacing)));
     }
     return key;
 }

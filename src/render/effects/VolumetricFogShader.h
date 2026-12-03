@@ -122,7 +122,7 @@ float3 LocalLightFogScatter(float3 wpos, float3 viewDir) {
             float3 offset = light.position - wpos;
             float distanceSq = dot(offset, offset);
             toLight = offset * rsqrt(max(distanceSq, 1e-8));
-            float area = 4.0 * length(light.halfU) * length(light.halfV);
+            float area = light.area;
             float emission = saturate(dot(light.direction, -toLight));
             illuminance = light.color * (area * emission * LocalLightWindow(distanceSq, light.range) /
                                          max(distanceSq, light.minDistanceSq));

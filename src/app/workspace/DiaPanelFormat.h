@@ -6,25 +6,29 @@
 
 #include "../../world/alignment/PlatformRoutine.h"
 
+namespace rs::app {
+class Localization;
+}
+
 namespace rs::app::workspace {
 
 // 運行情報の書換の項目。keyは RunInfoChange::Field の番号で、画面の候補と操作の両方がこの表を引く。
 struct DiaRunInfoFieldName {
-    const char* label;
+    const char* labelKey;
     int key;
 };
 inline constexpr std::array<DiaRunInfoFieldName, 5> kDiaRunInfoFieldNames = {{
-    {"種別", static_cast<int>(rs::world::RunInfoChange::Field::Type)},
-    {"行先", static_cast<int>(rs::world::RunInfoChange::Field::Destination)},
-    {"路線名", static_cast<int>(rs::world::RunInfoChange::Field::LineName)},
-    {"列番", static_cast<int>(rs::world::RunInfoChange::Field::TrainNumber)},
-    {"運用番号", static_cast<int>(rs::world::RunInfoChange::Field::DutyNumber)},
+    {"workspace.dia.run_info_type", static_cast<int>(rs::world::RunInfoChange::Field::Type)},
+    {"workspace.dia.run_info_destination", static_cast<int>(rs::world::RunInfoChange::Field::Destination)},
+    {"workspace.dia.run_info_line_name", static_cast<int>(rs::world::RunInfoChange::Field::LineName)},
+    {"workspace.dia.run_info_train_number", static_cast<int>(rs::world::RunInfoChange::Field::TrainNumber)},
+    {"workspace.dia.run_info_duty_number", static_cast<int>(rs::world::RunInfoChange::Field::DutyNumber)},
 }};
 
-std::string DiaRunInfoFieldLabel(rs::world::RunInfoChange::Field field);
+std::string DiaRunInfoFieldLabel(const Localization& localization, rs::world::RunInfoChange::Field field);
 
-// 動作の日本語の表示名。画面の動作の名前は rs::world::DiaActionKey。
-const char* DiaActionLabel(rs::world::DiaAction action);
+// 動作の表示名。画面の動作の識別子は rs::world::DiaActionKey。
+std::string DiaActionLabel(const Localization& localization, rs::world::DiaAction action);
 
 // 発車時刻の表示。秒が0なら「時:分」、そうでなければ「時:分:秒」。
 std::string FormatDiaTime(const rs::world::DiaTimeOfDay& time);
@@ -35,8 +39,10 @@ bool ParseDiaTime(std::string_view text, rs::world::DiaTimeOfDay& out);
 std::string FormatDiaSeconds(double seconds);
 bool ParseDiaSeconds(std::string_view text, double& out);
 
-// 分岐の開通方向の表示('左' / '右' / 'ランダム')と読み取り。hand は 0=左・1=右で、random が true のときは hand を見ない。
-std::string FormatPointHand(int hand, bool random = false);
+// 分岐の開通方向の表示。hand は 0=左・1=右で、random が true のときは hand を見ない。
+std::string FormatPointHand(const Localization& localization, int hand, bool random = false);
+// 画面の比較値と操作で使う識別子('left' / 'right' / 'random')を生成・読み取りする。
+std::string PointHandValue(int hand, bool random = false);
 bool ParsePointHand(std::string_view text, int& hand, bool& random);
 
 } // namespace rs::app::workspace

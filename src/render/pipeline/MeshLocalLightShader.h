@@ -73,7 +73,8 @@ struct RectLightTerms {
     float specularDistance;
 };
 
-// n は受け側の法線、v は受け側の点からカメラへの単位ベクトル。裏側と届く距離の外では明るさ0を返す。
+// n は受け側の法線、v は受け側の点からカメラへの単位ベクトル。届く距離の外では明るさ0を返す。
+// 面の裏側の画素は LoadLocalLightReaching が先に外すので、ここへは来ない。
 RectLightTerms RectLightAt(LocalLightData l, float3 wpos, float3 n, float3 v) {
     RectLightTerms t;
     t.diffuseDir = n;
@@ -83,9 +84,8 @@ RectLightTerms RectLightAt(LocalLightData l, float3 wpos, float3 n, float3 v) {
     t.sourceRadius = 0.0;
     t.specularDistance = 1.0;
     float front = dot(wpos - l.position, l.direction);
-    if (front <= 0.0) return t;  // 片面だけが光る
-    float uLength = length(l.halfU);
-    float vLength = length(l.halfV);
+    float uLength = l.uLength;
+    float vLength = l.vLength;
     float3 uDir = l.halfU / max(uLength, 1e-8);
     float3 vDir = l.halfV / max(vLength, 1e-8);
     float3 closest = ClampToRectangle(l, wpos, uDir, uLength, vDir, vLength);
@@ -121,11 +121,11 @@ RectLightTerms RectLightAt(LocalLightData l, float3 wpos, float3 n, float3 v) {
     float3 toRepresentative = representative - wpos;
     float distanceSq = max(dot(toRepresentative, toRepresentative), 1e-8);
     t.specularDir = toRepresentative * rsqrt(distanceSq);
-    float area = 4.0 * uLength * vLength;
+    float area = l.area;
     float cosEmit = saturate(dot(l.direction, -t.specularDir));
     // 距離² に 面積/π を足して、面のすぐそばで発散しないようにする。
     t.specularColor = l.color * (area * cosEmit / (kPi * (distanceSq + area / kPi)) * window);
-    t.sourceRadius = sqrt(area / kPi);
+    t.sourceRadius = l.sourceRadius;
     t.specularDistance = sqrt(distanceSq);
     return t;
 }
@@ -151,13 +151,13 @@ DirectLighting EvaluateLocalLight(LocalLightData l, float3 n, float3 wpos, float
     if (IsRectangleLight(l.cosOuter)) {
         RectLightTerms rect = RectLightAt(l, wpos, n, v);
         if (all(rect.diffuseColor <= 0.0) && all(rect.specularColor <= 0.0)) return result;
-        SurfaceView diffuseView = MakeSurfaceView(n, wpos, rect.diffuseDir);
+        SurfaceView diffuseView = MakeSurfaceViewToCamera(n, v, rect.diffuseDir);
         diffuseView.ndl = 1.0;  // 照度に受け側の面の向きが入っている
         result.diffuse = DirectDiffuse(diffuseView, m, albedo, 1.0) * rect.diffuseColor;
         // Blinn-Phong(レガシー)は正規化した分布を持たないので補正しない。
         float specularScale =
             m.blinnPhong ? 1.0 : RectSpecularNormalization(m.directRoughness, rect.sourceRadius, rect.specularDistance);
-        result.specular = DirectSpecular(MakeSurfaceView(n, wpos, rect.specularDir), m, specColor, specPower, 1.0) *
+        result.specular = DirectSpecular(MakeSurfaceViewToCamera(n, v, rect.specularDir), m, specColor, specPower, 1.0) *
                           rect.specularColor * specularScale;
         return result;
     }
@@ -165,19 +165,20 @@ DirectLighting EvaluateLocalLight(LocalLightData l, float3 n, float3 wpos, float
     float3 lightColor;
     SpotLightAt(l, wpos, toLight, lightColor);
     if (all(lightColor <= 0.0)) return result;
-    return EvaluateDirectLighting(n, wpos, toLight, m, albedo, specColor, specPower, 1.0, lightColor);
+    return EvaluateDirectLightingToCamera(n, v, toLight, m, albedo, specColor, specPower, 1.0, lightColor);
 }
 
 // ローカルライト1件の拡散と鏡面へ、画面空間の遮蔽を掛ける。掛けるのは次のすべてを満たすときだけ(重さは 画素 × 光源 × 歩数)。
 // 受け側の点から光源までが gLocalLightOcclusionParams.x 以内、マスの番号の一覧の先頭から上限の件数以内、
 // 照らし返しが0でない。満たさない光源は何もしない。
+// origin は MakeLocalLightOcclusionOrigin(wpos, 頂点法線) の値。
 void OccludeLocalLight(inout DirectLighting local, LocalLightData light, uint listIndex, float3 wpos,
-                       float3 vertexNormal, float noise) {
+                       LocalLightOcclusionOrigin origin, float noise) {
     [branch] if (!LocalLightOcclusionActive() || listIndex >= LocalLightOcclusionMaxLights()) return;
     float3 offset = light.position - wpos;
     [branch] if (dot(offset, offset) > gLocalLightOcclusionParams.x * gLocalLightOcclusionParams.x) return;
     [branch] if (all(local.diffuse <= 0.0) && all(local.specular <= 0.0)) return;
-    float visibility = LocalLightVisibility(wpos, vertexNormal, light.position, noise);
+    float visibility = LocalLightVisibility(origin, light.position, noise);
     local.diffuse *= visibility;
     local.specular *= visibility;
 }

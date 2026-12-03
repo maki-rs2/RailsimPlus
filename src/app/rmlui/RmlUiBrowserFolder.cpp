@@ -1,4 +1,5 @@
 #include "RmlUiBrowserFolder.h"
+#include "../locale/Localization.h"
 
 #include <algorithm>
 #include <format>
@@ -84,14 +85,15 @@ void RmlUiBrowserFolder::Refresh(Rml::DataModelHandle& handle, PluginBrowserMode
     Rml::Vector<BrowserFolderModel> folders;
     Rml::Vector<BrowserCrumbModel> crumbs;
     int backDepth = -1;
-    if (state_ != nullptr && state_->ShowsHierarchy()) {
+    if (state_ != nullptr && state_->ShowsHierarchy() && !state_->ListView()) {
         const std::vector<plugin_browser::PluginTreeFolder>& all = state_->Folders();
         for (std::size_t i = build.first; i < std::min(build.last, all.size()); ++i) {
-            folders.push_back({static_cast<int>(i), all[i].name, std::format("{}件", all[i].count)});
+            folders.push_back({static_cast<int>(i), all[i].name, ExpandLocalizedText(localization_->Text("browser.folder.count"), {{"{count}", std::to_string(all[i].count)}})});
         }
         const std::vector<std::string> labels = state_->PathLabels();
         for (std::size_t depth = 0; depth < labels.size(); ++depth) {
-            crumbs.push_back({static_cast<int>(depth), labels[depth], depth + 1 == labels.size()});
+            crumbs.push_back({static_cast<int>(depth), depth == 0 ? localization_->Text(labels[depth]) : labels[depth],
+                              depth + 1 == labels.size()});
         }
         // 戻り先は1つ上の階層(最上位にいるときは無い)。
         if (labels.size() >= 2) {

@@ -119,16 +119,24 @@ void RmlUiLayingSetView::RefreshImage(const std::vector<std::string>& folders) {
 
     plugin_browser::LayingSetPreviewStore& store = browser_->LayingPreview();
     const std::uint64_t generation = GetParsedPluginCache().Generation();
+    const int trackCount = rs::editor::TrackLayingSettings::ClampTrackCount(editor_->layingSettings.trackCount);
+    const float trackSpacing = rs::editor::TrackLayingSettings::ClampTrackSpacing(editor_->layingSettings.trackSpacing);
     // キーは定義ファイルの更新時刻を調べて作るので、毎フレームは作らない。
-    if (!requested_ || folders != requestedFolders_ || generation != requestedGeneration_) {
+    if (!requested_ || folders != requestedFolders_ || generation != requestedGeneration_ ||
+        trackCount != requestedTrackCount_ || trackSpacing != requestedTrackSpacing_) {
         requested_ = true;
         requestedFolders_ = folders;
         requestedGeneration_ = generation;
+        requestedTrackCount_ = trackCount;
+        requestedTrackSpacing_ = trackSpacing;
         if (!folders.empty()) {
             plugin_browser::PluginImageRequest request;
             request.layingFolders = folders;
             request.layingHeights = ComputeRailTieHeights(folders, *selector_);
-            store.Want(plugin_browser::MakeLayingPreviewKey(folders), browser_->ImageWorker(), std::move(request));
+            request.layingTrackCount = trackCount;
+            request.layingTrackSpacing = trackSpacing;
+            store.Want(plugin_browser::MakeLayingPreviewKey(folders, trackCount, trackSpacing),
+                       browser_->ImageWorker(), std::move(request));
         }
     }
 
@@ -150,7 +158,7 @@ void RmlUiLayingSetView::OnDrop(int entryId) {
     if (const plugin_browser::BrowserTemplateCard* card = browser_->State().TemplateCard(static_cast<std::size_t>(entryId))) {
         const plugin_browser::TemplateProfileTraits* traits = plugin_browser::GetTemplateProfile(card->entry.kind);
         if (traits != nullptr && traits->cardAction == plugin_browser::TemplateCardAction::LoadLayingSet) {
-            template_action::LoadLayingTemplateFile(queue_, *editor_, *selector_, card->source.pathUtf8, card->entry.name);
+            template_action::LoadLayingTemplateFile(queue_, *localization_, *editor_, *selector_, card->source.pathUtf8);
             Refresh();
         }
         return;
@@ -158,7 +166,7 @@ void RmlUiLayingSetView::OnDrop(int entryId) {
     const std::string* folder = browser_->FolderOfEntry(entryId);
     if (folder == nullptr) return;
     const TrackPluginSetResult result = TrackPluginSetAction(*editor_, *selector_).Add(*folder);
-    const std::string text = TrackPluginSetErrorText(result);
+    const std::string text = TrackPluginSetErrorText(result, *localization_);
     if (!text.empty()) queue_.Post(ToastSeverity::Warning, text);
     Refresh();
 }
@@ -175,7 +183,7 @@ void RmlUiLayingSetView::OnRemove(const Rml::VariantList& arguments) {
     if (!editor_ || !selector_) return;
     const std::string folder = EventArgumentAt<Rml::String>(arguments, 0, Rml::String());
     const TrackPluginSetResult result = TrackPluginSetAction(*editor_, *selector_).Remove(folder);
-    const std::string text = TrackPluginSetErrorText(result);
+    const std::string text = TrackPluginSetErrorText(result, *localization_);
     if (!text.empty()) queue_.Post(ToastSeverity::Warning, text);
     Refresh();
 }

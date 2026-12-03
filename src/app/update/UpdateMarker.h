@@ -8,6 +8,7 @@
 #include <string_view>
 
 #include "UpdatePlan.h"
+#include "../action/ErrorDetail.h"
 
 namespace rs::app {
 
@@ -30,6 +31,7 @@ enum class UpdateMarkerReadStatus { Missing, Ok, Corrupt };
 struct UpdateMarkerRead {
     UpdateMarkerReadStatus status = UpdateMarkerReadStatus::Missing;
     UpdateMarker marker; // status が Ok のときだけ有効
+    ErrorDetail detail;
 };
 
 // installDirectory にあるマーカーのパス。
@@ -38,8 +40,8 @@ std::filesystem::path UpdateMarkerPath(const std::filesystem::path& installDirec
 // 無い・読めた・壊れている(JSON不正・必須項目なし・未知の形式の版や状態・安全でないパス)を区別して返す。
 UpdateMarkerRead ReadUpdateMarker(const std::filesystem::path& markerPath);
 
-// 原子的に書く。失敗したら outError に英語の診断文言を入れて偽。
-bool WriteUpdateMarker(const std::filesystem::path& markerPath, const UpdateMarker& marker, std::string& outError);
+// 原子的に書く。失敗したら outError に操作・対象・コードを入れて偽。
+bool WriteUpdateMarker(const std::filesystem::path& markerPath, const UpdateMarker& marker, ErrorDetail& outError);
 
 enum class StartupAction {
     None,                // マーカーが無い

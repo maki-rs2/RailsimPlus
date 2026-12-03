@@ -117,7 +117,7 @@ void ReportImage(const rs::render::ImageData& image, int debugMessages) {
 
 bool SaveImage(const rs::render::ImageData& image, const std::string& pngPathUtf8) {
     if (pngPathUtf8.empty()) return true;
-    return SaveBackBufferPng(pngPathUtf8, image.pixels, image.width, image.height, image.width * 4);
+    return SaveBackBufferPng(pngPathUtf8, image.pixels, image.width, image.height, image.width * 4) >= 0;
 }
 
 // "A;B;C" をフォルダの並びに分ける(空の要素は捨てる)。

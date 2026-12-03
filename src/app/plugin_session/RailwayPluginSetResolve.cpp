@@ -33,7 +33,7 @@ RailwayPluginSetResolveResult ResolveRailwayPluginSetFile(const std::string& set
     rs::legacy_pi::Diagnostics diag;
     rs::legacy_pi::PiDocument doc = rs::legacy_pi::ParseFile(path, diag);
     if (diag.HasErrors()) {
-        result.warnings.push_back({"ファイルを読み取れません", setPathUtf8, true});
+        result.warnings.push_back({"layout.warning.file.unreadable", setPathUtf8, true});
         return result;
     }
 

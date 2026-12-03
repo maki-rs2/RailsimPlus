@@ -9,29 +9,18 @@ body {
 }
 
 .viewer-switches-window {
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
     top: var(--plugin-settings-left);
     left: var(--plugin-settings-left);
     width: var(--plugin-settings-width);
+    height: var(--plugin-settings-height);
     min-width: 280dp;
     min-height: 120dp;
 }
 
 .viewer-settings-window {
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
     top: var(--plugin-settings-left);
     left: var(--viewer-settings-left);
     width: var(--plugin-settings-width);
+    height: var(--viewer-settings-height);
     min-width: 280dp;
-}
-
-/* システムスイッチが多いときは、小窓の高さの上限に合わせて縦にスクロールする。 */
-.viewer-settings-body {
-    flex: 1 1 auto;
-    min-height: 0dp;
-    overflow-y: auto;
 }

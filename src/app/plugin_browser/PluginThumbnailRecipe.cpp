@@ -22,18 +22,22 @@
 #include "../scene/TrackPluginPlacement.h"
 #include "PluginThumbnailRailMesh.h"
 #include "ThumbnailViewCamera.h"
+#include "ThumbnailSwitchState.h"
 
 namespace rs::app::plugin_browser {
 namespace {
 
 // モデル系(Station/Struct/Pole/信号機/Pier)の作り方: 読み込んだプラグインの組立メッシュを焼き込む。失敗は false。
 // 焼き込み後の assemblyMesh を meshOut へ入れる。
-bool BuildModelMesh(PluginSession& session, rs::render::Mesh& meshOut) {
-    if (!session.plugin.ok || !session.plugin.hasAssembly) return false;
+bool BuildModelMesh(PluginSession& session, const std::vector<int32_t>& switchOptions, rs::render::Mesh& meshOut) {
+    if (!session.plugin.ok) return false;
 
-    // 本編の静的インスタンス・配置プレビューと同じ焼き込み(スイッチ既定値でのChangeModel・ChangeTexture・
+    // 本編の静的インスタンス・配置プレビューと同じ焼き込み(ChangeModel・ChangeTexture・
     // ChangeMaterialの解決、パーツのオフセットと、Move/Rotateの可動部の姿勢)を共用する。
-    meshOut = BakeDefaultAssemblyMesh(session);
+    const SwitchEvaluationInput input = session.ApplySwitchOptions(switchOptions);
+    session.BakeSwitchMaterials(input);
+    if (!session.plugin.hasAssembly) return false;
+    meshOut = BakeSessionAssemblyMesh(session);
     return !meshOut.Empty();
 }
 
@@ -83,7 +87,8 @@ bool IsPluginWithoutModel(const rs::legacy_plugin::LoadedPlugin& plugin) {
 }
 
 ThumbnailRecipeResult BuildThumbnailRecipe(const std::string& folderUtf8, BrowserKind kind, ThumbnailView view,
-                                           std::uint32_t width, std::uint32_t height) {
+                                           std::uint32_t width, std::uint32_t height,
+                                           const std::vector<int32_t>& switchOptions) {
     ThumbnailRecipeResult result;
     PluginSession session;
     rs::app::GetParsedPluginCache().LoadInto(session, folderUtf8);
@@ -92,12 +97,13 @@ ThumbnailRecipeResult BuildThumbnailRecipe(const std::string& folderUtf8, Browse
     bool built = false;
     if (traits.thumbnailMethod == ThumbnailMethod::Model) {
         result.noModel = IsPluginWithoutModel(plugin);
-        built = BuildModelMesh(session, result.mesh);
+        const ThumbnailSwitchState switches = MakeThumbnailSwitchState(plugin.def.switches, switchOptions);
+        built = BuildModelMesh(session, switches.options, result.mesh);
     } else {
         built = BuildTrackKindMesh(traits.thumbnailMethod, plugin, traits.ThumbnailTrackLengthM(), result.mesh);
     }
     if (!built) return result;
-    FillThumbnailCamera(result, view, width, height);
+    FillThumbnailCamera(result, CardThumbnailView(view, kind), width, height);
     result.ok = true;
     return result;
 }

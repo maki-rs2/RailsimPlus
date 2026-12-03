@@ -25,18 +25,19 @@ struct TrackGraph;
 namespace rs::editor { class Editor; }
 
 namespace rs::app {
+class Localization;
 
-// 置けない理由の日本語の文。Noneは空文字を返す。
-const char* SpeedSignalPlacementText(rs::world::SpeedSignalPlacementError error);
+// 置けない理由の表示文。Noneは空文字を返す。
+std::string SpeedSignalPlacementText(rs::world::SpeedSignalPlacementError error, const Localization& localization);
 
 // 信号の現示の表示文(例「現示: 段2(45 km/h)」)。RmlUiの表示に使う。
 // 状態がある(走行中に計算済み)信号は、強制R・在線中・段kのいずれかと速度。
 // 状態が無い信号は最上段の速度、stagesが空なら制限なし。
 std::string SignalAspectDisplayText(const rs::sim::SignalAspectRuntime& runtime,
-                                    const rs::world::SpeedSignal& signal);
+                                    const rs::world::SpeedSignal& signal, const Localization& localization);
 
-// 信号の種別の日本語名(主信号・中継信号・遠方信号・入換信号)。
-const char* SpeedSignalKindText(rs::world::SpeedSignalKind kind);
+// 信号の種類の表示名(主信号・中継信号・遠方信号・入換信号)。
+std::string SpeedSignalKindText(rs::world::SpeedSignalKind kind, const Localization& localization);
 
 struct SignalBlockViewModel {
     struct Stage {
@@ -100,7 +101,7 @@ public:
     void RemoveBlock(rs::world::Guid blockGuid);
     // どの閉塞も選んでおらず、エディタでレールを選んでいるときに、選択中のレールを範囲とする閉塞を
     // 作って選ぶ(Undo対象)。作れなければfalse。
-    bool CreateBlockFromSelection();
+    bool CreateBlockFromSelection(const Localization& localization);
     // CreateBlockFromSelectionで閉塞を作れる状態か(どの閉塞も選んでおらず、レールを選んでいる)。
     bool CanCreateBlockFromSelection() const;
     // 閉塞を作るボタンを画面に置く位置(閉塞に入れる最初のレールの中ほど)。作れないとき・入れるレールが無いときはfalse。
@@ -152,9 +153,9 @@ public:
     void SetSpeedSignalForceRed(const rs::world::Guid& signalGuid, bool forced);
     // 手動の進入許可。強制Rと同じく実行時だけの状態で、Undo対象にせず保存もしない。
     void SetSpeedSignalEntryPermit(const rs::world::Guid& signalGuid, bool permitted);
-    SignalBlockViewModel ViewModel() const;
+    SignalBlockViewModel ViewModel(const Localization& localization) const;
     // 信号1本の行(種別・向き・段・足せる速度・手動の強制R・現示の文)。閉塞に属すかによらず作れる。
-    SignalBlockViewModel::SignalRow SignalRow(const rs::world::SpeedSignal& signal) const;
+    SignalBlockViewModel::SignalRow SignalRow(const rs::world::SpeedSignal& signal, const Localization& localization) const;
 
 private:
 

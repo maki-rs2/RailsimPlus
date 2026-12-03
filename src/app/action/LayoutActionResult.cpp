@@ -1,12 +1,16 @@
 #include "LayoutActionResult.h"
 
 #include <iterator>
+#include <typeinfo>
 
 #include <magic_enum/magic_enum.hpp>
 
 #include "LayoutActionErrorText.h"
 #include "../locale/Localization.h"
 #include "../workspace/CatalogCheck.h"
+#include "../../platform/file/AtomicFileWrite.h"
+#include "../../platform/file/ErrorCode.h"
+#include "../../platform/text/Encoding.h"
 
 namespace rs::app {
 namespace {
@@ -47,6 +51,16 @@ std::string LayoutActionErrorMessage(const LayoutActionResult& result, const Loc
     return message + " (" + std::string(magic_enum::enum_name(result.status)) + ")";
 }
 
+std::string LayoutActionErrorDetail(const LayoutActionResult& result, const Localization& localization) {
+    if (!result.failure.operationKey.empty() || !result.failure.inspectionKey.empty())
+        return FormatErrorDetail(result.failure, localization);
+    const std::string context = "path=" + result.failure.target + ", stage=" + result.stage +
+        ", type=" + result.exceptionType + ", field=" + result.jsonField +
+        ", id=" + std::to_string(result.jsonExceptionId) + ", message=" + DiagnosticValue(result.diagnostic);
+    return FormatErrorDetail({{}, {}, 0, context,
+        result.jsonExceptionId == 316 ? "error.layout.invalid_utf8" : "error.layout.exception"}, localization);
+}
+
 LayoutActionResult LayoutActionResult::Failure(LayoutActionStatus status, const std::string& detail,
                                                const std::string& diagnostic) {
     LayoutActionResult result;
@@ -54,6 +68,22 @@ LayoutActionResult LayoutActionResult::Failure(LayoutActionStatus status, const 
     result.messageKey = kStatusTraits[workspace::EnumIndex(status)].messageKey;
     result.detail = detail;
     result.diagnostic = diagnostic;
+    return result;
+}
+
+LayoutActionResult LayoutActionResult::FileFailure(const rs::platform_file::AtomicFileWriteResult& write) {
+    LayoutActionResult result = Failure(LayoutActionStatus::FileWriteFailed,
+        rs::platform_text::WideToUtf8(write.path.wstring()), write.Diagnostic());
+    result.failure = FileWriteErrorDetail(write);
+    return result;
+}
+
+LayoutActionResult LayoutActionResult::ExceptionFailure(const std::string& path, const std::string& stage,
+                                                        const std::exception& exception) {
+    LayoutActionResult result = Failure(LayoutActionStatus::Unexpected, exception.what(), exception.what());
+    result.failure.target = path;
+    result.stage = stage;
+    result.exceptionType = typeid(exception).name();
     return result;
 }
 

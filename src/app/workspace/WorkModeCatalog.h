@@ -27,7 +27,7 @@ using rs::app::plugin_browser::BrowserProfile;
 // (assets/ui/workspace/workspace.rmlのdata-forが、アイコン名の".ic-"クラス(widgets.rcss)を付けて表示する)。
 struct WorkModeLayout {
     WorkMode mode;
-    const char* displayName;     // 上部バナーに出す名称
+    const char* displayName;     // 上部バナーに出す名称の翻訳キー
     const char* bottomBarIcon;   // 下部バーのアイコン名(widgets.rcssの.ic-mode-*の後半)
     // 左右タブの中身(NotchSideの並び=左,右。EnumIndex()で引く)。列車・レール・信号・情景の左タブは
     // プラグインブラウザ。
@@ -45,17 +45,17 @@ struct WorkModeLayout {
 // 表示順は次のとおり(レール・列車・信号・ダイヤ・
 // 情景・地形編集)。下部バーのモードボタンはこの順にdata-forで生成する。
 inline constexpr WorkModeLayout kWorkModeCatalog[] = {
-    {WorkMode::Rail, "レール", "mode-rail", {TabContent::PluginBrowser, TabContent::None}, true, BrowserProfile::Rail,
+    {WorkMode::Rail, "workspace.mode.rail", "mode-rail", {TabContent::PluginBrowser, TabContent::None}, true, BrowserProfile::Rail,
      rs::app::ViewMode::Rail, false, rs::app::input::InputAction::SelectModeRail, true},
-    {WorkMode::Train, "列車", "mode-train", {TabContent::PluginBrowser, TabContent::None}, false, BrowserProfile::Train, rs::app::ViewMode::Train,
+    {WorkMode::Train, "workspace.mode.train", "mode-train", {TabContent::PluginBrowser, TabContent::None}, false, BrowserProfile::Train, rs::app::ViewMode::Train,
      false, rs::app::input::InputAction::SelectModeTrain, true},
-    {WorkMode::Signal, "信号", "mode-signal", {TabContent::PluginBrowser, TabContent::None}, false, BrowserProfile::Signal,
+    {WorkMode::Signal, "workspace.mode.signal", "mode-signal", {TabContent::PluginBrowser, TabContent::None}, false, BrowserProfile::Signal,
      rs::app::ViewMode::SignalBlock, false, rs::app::input::InputAction::SelectModeSignal, true},
-    {WorkMode::Dia, "ダイヤ", "mode-dia", {TabContent::Panel, TabContent::None}, false, BrowserProfile::None, rs::app::ViewMode::StationDia,
+    {WorkMode::Dia, "workspace.mode.dia", "mode-dia", {TabContent::Panel, TabContent::None}, false, BrowserProfile::None, rs::app::ViewMode::StationDia,
      false, rs::app::input::InputAction::SelectModeDia, true},
-    {WorkMode::Scenery, "情景", "mode-scenery", {TabContent::PluginBrowser, TabContent::None}, false, BrowserProfile::Scenery,
+    {WorkMode::Scenery, "workspace.mode.scenery", "mode-scenery", {TabContent::PluginBrowser, TabContent::None}, false, BrowserProfile::Scenery,
      rs::app::ViewMode::Scenery, false, rs::app::input::InputAction::SelectModeScenery, true},
-    {WorkMode::Terrain, "地形編集", "mode-terrain", {TabContent::Panel, TabContent::None}, false, BrowserProfile::None, rs::app::ViewMode::Spectator,
+    {WorkMode::Terrain, "workspace.mode.terrain", "mode-terrain", {TabContent::Panel, TabContent::None}, false, BrowserProfile::None, rs::app::ViewMode::Spectator,
      false, std::nullopt, false},
 };
 

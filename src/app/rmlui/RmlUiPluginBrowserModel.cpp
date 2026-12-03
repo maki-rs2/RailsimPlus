@@ -41,6 +41,9 @@ void RegisterBrowserModelTypes(Rml::DataModelConstructor& constructor) {
         handle.RegisterMember("draggable", &BrowserCardModel::draggable);
         handle.RegisterMember("count", &BrowserCardModel::count);
         handle.RegisterMember("missing", &BrowserCardModel::missing);
+        handle.RegisterMember("isFolder", &BrowserCardModel::isFolder);
+        handle.RegisterMember("collapsed", &BrowserCardModel::collapsed);
+        handle.RegisterMember("indent", &BrowserCardModel::indent);
     }
     if (Rml::StructHandle<BrowserFolderModel> handle = constructor.RegisterStruct<BrowserFolderModel>()) {
         handle.RegisterMember("index", &BrowserFolderModel::index);
@@ -81,13 +84,13 @@ BrowserCardModel ToBrowserCardModel(plugin_browser::EntryId id, const plugin_bro
 }
 
 Rml::String BrowserTabKey(plugin_browser::BrowserTab tab) {
-    if (tab.all) return "all_trains";
+    if (tab.all) return "all";
     if (tab.templates) return ToEnumKey(tab.kind) + "_templates";
     return tab.favorites ? Rml::String(kFavoritesTabKey) : ToEnumKey(tab.kind);
 }
 
 std::optional<plugin_browser::BrowserTab> ParseBrowserTabKey(const Rml::String& key) {
-    if (key == "all_trains") return plugin_browser::BrowserTab::AllTrains();
+    if (key == "all" || key == "all_trains") return plugin_browser::BrowserTab::All();
     constexpr std::string_view kTemplateSuffix = "_templates";
     if (key.ends_with(kTemplateSuffix)) {
         const std::optional<plugin_browser::BrowserKind> kind =

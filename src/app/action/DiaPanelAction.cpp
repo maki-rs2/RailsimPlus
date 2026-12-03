@@ -8,6 +8,7 @@
 #include "PointRoutineAction.h"
 #include "StationDiaAction.h"
 #include "ToastQueue.h"
+#include "../locale/Localization.h"
 
 namespace rs::app::dia_panel_action {
 namespace {
@@ -74,7 +75,7 @@ void FlyToStation(const Refs& refs, const Request& request) {
     const workspace::DiaPanelListRow* row = At(refs.panel.rows_, request.rowIndex_);
     if (row == nullptr || row->kind_ != "station") return;
     if (!row->hasFlyTarget_) {
-        refs.queue.Post(ToastSeverity::Info, "この駅には番線のレールがないので、カメラを動かせません");
+        refs.queue.Post(ToastSeverity::Info, refs.localization.Text("workspace.dia.station_without_camera_target"));
         return;
     }
     DiaPanelNavigation& navigation = refs.navigation;
@@ -148,6 +149,6 @@ void ToggleDoor(const Refs& refs, const Request& request) {
     StationDiaAction(refs.editor).SetPlatformDoor(resolved->platform->id, side, !resolved->platform->openDoor[side]);
 }
 
-void ChangeConnectionWait(const Refs& refs, const Request&) { NotifyNotImplemented(refs.queue, "接続待ちの変更"); }
+void ChangeConnectionWait(const Refs& refs, const Request&) { NotifyNotImplemented(refs.queue, "ChangeConnectionWait"); }
 
 } // namespace rs::app::dia_panel_action

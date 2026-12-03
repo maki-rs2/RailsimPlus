@@ -281,8 +281,8 @@ public:
         gpu_.RequestBackBufferCapture(stage);
     }
     bool TakeCapturedBackBuffer(std::vector<uint8_t>& outPixels, UINT& outWidth,
-                                UINT& outHeight, UINT& outRowPitch) const {
-        return gpu_.TakeCapturedBackBuffer(outPixels, outWidth, outHeight, outRowPitch);
+                                UINT& outHeight, UINT& outRowPitch, BackBufferCaptureResult* result = nullptr) const {
+        return gpu_.TakeCapturedBackBuffer(outPixels, outWidth, outHeight, outRowPitch, result);
     }
 
     // RmlUi統合。非nullの間、

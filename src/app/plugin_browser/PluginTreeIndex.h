@@ -13,6 +13,8 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
+#include <set>
 #include <string>
 #include <span>
 #include <unordered_set>
@@ -29,7 +31,15 @@ namespace rs::app::plugin_browser {
 struct PluginTreeFolder {
     std::string name;
     std::size_t count = 0; // 下の階層まで数えたエントリ数
+    std::vector<std::string> path;
+    bool collapsed = false;
     bool operator==(const PluginTreeFolder&) const = default;
+};
+
+struct BrowserTreeListing {
+    std::vector<PluginTreeFolder> folders;
+    std::vector<EntryId> items;
+    std::vector<std::size_t> depths;
 };
 
 class PluginTreeIndex {
@@ -48,6 +58,9 @@ public:
 
     // pathの階層の直下のエントリ(並びは不定)。最上位は木に載っていないエントリも含む。階層が無ければ空。
     std::vector<EntryId> EntriesAt(const std::vector<std::string>& path) const;
+    BrowserTreeListing List(const std::set<std::vector<std::string>>& collapsed,
+                            const std::function<bool(EntryId)>& accepts,
+                            const std::function<bool(EntryId, EntryId)>& less) const;
 
 private:
     struct Node {

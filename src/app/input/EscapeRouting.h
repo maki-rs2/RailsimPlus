@@ -11,7 +11,7 @@ namespace rs::app::input {
 
 enum class EscapeTarget {
     InputCapture, ConfirmDialog, ContextMenu, SignalPlacement, TextInput,
-    TemplateSave, TimeControl, ScenePanel, DiaPanel, CameraScreen, BrowserFilter,
+    TemplateSave, TimeControl, ScenePanel, StationCards, DiaPanel, CameraScreen, BrowserFilter,
     Overlay, Tool, LeaveCabinView, ReturnToSpectate, MainMenu,
 };
 
@@ -19,7 +19,8 @@ enum class EscapeTarget {
 inline constexpr EscapeTarget kEscapePriority[] = {
     EscapeTarget::InputCapture, EscapeTarget::ConfirmDialog, EscapeTarget::ContextMenu,
     EscapeTarget::SignalPlacement, EscapeTarget::TextInput,
-    EscapeTarget::TemplateSave, EscapeTarget::TimeControl, EscapeTarget::ScenePanel, EscapeTarget::DiaPanel, EscapeTarget::CameraScreen,
+    EscapeTarget::TemplateSave, EscapeTarget::TimeControl, EscapeTarget::ScenePanel, EscapeTarget::StationCards,
+    EscapeTarget::DiaPanel, EscapeTarget::CameraScreen,
     EscapeTarget::BrowserFilter, EscapeTarget::Overlay, EscapeTarget::Tool,
     EscapeTarget::LeaveCabinView, EscapeTarget::ReturnToSpectate, EscapeTarget::MainMenu,
 };

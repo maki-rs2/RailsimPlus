@@ -4,7 +4,7 @@
 // RmlUi非依存、メインスレッド専用。
 // エントリごとの状態(None/Requested/Icon/Thumbnail/Failed)とRGBAを持ち、見えているエントリに
 // ついてだけ PluginImageWorker(の窓口 IPluginImagePoster)へ要求を出す。
-// キーは(EntryId, 撮り方の変種)。ブラウザのカードは Standard、編成カードの車両の絵(Side・SideOpposite)・先頭アイコンは
+// キーは(EntryId, 撮り方の変種, ユーザースイッチの要約)。ブラウザのカードは Standard、編成カードの車両の絵(Side・SideOpposite)・先頭アイコンは
 // 変種ごとの別のスロットで、アイコンは持たずサムネイルだけを要求する。
 // RGBAは件数上限のLRUで持ち、押し出したエントリはNoneへ戻す(見えたら要求し直す)。
 //
@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <list>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "../../render/resource/TextureLoader.h"
@@ -34,6 +35,14 @@ enum class ImageState {
 // CPU側に持つ画像の件数の上限(サムネイル256x192なら約100MB)。
 inline constexpr std::size_t kMaxCachedImages = 512;
 
+struct WantedPluginImage {
+    ImageKey key;
+    std::vector<int32_t> switchOptions;
+
+    WantedPluginImage(ImageKey imageKey, std::vector<int32_t> options = {})
+        : key(imageKey), switchOptions(std::move(options)) {}
+};
+
 class PluginImageStore {
 public:
     explicit PluginImageStore(std::size_t maxCachedImages = kMaxCachedImages) : maxCachedImages_(maxCachedImages) {}
@@ -52,7 +61,8 @@ public:
     // 捨てない(ブラウザの窓の要求と打ち消し合わないため)。毎フレーム、ブラウザのRequestのあとに呼ぶ。
     // 撮影中・撮影待ちのキーには出し直さない。Standard で、ブラウザの窓がアイコンだけを持っているキーも
     // サムネイルを要求する。
-    void RequestViews(const std::vector<ImageKey>& keys, const PluginCatalog& catalog, IPluginImagePoster& poster);
+    void RequestViews(const std::vector<WantedPluginImage>& wanted, const PluginCatalog& catalog,
+                      IPluginImagePoster& poster);
 
     ImageState State(ImageKey key) const;
     // RGBAを持っていればそのポインタ(Icon/Thumbnailのとき)。次にRequest/Acceptを呼ぶまで有効。
@@ -79,7 +89,7 @@ private:
     void Touch(Slot& slot);
     void EvictOverflow(ImageKey keep);
     static void PostRequest(ImageKey key, const PluginCatalogEntry& entry, std::uint64_t generation, ImageKind kind,
-                            IPluginImagePoster& poster);
+                            IPluginImagePoster& poster, const std::vector<int32_t>& switchOptions = {});
 
     std::size_t maxCachedImages_;
     std::unordered_map<ImageKey, Slot> slots_;

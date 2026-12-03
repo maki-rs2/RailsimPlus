@@ -11,6 +11,9 @@ const BrowserTuning& BrowserTuning::Embedded() {
         [](const nlohmann::json& root) {
             BrowserTuning tuning;
             rs::core::ReadFields(root, tuning,
+                "listRowHeightDp", &BrowserTuning::listRowHeightDp,
+                "listIconSizeDp", &BrowserTuning::listIconSizeDp,
+                "listIndentDp", &BrowserTuning::listIndentDp,
                 "railThumbnailLengthM", &BrowserTuning::railThumbnailLengthM,
                 "girderThumbnailLengthM", &BrowserTuning::girderThumbnailLengthM,
                 "lineThumbnailLengthM", &BrowserTuning::lineThumbnailLengthM,

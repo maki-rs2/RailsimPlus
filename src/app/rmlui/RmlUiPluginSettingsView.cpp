@@ -23,6 +23,7 @@
 #include "../action/SceneEntitySwitchAction.h"
 #include "../action/SignalPluginRules.h"
 #include "../action/SwitchList.h"
+#include "../locale/Localization.h"
 
 namespace rs::app::rmlui {
 
@@ -41,7 +42,7 @@ struct PluginSwitchRowModel {
 struct PluginSwitchesModel {
     Rml::Vector<PluginSwitchRowModel> rows;
     // 連動中の行に出す文(全行共通)。
-    Rml::String linkedText = kSignalSwitchLinkedToBlockText;
+    Rml::String linkedText;
 };
 
 namespace {
@@ -100,6 +101,10 @@ void RmlUiPluginSettingsView::RegisterModel(Rml::DataModelConstructor& construct
 void RmlUiPluginSettingsView::Refresh(const rs::world::Guid& targetEntityId) {
     if (sceneRegistry_ == nullptr || sceneRenderer_ == nullptr || !modelHandle_) return;
     targetEntityId_ = targetEntityId;
+    if (localization_ != nullptr) {
+        UpdateVariable(modelHandle_, kLinkedTextKey, model_->linkedText,
+                       localization_->Text(kSignalSwitchLinkedToBlockText));
+    }
 
     const std::vector<SwitchRowViewModel> viewRows =
         SceneEntitySwitchAction(targetEntityId_, *sceneRegistry_, *sceneRenderer_, editor_).ViewModel().rows;

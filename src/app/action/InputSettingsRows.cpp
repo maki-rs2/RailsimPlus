@@ -1,5 +1,6 @@
 #include "InputSettingsRows.h"
 
+#include <algorithm>
 #include <array>
 #include <iterator>
 
@@ -63,6 +64,7 @@ void FillInputSettingsRows(workspace::InputSettingsPresentation& presentation,
         }
         const input::RebindableAction* entry = input::FindRebindableAction(labels.action);
         row.ctrlDash_ = entry != nullptr && entry->ctrlDashFollows;
+        row.cameraMove_ = std::ranges::contains(input::kCameraMoveActions, labels.action);
         presentation.rows_.push_back(std::move(row));
     }
     // 言語の切り替えなどで作り直しても、入力待ちの行は待ったままにする。

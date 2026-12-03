@@ -15,18 +15,18 @@ GameSettingsAction::GameSettingsAction(const GameSettingsRefs& refs) : refs_(ref
 void GameSettingsAction::SetLanguage(Language language) {
     refs_.localization.SetLanguage(language);
     refs_.userSettings.language = language;
-    SaveUserSettingsOrWarn(refs_.userSettings, "ユーザー設定の保存に失敗しました(言語の選択後)");
+    SaveUserSettingsOrWarn(refs_.userSettings, "Failed to save user settings: context=SetLanguage");
 }
 
 void GameSettingsAction::SetUiTheme(const std::string& themeName) {
     refs_.userSettings.uiTheme = themeName;
-    SaveUserSettingsOrWarn(refs_.userSettings, "ユーザー設定の保存に失敗しました(UIテーマの選択後)");
+    SaveUserSettingsOrWarn(refs_.userSettings, "Failed to save user settings: context=SetUiTheme");
 }
 
 void GameSettingsAction::SetUpdateCheckEnabled(bool enabled) {
     if (refs_.userSettings.updateCheckEnabled == enabled) return;
     refs_.userSettings.updateCheckEnabled = enabled;
-    SaveUserSettingsOrWarn(refs_.userSettings, "ユーザー設定の保存に失敗しました(更新確認の設定)");
+    SaveUserSettingsOrWarn(refs_.userSettings, "Failed to save user settings: context=SetUpdateCheckEnabled");
 }
 
 void GameSettingsAction::CheckForUpdates() {
@@ -63,19 +63,19 @@ void GameSettingsAction::SetFullscreen(bool enabled) {
     if (refs_.userSettings.fullscreen == enabled) return;
     refs_.userSettings.fullscreen = enabled;
     if (refs_.setFullscreen) refs_.setFullscreen(enabled);
-    SaveUserSettingsOrWarn(refs_.userSettings, "ユーザー設定の保存に失敗しました(全画面の選択後)");
+    SaveUserSettingsOrWarn(refs_.userSettings, "Failed to save user settings: context=SetFullscreen");
 }
 
 void GameSettingsAction::SetViewOperation(ViewOperationMode mode) {
     if (refs_.userSettings.viewOperation == mode) return;
     refs_.userSettings.viewOperation = mode;
-    SaveUserSettingsOrWarn(refs_.userSettings, "ユーザー設定の保存に失敗しました(視点操作の選択後)");
+    SaveUserSettingsOrWarn(refs_.userSettings, "Failed to save user settings: context=SetViewOperation");
 }
 
 void GameSettingsAction::SetCameraFollowRotation(CameraFollowRotationMode mode) {
     if (refs_.userSettings.cameraFollowRotation == mode) return;
     refs_.userSettings.cameraFollowRotation = mode;
-    SaveUserSettingsOrWarn(refs_.userSettings, "ユーザー設定の保存に失敗しました(カメラの連動の選択後)");
+    SaveUserSettingsOrWarn(refs_.userSettings, "Failed to save user settings: context=SetCameraFollowRotation");
 }
 
 void GameSettingsAction::SetEarthRotationMode(int mode) {
@@ -90,9 +90,9 @@ void GameSettingsAction::SetEarthRevolutionMode(int mode) {
     refs_.document.MarkEdited();
 }
 
-void GameSettingsAction::SetLayoutSaveDirectory(const std::string& directoryUtf8) {
-    refs_.userSettings.layoutSaveDirectory = directoryUtf8;
-    SaveUserSettingsOrWarn(refs_.userSettings, "ユーザー設定の保存に失敗しました(レイアウトの保存先の選択後)");
+void GameSettingsAction::SetSaveDirectory(SaveDirectoryKind kind, const std::string& directoryUtf8) {
+    refs_.userSettings.*GetSaveDirectorySetting(kind).member = directoryUtf8;
+    SaveUserSettingsOrWarn(refs_.userSettings, "Failed to save user settings: context=SetSaveDirectory");
 }
 
 bool GameSettingsAction::AddPluginRoot(const std::string& rootUtf8) {
@@ -102,7 +102,7 @@ bool GameSettingsAction::AddPluginRoot(const std::string& rootUtf8) {
 void GameSettingsAction::SetAudioOutputDevice(const std::string& deviceNameUtf8) {
     refs_.userSettings.audioOutputDeviceName = deviceNameUtf8;
     refs_.audioEngine.SetOutputDeviceName(deviceNameUtf8);
-    SaveUserSettingsOrWarn(refs_.userSettings, "ユーザー設定の保存に失敗しました(音声出力デバイスの選択後)");
+    SaveUserSettingsOrWarn(refs_.userSettings, "Failed to save user settings: context=SetAudioOutputDevice");
 }
 
 std::vector<std::string> GameSettingsAction::EnumerateAudioOutputDevices() const {
@@ -134,7 +134,7 @@ void GameSettingsAction::SetAudioEffectsVolume(float volume) {
 }
 
 void GameSettingsAction::CommitAudioCategoryVolumes() {
-    SaveUserSettingsOrWarn(refs_.userSettings, "ユーザー設定の保存に失敗しました(音量の変更後)");
+    SaveUserSettingsOrWarn(refs_.userSettings, "Failed to save user settings: context=CommitAudioCategoryVolumes");
 }
 
 GameSettingsViewModel GameSettingsAction::ViewModel() const {
@@ -143,7 +143,9 @@ GameSettingsViewModel GameSettingsAction::ViewModel() const {
     viewModel.uiTheme = refs_.userSettings.uiTheme;
     viewModel.earthRotationMode = static_cast<int>(refs_.world.solarOverrides.earthRotationMode);
     viewModel.earthRevolutionMode = static_cast<int>(refs_.world.solarOverrides.earthRevolutionMode);
-    viewModel.layoutSaveDirectory = refs_.userSettings.layoutSaveDirectory;
+    for (const SaveDirectorySetting& setting : kSaveDirectories) {
+        viewModel.saveDirectories[workspace::EnumIndex(setting.kind)] = refs_.userSettings.*setting.member;
+    }
     viewModel.pluginRoots = refs_.userSettings.pluginRoots;
     viewModel.fullscreen = refs_.userSettings.fullscreen;
     viewModel.audioOutputDevice = refs_.userSettings.audioOutputDeviceName;

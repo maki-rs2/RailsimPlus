@@ -84,13 +84,21 @@ void RmlUiPluginBrowserView::Attach(PluginBrowserService& service, rs::editor::E
     userSettings_ = &userSettings;
     toastQueue_ = &queue;
     localization_ = &localization;
-    folder_.Attach(service.State(), queue);
+    folder_.Attach(service.State(), queue, localization);
 }
 
 void RmlUiPluginBrowserView::RegisterModel(Rml::DataModelConstructor& constructor) {
     RegisterBrowserModelTypes(constructor);
     constructor.Bind(kTabsKey, &model_->tabs);
     constructor.Bind(kSearchKey, &model_->search);
+    constructor.Bind("browserListView", &model_->listView);
+    constructor.Bind("browserListRowHeight", &model_->listRowHeight);
+    constructor.Bind("browserListIconSize", &model_->listIconSize);
+    constructor.BindEventCallback("select_browser_view",
+        [this](Rml::DataModelHandle, Rml::Event&, const Rml::VariantList& arguments) {
+            if (userSettings_ != nullptr && PluginBrowserCardSizeAction(*userSettings_).SetListView(FirstEventArgument<bool>(arguments, false)))
+                scrollToTopPending_ = true;
+        });
     constructor.Bind(kSortByAuthorKey, &model_->sortByAuthor);
     constructor.Bind(kSortDescendingKey, &model_->sortDescending);
     for (const plugin_browser::BrowserFilterTraits& filter : plugin_browser::kBrowserFilters) {
@@ -100,10 +108,12 @@ void RmlUiPluginBrowserView::RegisterModel(Rml::DataModelConstructor& constructo
     constructor.Bind(kFilterPanelOpenKey, &model_->filterPanelOpen);
     constructor.Bind(kFilterActiveKey, &model_->filterActive);
     constructor.Bind(kBrowserCardsKey, &model_->cards);
+    constructor.Bind("browserSavedCards", &model_->savedCards);
     constructor.Bind(kTopSpaceKey, &model_->topSpace);
     constructor.Bind(kBottomSpaceKey, &model_->bottomSpace);
     constructor.Bind(kStatusKey, &model_->status);
     constructor.Bind(kScanningKey, &model_->scanning);
+    constructor.Bind("browserTemplateDraftVisible", &model_->templateDraftVisible);
     constructor.Bind(kSetButtonsKey, &model_->setButtons);
     constructor.Bind(kPlacementOptionsKey, &model_->placementOptions);
     constructor.Bind(kSceneryContinuousKey, &model_->continuousShown);
@@ -225,6 +235,8 @@ bool RmlUiPluginBrowserView::CloseFilterPanel() {
 void RmlUiPluginBrowserView::Refresh(Rml::ElementDocument& document) {
     if (service_ == nullptr || !modelHandle_) return;
     PluginBrowserState& state = service_->State();
+    state.SetListView(userSettings_->browserListView);
+    UpdateVariable(modelHandle_, "browserListView", model_->listView, state.ListView());
     const BrowserProfileTraits& traits = plugin_browser::GetBrowserProfile(state.Profile());
     UpdateVariable(modelHandle_, kSetButtonsKey, model_->setButtons, traits.cardAction == BrowserCardAction::ToggleSet);
     const bool templatePlacing = editor_->IsPlacingSceneryTemplate();
@@ -249,7 +261,7 @@ void RmlUiPluginBrowserView::Refresh(Rml::ElementDocument& document) {
     // セットに入っているかは、セットのfolder列が変わったときだけ計算し直す(レールのプロファイルだけ)。
     // 絞り込みが同じ覚え書きを使うので、絞り込みの前に更新する。
     const bool tracksSet = traits.cardAction == BrowserCardAction::ToggleSet;
-    plugin_browser::BrowserFilterContext filterContext;
+    plugin_browser::BrowserFilterContext filterContext = usageSource_ ? usageSource_() : plugin_browser::BrowserFilterContext{};
     if (tracksSet) {
         std::vector<std::string> folders;
         for (const TrackPluginSetItem& item : TrackPluginSetAction(*editor_, *selector_).ViewModel().items) {
@@ -310,19 +322,6 @@ void RmlUiPluginBrowserView::OnSortAxis(const Rml::VariantList& arguments, bool 
     hoveredEntry_.reset();
 }
 
-void RmlUiPluginBrowserView::OnToggleFilter(const Rml::VariantList& arguments) {
-    if (service_ == nullptr) return;
-    const std::optional<plugin_browser::BrowserFilter> filter =
-        plugin_browser::FindBrowserFilterByKey(FirstEventArgument<Rml::String>(arguments, Rml::String()));
-    if (!filter.has_value()) {
-        spdlog::warn("[rmlui] toggle_browser_filterの引数が未知です");
-        return;
-    }
-    service_->State().ToggleFilter(*filter);
-    scrollToTopPending_ = true;
-    hoveredEntry_.reset();
-}
-
 void RmlUiPluginBrowserView::OnClearFilters() {
     if (service_ == nullptr) return;
     service_->State().ClearFilters();
@@ -353,7 +352,7 @@ void RmlUiPluginBrowserView::ToggleSetMembership(plugin_browser::EntryId id) {
     TrackPluginSetAction action(*editor_, *selector_);
     const TrackPluginSetResult result = action.Contains(entry.folderUtf8) ? action.Remove(entry.folderUtf8)
                                                                           : action.Add(entry.folderUtf8);
-    operationError_ = TrackPluginSetErrorText(result);
+    operationError_ = TrackPluginSetErrorText(result, *localization_);
 }
 
 void RmlUiPluginBrowserView::OnShowDuplicate(Rml::Event& event, const Rml::VariantList& arguments) {

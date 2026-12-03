@@ -22,6 +22,8 @@ class ToastQueue;
 class CameraController;
 class PluginSelector;
 class SceneRenderer;
+class Localization;
+enum class Language;
 struct LayoutSession;
 } // namespace rs::app
 
@@ -30,8 +32,12 @@ class RmlUiConfirmDialog;
 
 class RmlUiDiaPanelView {
 public:
-    explicit RmlUiDiaPanelView(ToastQueue& queue);
+    explicit RmlUiDiaPanelView(ToastQueue& queue) : queue_(queue) {}
     void RegisterModel(Rml::DataModelConstructor& constructor);
+    void AttachLocalization(const Localization& localization) {
+        localization_ = &localization;
+        forceRebuild_ = true;
+    }
     void RegisterPopups(RmlUiConfirmDialog& dialog) { confirmDialog_ = &dialog; }
     // 表示値を作る元と操作の対象を渡す。switchScene は相対の移動量で、LayoutPersistenceAction::SwitchScene と同じ。
     void Attach(rs::editor::Editor& editor, LayoutSession& session, PluginSelector& selector, SceneRenderer& renderer,
@@ -63,7 +69,7 @@ private:
         modelHandle_.DirtyVariable("dia");
     }
     void SyncSelectedPlatform();
-    bool Attached() const { return editor_ != nullptr; }
+    bool Attached() const { return editor_ != nullptr && localization_ != nullptr; }
 
     ToastQueue& queue_;
     RmlUiConfirmDialog* confirmDialog_ = nullptr;
@@ -71,6 +77,7 @@ private:
     bool pendingFocus_ = false;
     Rml::DataModelHandle modelHandle_;
     workspace::DiaPanelPresentation presentation_;
+    const Localization* localization_ = nullptr;
 
     rs::editor::Editor* editor_ = nullptr;
     LayoutSession* session_ = nullptr;
@@ -84,6 +91,7 @@ private:
     rs::world::Guid hoveredBlock_ = rs::world::NilGuid();
     // 表示値を作った時点のデータの世代。変わったときだけ作り直す。
     bool built_ = false;
+    Language builtLanguage_{};
     bool forceRebuild_ = false;
     std::uint64_t builtRevision_ = 0;
     std::size_t builtActiveScene_ = 0;

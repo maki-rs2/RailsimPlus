@@ -10,8 +10,9 @@
 #include <string>
 #include <vector>
 
+#include "../locale/Localization.h"
 #include "../rmlui/RmlUiDocumentKind.h"
-#include "../workspace/WorkspaceShell.h"
+#include "../workspace/StartupScreen.h"
 
 namespace rs::app {
 
@@ -33,6 +34,9 @@ struct AppCommandLine {
     std::vector<std::string> switchOverrides;
     // --setting key=value: 起動時だけ描画設定へ適用し、設定ファイルには保存しない。
     std::vector<std::string> settingOverrides;
+    // --language ja|en: 起動時だけ表示言語を上書きし、設定ファイルには保存しない。
+    std::string languageCode;
+    std::optional<Language> language;
     std::string forceDefFile;
     // 位置引数のファイル。エクスプローラーの関連付け「開く」はこの形で渡してくる。
     // ParseCommandLine が拡張子で振り分け、PI定義txtは viewerTxtPath、レイアウト(.rs2/.rsl)は
@@ -81,9 +85,14 @@ struct AppCommandLine {
     int profileFrames = 0;
     bool profileFromLoad = false;  // 起動するだけの計測を、読込の開始から記録する
     bool profileFixedStep = false; // 起動するだけの計測の時間の刻みを1/60秒に固定する(既定は実時間)
-    // 起動するだけの計測のとき、読込が落ち着いたら入る作業モード(WorkModeの列挙名。空なら作業モードへ入らない)。
-    std::string profileModeName;
-    std::optional<rs::app::workspace::WorkMode> profileMode;
+    // 起動時に開く画面(--screen)。読込が落ち着いたら下部バーのボタンと同じ経路で入る。空なら指定なし。
+    std::string screenName;
+    std::optional<rs::app::workspace::StartupScreen> startupScreen;
+    // 起動時の列車の視点(--train-view)。読込が落ち着いたら、アクティブSceneの最初の列車へ
+    // 画面の操作と同じ経路で入る。cabin=運転台視点(編成情報カードのボタン)、follow=追従(列車一覧のダブルクリック)。
+    std::string trainViewName;
+    enum class StartupTrainView { Cabin, Follow };
+    std::optional<StartupTrainView> startupTrainView;
     std::string saveLayoutPath;
     std::string layoutDigestPath;
 

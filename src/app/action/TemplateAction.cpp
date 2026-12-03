@@ -4,8 +4,11 @@
 #include <string>
 
 #include "FormationAction.h"
+#include "../locale/Localization.h"
 #include "TemplateDefBuilder.h"
 #include "ToastQueue.h"
+#include "TemplateSaveErrorText.h"
+#include <spdlog/spdlog.h>
 #include "TrackPluginSetAction.h"
 #include "TrackPluginSetText.h"
 #include "../plugin_session/PluginSelector.h"
@@ -20,21 +23,23 @@ namespace rs::app::template_action {
 
 namespace {
 
-// 結果を日本語のトーストにする。診断文言は保存側がログへ出している。
-void ReportSaveResult(ToastQueue& queue, const TemplateSaveResult& result, std::string_view name) {
-    if (result.ok) {
-        queue.Post(ToastSeverity::Info, "テンプレート「" + std::string(name) + "」を保存しました");
-        return;
-    }
-    std::string text = "テンプレートを保存できませんでした";
-    if (!result.badField.empty()) text += "(" + result.badField + " に使えない文字があります)";
-    queue.Post(ToastSeverity::Error, std::move(text));
+// 検査と保存の失敗情報は、表示する言語が決まる境界で文言へ組み立てる。
+// 保存できたときはブラウザに項目が増えるので通知しない。
+void ReportSaveResult(ToastQueue& queue, const Localization& localization, const TemplateSaveResult& result) {
+    if (result.ok) return;
+    std::string text = result.badField.empty()
+        ? localization.Text("template.action.save_failed")
+        : ExpandLocalizedText(localization.Text("template.action.save_invalid_field"), {{"{field}", result.badField}});
+    ToastPostOptions options;
+    options.detail = TemplateSaveErrorDetail(result, localization);
+    spdlog::error("[template] テンプレートを保存できませんでした: {}", options.detail);
+    queue.PostWithOptions(ToastSeverity::Error, std::move(text), std::move(options));
 }
 
 // 保存先のルート(登録順の先頭)。無ければ通知して空を返す。
 std::string SaveRoot(ToastQueue& queue, const TemplateSaveRefs& refs) {
     if (refs.pluginRoots.empty()) {
-        queue.Post(ToastSeverity::Warning, "プラグインのルートが未登録のため保存できません");
+        queue.Post(ToastSeverity::Warning, refs.localization.Text("template.action.no_save_root"));
         return {};
     }
     return refs.pluginRoots.front();
@@ -49,27 +54,23 @@ void SaveLayingTemplate(ToastQueue& queue, const TemplateSaveRefs& refs, std::st
     const rs::legacy_layout::RailwayPluginSetDef def = BuildRailwayPluginSetDef(
         TrackPluginSetAction(refs.editor, refs.selector).ViewModel(), refs.editor.layingSettings, nameUtf8,
         refs.pluginRoots);
-    ReportSaveResult(queue, SaveRailwayPluginSetTemplate(root, nameUtf8, def), name);
+    ReportSaveResult(queue, refs.localization, SaveRailwayPluginSetTemplate(root, nameUtf8, def));
 }
 
 void LoadLayingTemplate(ToastQueue& queue, const TemplateSaveRefs& refs, std::string_view name) {
     if (refs.pluginRoots.empty()) {
-        queue.Post(ToastSeverity::Warning, "プラグインのルートが未登録のため読み込めません");
+        queue.Post(ToastSeverity::Warning, refs.localization.Text("template.action.no_load_root"));
         return;
     }
     const std::filesystem::path path = TemplateSavePath(refs.pluginRoots.front(), TemplateKind::RailwayPluginSet, std::string(name));
-    LoadLayingTemplateFile(queue, refs.editor, refs.selector, rs::platform_text::WideToUtf8(path.wstring()), name);
+    LoadLayingTemplateFile(queue, refs.localization, refs.editor, refs.selector, rs::platform_text::WideToUtf8(path.wstring()));
 }
 
-void LoadLayingTemplateFile(ToastQueue& queue, rs::editor::Editor& editor, PluginSelector& selector,
-                            const std::string& pathUtf8, std::string_view name) {
+void LoadLayingTemplateFile(ToastQueue& queue, const Localization& localization, rs::editor::Editor& editor, PluginSelector& selector,
+                            const std::string& pathUtf8) {
     const TrackPluginSetResult result = TrackPluginSetAction(editor, selector).ApplyTemplateFile(pathUtf8);
-    const std::string error = TrackPluginSetErrorText(result);
-    if (error.empty()) {
-        queue.Post(ToastSeverity::Info, "テンプレート「" + std::string(name) + "」を読み込みました");
-    } else {
-        queue.Post(ToastSeverity::Warning, error);
-    }
+    const std::string error = TrackPluginSetErrorText(result, localization);
+    if (!error.empty()) queue.Post(ToastSeverity::Warning, error);
 }
 
 void SaveFormationTemplate(ToastQueue& queue, const TemplateSaveRefs& refs, std::string_view targetId,
@@ -81,13 +82,12 @@ void SaveFormationTemplate(ToastQueue& queue, const TemplateSaveRefs& refs, std:
     std::vector<Formation>::const_iterator found = formations.end();
     if (guid.has_value()) found = std::ranges::find(formations, *guid, &Formation::guid);
     if (found == formations.end() || found->cars.empty()) {
-        queue.Post(ToastSeverity::Warning, "保存する編成が見つからないか、車両がありません");
+        queue.Post(ToastSeverity::Warning, refs.localization.Text("template.action.no_formation"));
         return;
     }
     const std::string nameUtf8(name);
-    ReportSaveResult(queue,
-                     SaveTrainGroupTemplate(root, nameUtf8, BuildTrainGroupTemplateDef(*found, refs.pluginRoots)),
-                     name);
+    ReportSaveResult(queue, refs.localization,
+                     SaveTrainGroupTemplate(root, nameUtf8, BuildTrainGroupTemplateDef(*found, refs.pluginRoots)));
 }
 
 void SaveSceneryTemplate(ToastQueue& queue, const TemplateSaveRefs& refs, std::string_view,
@@ -108,30 +108,27 @@ void SaveSceneryTemplate(ToastQueue& queue, const TemplateSaveRefs& refs, std::s
         if (def.entries.empty()) continue;
         const TemplateSaveResult result = rs::app::SaveSceneryTemplate(root, std::string(name), def);
         if (!result.ok) {
-            ReportSaveResult(queue, result, name);
+            ReportSaveResult(queue, refs.localization, result);
             return;
         }
         saved = true;
     }
-    if (saved) {
-        TemplateSaveResult result;
-        result.ok = true;
-        ReportSaveResult(queue, result, name);
-    } else queue.Post(ToastSeverity::Warning, "保存する駅・施設が選択されていません");
+    if (!saved) queue.Post(ToastSeverity::Warning, refs.localization.Text("template.action.no_scenery"));
 }
 
 void InsertFormationTemplate(ToastQueue& queue, const FormationRefs& refs, const std::string& pluginRoot,
                              std::string_view name, std::size_t defIndex, std::size_t slot) {
+    const Localization& localization = refs.localization;
     const std::string nameUtf8(name);
     if (pluginRoot.empty()) {
-        queue.Post(ToastSeverity::Warning, "プラグインのルートが未登録のため読み込めません");
+        queue.Post(ToastSeverity::Warning, refs.localization.Text("template.action.no_load_root"));
         return;
     }
     const std::filesystem::path path = TemplateSavePath(pluginRoot, TemplateKind::TrainGroupTemplate, nameUtf8);
     const TrainGroupTemplateParseResult parsed =
         ParseTrainGroupTemplateFile(rs::platform_text::WideToUtf8(path.wstring()), pluginRoot);
     if (!parsed.ok || parsed.cars.empty()) {
-        queue.Post(ToastSeverity::Warning, "テンプレート「" + nameUtf8 + "」を読み込めませんでした");
+        queue.Post(ToastSeverity::Warning, ExpandLocalizedText(localization.Text("template.action.load_failed"), {{"{name}", nameUtf8}}));
         return;
     }
     std::vector<std::string> warnings;
@@ -139,13 +136,10 @@ void InsertFormationTemplate(ToastQueue& queue, const FormationRefs& refs, const
         FormationAction(refs).InsertTemplateCars(defIndex, slot, parsed.cars, parsed.installRootUtf8, warnings);
     const std::size_t skipped = parsed.cars.size() - inserted;
     if (inserted == 0) {
-        queue.Post(ToastSeverity::Warning, "テンプレート「" + nameUtf8 + "」の車両が見つからないため、入れられませんでした");
+        queue.Post(ToastSeverity::Warning, ExpandLocalizedText(localization.Text("template.action.cars_missing"), {{"{name}", nameUtf8}}));
     } else if (skipped > 0) {
-        queue.Post(ToastSeverity::Warning, "テンプレート「" + nameUtf8 + "」から" + std::to_string(inserted) +
-                                               "両を入れました(見つからない" + std::to_string(skipped) + "両は入れていません)");
-    } else {
-        queue.Post(ToastSeverity::Info,
-                   "テンプレート「" + nameUtf8 + "」から" + std::to_string(inserted) + "両を入れました");
+        queue.Post(ToastSeverity::Warning, ExpandLocalizedText(localization.Text("template.action.cars_partly_inserted"),
+            {{"{name}", nameUtf8}, {"{inserted}", std::to_string(inserted)}, {"{skipped}", std::to_string(skipped)}}));
     }
 }
 } // namespace rs::app::template_action

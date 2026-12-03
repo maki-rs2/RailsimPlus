@@ -24,6 +24,7 @@ struct PlacePreview;
 } // namespace rs::editor
 
 namespace rs::app {
+class Localization;
 struct TrackLayingViewModel;
 } // namespace rs::app
 
@@ -42,6 +43,7 @@ public:
     // 編集対象と、直前のフレームの敷設プレビュー(1フレーム遅れで見える)を渡す。
     // どちらも呼び出し側が所有し、このビューより長く生きること。
     void Attach(rs::editor::Editor& editor, const rs::editor::PlacePreview& preview);
+    void AttachLocalization(const Localization& localization) { localization_ = &localization; }
 
     // データモデルの構築中(RmlUiWorkspaceView::CreateDataModel)に呼び、変数とイベントを登録する。
     void RegisterModel(Rml::DataModelConstructor& constructor);
@@ -67,6 +69,7 @@ private:
     // 文字入力欄の表示を今の値の書式に戻す(入力欄・データモデルの両方)。
     void ResetText(const LayingField& field, Rml::Element& element);
 
+    const Localization* localization_ = nullptr;
     rs::editor::Editor* editor_ = nullptr;
     const rs::editor::PlacePreview* preview_ = nullptr;
     Rml::DataModelHandle modelHandle_;

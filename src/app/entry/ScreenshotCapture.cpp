@@ -6,13 +6,18 @@
 #include <filesystem>
 #include <string>
 #include <vector>
+#include <utility>
 
 #include <spdlog/spdlog.h>
 
 #include "ScreenshotFileName.h"
+#include "../action/PhotoErrorText.h"
+#include "../action/ToastQueue.h"
+#include "../locale/Localization.h"
 #include "../diagnostics/BackBufferCapturePng.h"
-#include "../settings/UserSettings.h"
+#include "../settings/SaveDirectoryCatalog.h"
 #include "../../platform/text/Encoding.h"
+#include "../../platform/file/ErrorCode.h"
 
 namespace rs::app {
 
@@ -25,28 +30,40 @@ bool ScreenshotCapture::RequestIfTriggered(const rs::app::input::InputSource& in
     return true;
 }
 
-void ScreenshotCapture::SaveIfPending(App& app) {
+void ScreenshotCapture::SaveIfPending(App& app, ToastQueue* toasts, const Localization& localization,
+                                     const UserSettingsData& settings) {
     if (!pending_) return;
     pending_ = false;
 
     std::vector<uint8_t> pixels;
     UINT width = 0, height = 0, rowPitch = 0;
-    if (!app.TakeCapturedBackBuffer(pixels, width, height, rowPitch)) {
+    BackBufferCaptureResult capture;
+    ErrorDetail failure;
+    if (!app.TakeCapturedBackBuffer(pixels, width, height, rowPitch, &capture)) {
         spdlog::error("[screenshot] バックバッファを読み戻せませんでした");
-        return;
+        failure = PhotoReadbackErrorDetail(capture);
+    } else {
+        failure = ValidatePhotoReadback(width, height, rowPitch, pixels.size());
+        if (failure.inspectionKey.empty()) failure = SaveScreenshotPng(pixels, width, height, rowPitch, settings).failure;
     }
-
-    SaveScreenshotPng(pixels, width, height, rowPitch);
+    if (toasts == nullptr || (failure.operationKey.empty() && failure.inspectionKey.empty())) return;
+    ToastPostOptions options;
+    options.key = "screenshot.failed";
+    options.detail = FormatErrorDetail(failure, localization);
+    toasts->UpsertKeyed(ToastSeverity::Error, localization.Text("screenshot.save_failed"), std::move(options));
 }
 
 ScreenshotSaveResult SaveScreenshotPng(const std::vector<std::uint8_t>& pixels,
-                                       std::uint32_t width, std::uint32_t height, std::uint32_t rowPitch) {
-    const std::filesystem::path directory = UserSettings::ExecutableDirectory() / L"screenshots";
+                                       std::uint32_t width, std::uint32_t height, std::uint32_t rowPitch,
+                                       const UserSettingsData& settings) {
+    const std::filesystem::path directory = ResolveSaveDirectory(settings, SaveDirectoryKind::Photo);
     std::error_code error;
     std::filesystem::create_directories(directory, error);
     if (error) {
         spdlog::error("[screenshot] 保存先フォルダを作れませんでした: {}", error.message());
-        return {{}, "camera.photo.directory_failed"};
+        return {{}, "camera.photo.directory_failed",
+            {"error.operation.screenshot_directory", rs::platform_text::WideToUtf8(directory.wstring()),
+             rs::platform_file::HResultFromErrorCode(error), "category=" + std::string(error.category().name()), {}}};
     }
 
     const std::time_t now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
@@ -59,8 +76,8 @@ ScreenshotSaveResult SaveScreenshotPng(const std::vector<std::uint8_t>& pixels,
     const std::string pathUtf8 =
         rs::platform_text::WideToUtf8((directory / rs::platform_text::Utf8ToWide(fileName)).wstring());
 
-    const bool saved = SaveBackBufferPng(pathUtf8, pixels, width, height, rowPitch);
-    if (!saved) return {{}, "camera.photo.write_failed"};
+    const long code = SaveBackBufferPng(pathUtf8, pixels, width, height, rowPitch);
+    if (code < 0) return {{}, "camera.photo.write_failed", PngWriteErrorDetail(pathUtf8, static_cast<std::uint32_t>(code))};
     return {pathUtf8, {}};
 }
 

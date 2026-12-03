@@ -1,0 +1,96 @@
+<template name="browser-controls">
+<head></head>
+<body>
+    <!-- 戻る操作はタブより上の1行にまとめ、階層の親を優先する。 -->
+    <div class="train-tab-header" data-if="browserBackDepth != -1 || (formationSectionVisible && trainTabPage == 'browser')">
+        <button class="icon back browser-back ic-chevron-left" data-if="browserBackDepth != -1"
+                data-attr-title="lang | t('workspace.browser.parent_folder')"
+                data-event-click="navigate_browser_path(browserBackDepth)"></button>
+        <button class="icon back ic-chevron-left" data-if="browserBackDepth == -1"
+                data-attr-title="lang | t('workspace.formation.back_to_list')" data-event-click="train_tab_back"></button>
+    </div>
+    <!-- 種類タブ(折り返す)。 -->
+    <div class="browser-header">
+        <div class="browser-tabs">
+            <button class="flat browser-tab" data-for="tab : browserTabs" data-class-is-selected="tab.selected"
+                    data-event-click="select_browser_tab(tab.key)">{{ tab.label }}</button>
+        </div>
+    </div>
+    <!-- 検索欄(入力のたびに絞り込む、browser_search)・漏斗のボタン・カードの大きさのボタンを1列に並べる。漏斗を押すと下に小さなパネルが開き、
+         並べ替え(何で・向き。src/app/plugin_browser/BrowserSortCatalog.hの表)と絞り込み(項目は
+         BrowserFilterCatalog.hの表)を選ぶ。選んでも開いたままで、外側を押すかEscで閉じる。
+         漏斗は、並べ替えが初期値でない・絞り込みを使っているとき(browserFilterActive)と開いている間、色を付ける。 -->
+    <div class="browser-search-row">
+        <div class="search-box">
+            <input type="text" class="search-input" data-attr-value="browserSearch" data-event-change="browser_search" />
+            <div class="search-icon ic-search"></div>
+        </div>
+        <button class="flat browser-filter-button" data-attr-title="lang | t('workspace.browser.sort_filter')"
+                data-class-is-active="browserFilterActive || browserFilterPanelOpen"
+                data-event-click="toggle_browser_filter_panel">
+            <div class="browser-filter-icon ic-funnel"></div>
+        </button>
+        <!-- カードの大きさ(大・中・小)。四角の並び(1×1・2×2・3×3)のアイコンボタン。
+             表示の切り替えも、選んだ状態を設定に残す。 -->
+        <button class="flat browser-size-button size-medium" data-class-is-selected="!browserListView"
+                data-attr-title="lang | t('browser.view.cards')" data-event-click="select_browser_view(false)">
+            <div class="size-mark"><div class="size-dot"></div><div class="size-dot"></div><div class="size-dot"></div><div class="size-dot"></div></div>
+        </button>
+        <button class="flat browser-size-button" data-class-is-selected="browserListView"
+                data-attr-title="lang | t('browser.view.list')" data-event-click="select_browser_view(true)">
+            <div class="browser-list-mark"><div></div><div></div><div></div></div>
+        </button>
+        <!-- カードの大きさの選択。
+             大きさの表と寸法の出どころはsrc/app/plugin_browser/BrowserCardSizeCatalog.h。 -->
+        <button class="flat browser-size-button size-large" data-attr-title="lang | t('workspace.browser.card_size_large')" data-class-is-selected="browserCardSize == 'large'"
+                    data-event-click="select_browser_card_size('large')">
+                <div class="size-mark"><div class="size-dot"></div></div>
+            </button>
+            <button class="flat browser-size-button size-medium" data-attr-title="lang | t('workspace.browser.card_size_medium')" data-class-is-selected="browserCardSize == 'medium'"
+                    data-event-click="select_browser_card_size('medium')">
+                <div class="size-mark"><div class="size-dot"></div><div class="size-dot"></div><div class="size-dot"></div><div class="size-dot"></div></div>
+            </button>
+            <button class="flat browser-size-button size-small" data-attr-title="lang | t('workspace.browser.card_size_small')" data-class-is-selected="browserCardSize == 'small'"
+                    data-event-click="select_browser_card_size('small')">
+                <div class="size-mark"><div class="size-dot"></div><div class="size-dot"></div><div class="size-dot"></div><div class="size-dot"></div><div class="size-dot"></div><div class="size-dot"></div><div class="size-dot"></div><div class="size-dot"></div><div class="size-dot"></div></div>
+            </button>
+        <div class="browser-filter-panel" data-if="browserFilterPanelOpen">
+            <div class="browser-filter-title">{{ lang | t('workspace.browser.sort') }}</div>
+            <div class="browser-filter-choices">
+                <button class="flat browser-filter-choice" data-class-is-selected="!browserSortByAuthor"
+                        data-event-click="set_browser_sort_field(0)">{{ lang | t('common.name') }}</button>
+                <button class="flat browser-filter-choice" data-class-is-selected="browserSortByAuthor"
+                        data-event-click="set_browser_sort_field(1)">{{ lang | t('viewer.info.author') }}</button>
+            </div>
+            <div class="browser-filter-choices">
+                <button class="flat browser-filter-choice" data-class-is-selected="!browserSortDescending"
+                        data-event-click="set_browser_sort_direction(0)">{{ lang | t('workspace.browser.ascending') }}</button>
+                <button class="flat browser-filter-choice" data-class-is-selected="browserSortDescending"
+                        data-event-click="set_browser_sort_direction(1)">{{ lang | t('workspace.browser.descending') }}</button>
+            </div>
+            <div class="browser-filter-title">
+                <span class="browser-filter-title-text">{{ lang | t('workspace.browser.filter') }}</span>
+                <button class="flat browser-filter-clear" data-event-click="clear_browser_filters">{{ lang | t('workspace.browser.clear_filter') }}</button>
+            </div>
+            <div class="browser-filter-options">
+                <label class="browser-filter-option" data-for="opt : browserFilterOptions" data-if="opt.available">
+                    <input type="checkbox" data-attrif-checked="opt.selected" data-event-change="toggle_browser_filter(opt.key)" /><span class="dia-row-label">{{ opt.label }}</span>
+                </label>
+            </div>
+        </div>
+    </div>
+    <!-- パンくず。最後が今いる階層で押せない。 -->
+    <div class="browser-crumbs" data-if="browserCrumbs.size > 0">
+        <div class="browser-crumb-item" data-for="crumb : browserCrumbs">
+            <span class="browser-crumb-sep ic-chevron-right" data-if="crumb.depth > 0"></span>
+            <span class="browser-crumb-current" data-if="crumb.current">{{ crumb.label }}</span>
+            <button class="flat browser-crumb" data-if="!crumb.current"
+                    data-event-click="navigate_browser_path(crumb.depth)">{{ crumb.label }}</button>
+        </div>
+    </div>
+    <!-- 配置プレビュー中のプラグイン。選んでいないときも場所は取り、出入りで下を動かさない。同じカードはグリッドでも強調する。 -->
+    <div class="browser-selected" data-if="browserPlacementOptions" data-class-is-empty="browserSelectedName == ''">
+        <span class="browser-selected-label">{{ lang | t('workspace.browser.selected') }}</span> {{ browserSelectedName }}
+    </div>
+</body>
+</template>

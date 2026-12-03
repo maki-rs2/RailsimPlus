@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "../../core/Math.h"
@@ -596,6 +597,9 @@ private:
     bool                              localLightsEnabled_ = true;  // SetLocalLightsEnabled
     std::vector<rs::render::LocalLight> emissiveLights_;  // 自己発光の面の照らす光(SetEmissiveLights)
     rs::render::LocalLightBuffer      localLightBuffer_;    // 照らす光の一覧(フレームごとのリング)
+    rs::render::LocalLightGridBuilder localLightGrid_;      // 照らす光の格子(作業用の配列をフレームをまたいで使い回す)
+    std::vector<rs::render::LocalLight> localLightHeadlightCandidates_;  // 灯具から作った光(フレームごとに作り直す)
+    std::unordered_map<const rs::render::FlareStyle*, rs::render::HeadlightLightLook> localLightLooks_;  // フレームの中だけ使う
     rs::render::ParticlePass           particlePass_;
     rs::render::ParticleBatchBuilder   particleBatch_;
     bool                              particlesEnabled_ = false;

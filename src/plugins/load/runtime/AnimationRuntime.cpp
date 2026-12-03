@@ -48,17 +48,17 @@ UvTransform ComputeUv(const AnimationFrame& f, int k) {
         int col = k % perRow;
         int row = k / perRow;
         t.a = f.p0; t.d = f.p1; t.b = 0; t.c = 0;
-        t.tx = col * f.p2; t.ty = row * f.p3;
+        t.tx = static_cast<float>(col) * f.p2; t.ty = static_cast<float>(row) * f.p3;
         break;
     }
     case AnimationFrame::Kind::SlideUV: {
         t.a = 1; t.d = 1; t.b = 0; t.c = 0;
-        t.tx = f.p0 + k * f.p2;
-        t.ty = f.p1 + k * f.p3;
+        t.tx = f.p0 + static_cast<float>(k) * f.p2;
+        t.ty = f.p1 + static_cast<float>(k) * f.p3;
         break;
     }
     case AnimationFrame::Kind::RotationUV: {
-        float angleDeg = f.p0 + k * f.p1;
+        float angleDeg = f.p0 + static_cast<float>(k) * f.p1;
         float rad = angleDeg * (rs::core::kPiF / 180.0f);
         float cs = std::cos(rad), sn = std::sin(rad);
         float cx = f.p2, cy = f.p3;

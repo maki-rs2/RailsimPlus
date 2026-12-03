@@ -22,6 +22,7 @@
 #include "../../platform/text/Encoding.h"
 #include "../../world/alignment/Guid.h"
 #include "../gpu/GpuContext.h"
+#include "../action/ErrorDetail.h"
 #include "../workspace/CatalogCheck.h"
 #include "../workspace/EnumIndex.h"
 #include "RmlUiConfirmDialog.h"
@@ -70,8 +71,22 @@ RmlUiIntegration::~RmlUiIntegration() {
     }
 }
 
+void RmlUiIntegration::AttachLocalization(const Localization& localization) {
+    if (contextMenu_) contextMenu_->AttachLocalization(localization);
+    if (confirmDialog_) confirmDialog_->AttachLocalization(localization);
+    if (workspaceView_) workspaceView_->AttachLocalization(localization);
+    if (viewerView_) viewerView_->AttachLocalization(localization);
+}
+
 bool RmlUiIntegration::Init(rs::app::GpuContext& gpu, HWND hwnd, UINT width, UINT height,
-                            RmlUiDocumentKind kind, const std::string& themeName) {
+                            RmlUiDocumentKind kind, const std::string& themeName, ErrorDetail& outError) {
+    outError = {};
+    // RmlUi の初期化 API は成否だけを返すため、共通の失敗コードと処理の段階を記録する。
+    const auto fail = [&](const char* stageKey, const std::string& target) {
+        outError = {"error.operation.ui_init", target, static_cast<std::uint32_t>(E_FAIL), {}, {}, stageKey};
+        Shutdown();
+        return false;
+    };
 
     // SystemInterfaceを先に設定する(RenderInterface_DX12のコンストラクタ内でassert等が
     // Rml::Log::Message経由でSystemInterfaceを参照する可能性があるため、未設定のまま
@@ -88,7 +103,7 @@ bool RmlUiIntegration::Init(rs::app::GpuContext& gpu, HWND hwnd, UINT width, UIN
     if (!static_cast<bool>(*renderInterface_)) {
         spdlog::error("[rmlui] RenderInterface_DX12の初期化に失敗しました");
         renderInterface_.reset();
-        return false;
+        return fail("error.ui_init.render", "RenderInterface_DX12");
     }
     renderInterface_->SetViewport(static_cast<int>(width), static_cast<int>(height));
     spdlog::debug("[rmlui] SetViewportを呼びました");
@@ -100,8 +115,9 @@ bool RmlUiIntegration::Init(rs::app::GpuContext& gpu, HWND hwnd, UINT width, UIN
 
     if (!Rml::Initialise()) {
         spdlog::error("[rmlui] Rml::Initialise()に失敗しました");
-        return false;
+        return fail("error.ui_init.core", "Rml::Initialise");
     }
+    rmlInitialized_ = true;
 
     // 可変フォントは名前付きインスタンス(太さ)ごとに別の面として登録され、
     // RmlUi側が自動で全インスタンスを走査する
@@ -110,6 +126,7 @@ bool RmlUiIntegration::Init(rs::app::GpuContext& gpu, HWND hwnd, UINT width, UIN
     const std::string fontPath = rs::platform_file::MakeAssetUrl(rs::platform_font::kUiFontRelativePath);
     if (!Rml::LoadFontFace(fontPath)) {
         spdlog::error("[rmlui] フォント読込に失敗しました: {}", rs::platform_font::kUiFontRelativePath);
+        return fail("error.ui_init.font", fontPath);
     }
 
     // UIテーマ。文書の読込より先に
@@ -124,19 +141,19 @@ bool RmlUiIntegration::Init(rs::app::GpuContext& gpu, HWND hwnd, UINT width, UIN
     context_ = Rml::CreateContext(kContextName, Rml::Vector2i(static_cast<int>(width), static_cast<int>(height)));
     if (context_ == nullptr) {
         spdlog::error("[rmlui] Rml::CreateContext()に失敗しました");
-        return false;
+        return fail("error.ui_init.context", kContextName);
     }
 
     // ビューとデータモデルはRml::Context::LoadDocument()より前に作る必要がある
     // (data-model属性の解決は文書読込時に行われるため)。文書の種類ごとの違いはDocumentSpecの表に集めている。
     const DocumentSpec& spec = GetDocumentSpec(kind);
-    if (!(this->*spec.createView)()) return false;
+    if (!(this->*spec.createView)()) return fail("error.ui_init.data_model", spec.relativePath);
 
     const std::string documentPath = rs::platform_file::MakeAssetUrl(spec.relativePath);
     Rml::ElementDocument* document = context_->LoadDocument(documentPath);
     if (document == nullptr) {
         spdlog::error("[rmlui] .rmlの読込に失敗しました: {}", documentPath);
-        return false;
+        return fail("error.ui_init.document", documentPath);
     }
     document_ = document;
 
@@ -157,6 +174,9 @@ bool RmlUiIntegration::Init(rs::app::GpuContext& gpu, HWND hwnd, UINT width, UIN
         filterPanelCloser_ = std::make_unique<RmlUiOutsideClickCloser>(
             *document_, std::vector<std::string>{"browser-filter-panel", "browser-filter-button"},
             [this]() { workspaceView_->PluginBrowser().CloseFilterPanel(); });
+        diaStationCloser_ = std::make_unique<RmlUiOutsideClickCloser>(
+            *document_, std::vector<std::string>{"dia-card"},
+            [this]() { workspaceView_->DiaCard().Selection().CloseStation(); });
         // 日時のウィンドウの外(時計のボタンは自分で開閉する)を押したら閉じる。
         timeWindowCloser_ = std::make_unique<RmlUiOutsideClickCloser>(
             *document_, std::vector<std::string>{"time-window", "time-clock"},
@@ -175,16 +195,16 @@ bool RmlUiIntegration::Init(rs::app::GpuContext& gpu, HWND hwnd, UINT width, UIN
 }
 
 bool RmlUiIntegration::CreateWorkspaceView() {
-    return CreateViewWithDataModel(workspaceView_, *context_, "ワークスペース");
+    return CreateViewWithDataModel(workspaceView_, *context_, "workspace");
 }
 
 bool RmlUiIntegration::CreateViewerView() {
-    return CreateViewWithDataModel(viewerView_, *context_, "ビューアー");
+    return CreateViewWithDataModel(viewerView_, *context_, "viewer");
 }
 
 bool RmlUiIntegration::CreateProtoView() {
     // 確認画面(proto.rml)のデータモデル(テーマ切替の帯など)。
-    return CreateViewWithDataModel(protoView_, *context_, "確認画面", uiThemeSet_);
+    return CreateViewWithDataModel(protoView_, *context_, "prototype", uiThemeSet_);
 }
 
 const RmlUiIntegration::DocumentSpec& RmlUiIntegration::GetDocumentSpec(RmlUiDocumentKind kind) {
@@ -218,6 +238,7 @@ void RmlUiIntegration::Shutdown() {
     filterPanelCloser_.reset();
     pluginSettingsCloser_.reset();
     timeWindowCloser_.reset();
+    diaStationCloser_.reset();
     clickSound_.reset();
     fieldCommit_.reset();
     confirmDialog_.reset();
@@ -236,7 +257,11 @@ void RmlUiIntegration::Shutdown() {
     // ReleaseTexture/ReleaseGeometryで返却する。RenderInterfaceのデストラクタより前に
     // 呼ぶ必要がある。
     Rml::SetTextInputHandler(nullptr);
-    Rml::Shutdown();
+    if (rmlInitialized_) Rml::Shutdown();
+    rmlInitialized_ = false;
+    Rml::SetRenderInterface(nullptr);
+    Rml::SetSystemInterface(nullptr);
+    Rml::SetFileInterface(nullptr);
     // Rml::Shutdown()は登録済みプラグインを自動でUnregisterPlugin+OnShutdown()するため
     // (Source/Core/PluginRegistry.cpp `PluginRegistry::NotifyShutdown`)、
     // themePlugin_の破棄はShutdown()呼び出しの後でよい。

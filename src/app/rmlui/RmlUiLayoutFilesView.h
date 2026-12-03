@@ -26,6 +26,10 @@ namespace Rml {
 class ElementDocument;
 } // namespace Rml
 
+namespace rs::app {
+class Localization;
+}
+
 namespace rs::app::rmlui {
 
 struct LayoutFilesModel;
@@ -47,6 +51,7 @@ public:
 
     // データモデルの構築中(RmlUiWorkspaceView::CreateDataModel)に呼ぶ。
     void RegisterModel(Rml::DataModelConstructor& constructor);
+    void AttachLocalization(const Localization& localization);
 
     // 画面の中身を入れ替える。initialNameはSaveAsのときの名前欄の初期値。rs2はロードで出す RailSim2 の
     // レイアウト(サムネイルなし。空ならその段を出さない)。
@@ -75,8 +80,10 @@ private:
     void RebuildRs2Cards();
     void ReleaseImages();
     void RebuildCards();
+    void RefreshTitle();
 
     Rml::DataModelHandle modelHandle_;
+    const Localization* localization_ = nullptr;
     std::unique_ptr<LayoutFilesModel> model_;
     LayoutFilesMode mode_ = LayoutFilesMode::Load;
     std::vector<LayoutFileEntry> recent_;

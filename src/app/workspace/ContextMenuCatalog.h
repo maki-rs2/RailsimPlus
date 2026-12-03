@@ -24,7 +24,7 @@ namespace rs::app::workspace {
 enum class ContextMenuKind { ProtoDemo, FormationCard, LayingSet };
 inline constexpr std::size_t kContextMenuKindCount = 3;
 
-// 項目1行分。idは提供者へ渡す識別子、labelは表示文字列。
+// 項目1行分。idは提供者へ渡す識別子、labelは表示文言の翻訳キー。
 struct ContextMenuItemDef {
     const char* id;
     const char* label;
@@ -32,19 +32,20 @@ struct ContextMenuItemDef {
     bool separatorBefore;  // 上に区切りの余白を入れる
 };
 
+    // 開発用の画面は翻訳対象外で、表示時は未登録キーのフォールバックを使う。
 inline constexpr ContextMenuItemDef kProtoDemoItems[] = {
     {"itemA", "項目A", false, false},
     {"itemB", "項目B(提供者が無効にする)", false, false},
     {"danger", "危険な項目", true, true},
 };
 
-inline constexpr ContextMenuItemDef kAddToTemplateItem{"addToTemplate", "テンプレートに追加", false, false};
+inline constexpr ContextMenuItemDef kAddToTemplateItem{"addToTemplate", "workspace.browser.add_template", false, false};
 inline constexpr ContextMenuItemDef kLayingSetItems[] = {kAddToTemplateItem};
 
 inline constexpr ContextMenuItemDef kFormationCardItems[] = {
     kAddToTemplateItem,
-    {"duplicate", "編成を複製", false, false},
-    {"remove", "この編成を削除", true, false},
+    {"duplicate", "workspace.context_menu.duplicate_formation", false, false},
+    {"remove", "workspace.context_menu.remove_formation", true, false},
 };
 
 struct ContextMenuKindDef {

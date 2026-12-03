@@ -7,6 +7,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -20,6 +21,12 @@
 namespace rs::app {
 
 GameSettingsTexts BuildGameSettingsTexts(const Localization& localization);
+// fitsで測った幅に収まる末尾を残す。省略しない表示ではfitsを渡さない。
+std::string FormatSaveDirectoryTail(const std::string& text,
+                                  const std::function<bool(const std::string&)>& fits = {});
+std::vector<workspace::GameSettingsDirectory> BuildSaveDirectoryRows(const SaveDirectoryValues& directories,
+    const SaveDirectoryValues& defaultFolders, const Localization& localization,
+    const std::function<bool(const std::string&)>& fits = {});
 
 // タブ(一般・描画・操作)。
 std::vector<GameSettingsChoice> BuildGameSettingsTabChoices(const Localization& localization);
@@ -66,8 +73,8 @@ int AudioDeviceSelectedIndex(const std::vector<std::string>& names, const std::s
 std::string FormatPluginRootsSummary(const std::vector<std::string>& roots, const std::string& defaultFolder,
                                      const Localization& localization);
 
-// レイアウト保存先の表示。設定が空なら既定のフォルダを「既定: ...」の形で出し、isDefaultをtrueにする
-// (画面では薄く表示し、「既定に戻す」を出さない)。
+// 保存先の表示。設定が空なら既定のフォルダを「既定: ...」の形で出し、isDefaultをtrueにする
+// (画面では薄く表示し、「既定に戻す」を無効にする)。
 struct LayoutSaveDirectoryDisplay {
     std::string text;
     bool isDefault = false;

@@ -22,7 +22,7 @@ RailwayPluginSetApplyResult ApplyRailwayPluginSetFile(const std::string& setPath
         if (const std::optional<std::string> registered = selector.EnsureTrackPluginLoaded(folder, err)) {
             result.resolvedFolders.push_back(*registered);
         } else {
-            result.warnings.push_back(PluginLoadFailedWarning("線路のプラグインを読み込めません", folder + "(" + err + ")", folder));
+            result.warnings.push_back(PluginLoadFailedWarning("layout.warning.plugin.track_load_failed", folder + "(" + err + ")", folder));
         }
     }
 

@@ -48,9 +48,27 @@ void PostWarningToast(AppRuntimeState& state, const LayoutActionResult& result) 
     }
 }
 
+void PostOperationWarnings(AppRuntimeState& state) {
+    rmlui::RmlUiWorkspaceView* const workspace = state.rmlUiIntegration.WorkspaceView();
+    if (workspace == nullptr) return;
+    std::vector<LayoutOperationWarning> warnings = state.LayoutAction().TakeOperationWarnings();
+    if (const std::optional<EnvLoadFailure> failure = state.activeEnv.TakeLoadFailure()) {
+        warnings.push_back({"environment.load_failed", {{}, {}, 0,
+            "path=" + failure->definitionPathUtf8 + ", " + failure->diagnostic, "error.detail.env_load"}});
+    }
+    for (const LayoutOperationWarning& warning : warnings) {
+        ToastPostOptions options;
+        options.key = warning.messageKey;
+        options.detail = FormatErrorDetail(warning.detail, state.localization);
+        workspace->Toasts().UpsertKeyed(ToastSeverity::Warning, state.localization.Text(warning.messageKey),
+                                      std::move(options));
+    }
+}
+
 }  // namespace
 
 void ReportFinishedLayoutResults(AppRuntimeState& state, LayoutDocumentController* controller) {
+    PostOperationWarnings(state);
     for (const FinishedLayoutResult& finished : state.LayoutAction().TakeFinishedResults()) {
         const LayoutActionResult& result = finished.result;
         const std::string errorMessage = result.Ok() ? std::string{} : LayoutActionErrorMessage(result, state.localization);

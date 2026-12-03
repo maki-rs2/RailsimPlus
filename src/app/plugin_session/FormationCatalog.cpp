@@ -1,4 +1,5 @@
 #include "FormationCatalog.h"
+#include "../locale/Localization.h"
 
 #include <algorithm>
 #include <string_view>
@@ -9,24 +10,23 @@ namespace rs::app {
 size_t FormationCatalog::AddFormation(const std::string& name, rs::world::Guid guid) {
     Formation def;
     def.guid = rs::world::GuidIsNil(guid) ? rs::world::GenerateGuid() : guid;
-    def.name = name.empty() ? ("編成" + std::to_string(formations_.size() + 1)) : name;
+    def.autoName = name.empty();
+    def.name = name.empty() ? ExpandLocalizedText(
+        localization_ != nullptr ? localization_->Text("formation.name.automatic") : "formation.name.automatic",
+        {{"{number}", std::to_string(formations_.size() + 1)}}) : name;
     formations_.push_back(std::move(def));
     selectedFormationIndex_ = formations_.size() - 1;
     return selectedFormationIndex_;
-}
-
-bool FormationCatalog::IsAutoFormationName(const std::string& name) {
-    constexpr std::string_view kPrefix = "編成";
-    if (name.size() <= kPrefix.size() || !name.starts_with(kPrefix)) return false;
-    return std::all_of(name.begin() + static_cast<ptrdiff_t>(kPrefix.size()), name.end(),
-                       [](char c) { return c >= '0' && c <= '9'; });
 }
 
 std::optional<size_t> FormationCatalog::DuplicateFormation(size_t index) {
     if (index >= formations_.size()) return std::nullopt;
     Formation copy = formations_[index];
     copy.guid = rs::world::GenerateGuid();
-    copy.name += " のコピー";
+    copy.name = ExpandLocalizedText(
+        localization_ != nullptr ? localization_->Text("formation.name.copy") : "formation.name.copy",
+        {{"{name}", copy.name}});
+    copy.autoName = false;
     const size_t copyIndex = index + 1;
     formations_.insert(formations_.begin() + static_cast<ptrdiff_t>(copyIndex), std::move(copy));
     selectedFormationIndex_ = copyIndex;
@@ -44,7 +44,10 @@ void FormationCatalog::RemoveFormation(size_t index) {
 }
 
 void FormationCatalog::SetFormationName(size_t index, const std::string& name) {
-    if (index < formations_.size()) formations_[index].name = name;
+    if (index < formations_.size()) {
+        formations_[index].name = name;
+        formations_[index].autoName = false;
+    }
 }
 
 void FormationCatalog::SelectFormation(size_t index) {

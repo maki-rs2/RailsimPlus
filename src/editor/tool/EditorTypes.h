@@ -73,6 +73,7 @@ struct PlacePreview {
     std::vector<std::vector<rs::world::AlignmentSegment::Kind>> sidePolylineKinds; // sidePolylinesと同じ並び・点数。区間の種類(色分け用)
     bool referenceIsGuide = false; // 基準curveに対応するtrackが無い(偶数本)。描画側は基準curveを描かない
     bool sideRejected = false; // いずれかの平行線がoffsetで確定不可
+    int sideRejectTrackNumber = 0;
     std::string sideRejectReason; // sideRejectedのとき、どの線がなぜ作れないか
 };
 

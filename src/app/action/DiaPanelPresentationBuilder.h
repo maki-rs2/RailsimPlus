@@ -15,6 +15,8 @@ struct TrackGraph;
 
 namespace rs::app {
 
+class Localization;
+
 struct DiaPanelSceneSource {
     std::string name;
     // アクティブなシーンはライブのグラフ(Editor::graph)を指す。キャッシュの写しは書き戻し前で古い。
@@ -32,6 +34,7 @@ struct DiaPanelTagName {
 };
 
 struct DiaPanelBuildInput {
+    const Localization& localization;
     // 1つ以上。シーンが1つのときは、シーン名の行を作らず、駅を最上位に並べる。
     std::vector<DiaPanelSceneSource> scenes;
     int activeScene = 0;

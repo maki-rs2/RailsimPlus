@@ -6,6 +6,8 @@
    表す(.float-window-laying)。 */
 
 body {
+    /* 読込中の箱の文言・件数の1行の高さ。= ceil(--font-size(16dp) × 1.2) */
+    --loading-line-height: 20dp;
     --loading-train-card-size: 48dp;
     --loading-train-layout-size: 64dp;
     --loading-train-cycle: 0.6s;
@@ -24,15 +26,17 @@ body {
     --camera-photo-margin: 12dp;
     /* 操作説明の下端54dp + 高さ26dp + 余白10dp。RCSSにはcalc()が無い。 */
     --camera-photo-bottom: 90dp;
-    /* ファインダーから除く範囲 = 数字36dp + 見出し16dp + --gap-y(6dp) × 2。 */
+    /* 数値の行の高さ = 数字36dp + 見出し16dp + --gap-y(6dp) × 2。 */
     --camera-readout-height: 64dp;
-    /* ファインダーの枠の下端(数値の行の高さ + --gap-y = 64dp + 6dp)。RCSSにcalc()は無い。 */
-    --camera-finder-space-bottom: 70dp;
+    /* 数値の行と、その上の枠・下の操作説明との間の最小の間隔。行の縦位置は両者の真ん中に合わせる(RmlUiCameraScreenView::RefreshLayout)。 */
+    --camera-readout-gap: 12dp;
+    /* ファインダーの枠の下端から除く範囲(数値の行の高さ + --camera-readout-gap × 2 = 64dp + 24dp)。RCSSにcalc()は無い。 */
+    --camera-finder-space-bottom: 88dp;
     /* 左の設定パネルの下端(撮影ボタンの高さ--control-height(48dp) + --pad-window(12dp) × 2)。撮影ボタンはその下に置く。 */
     --camera-settings-bottom: 72dp;
-    /* カメラ画面の7セグの行の下端。操作説明を画面の下端へ置くので、その上に出す。
-       = --pad-window(12dp) + 操作説明の高さ(≒26dp) + --gap-y(6dp)。 */
-    --camera-stage-bottom: 44dp;
+    /* カメラ画面の数字を置く範囲の下端 = 操作説明の上端。操作説明を画面の下端へ置くので、その上まで。
+       = --pad-window(12dp) + 操作説明の高さ(≒26dp)。 */
+    --camera-stage-bottom: 38dp;
     /* 右下の操作説明の下端(--bottom-bar-height(48dp) + --gap-y(6dp))。 */
     --operation-hint-bottom: 54dp;
     /* 操作説明の項目の間隔。 */
@@ -84,6 +88,15 @@ body {
     --formation-icon-size: 40dp;
     /* 編成情報カードの幅と、現在速度の数字の大きさ。幅はC++側の最初の1フレームの目安(RmlUiTrainInfoCardView.cpp)と合わせる。 */
     --train-card-width: 240dp;
+    /* 編成情報カード(広げた状態)の高さ。項目がいちばん多いとき(種別・行先・運用番号の段あり)の高さで固定し、足りないぶんは空きにする。
+       = 上下の余白 --gap-y(6dp) × 2 + 枠 --border-width(1dp) × 2
+       + 種別などの段 22dp(= 小さい文字の行 16dp + --gap-y(6dp))
+       + 先頭車アイコンの段 40dp(= --formation-icon-size)
+       + 速度ボタン 44dp(= --control-height(32dp、compact) + --gap-y(6dp) × 2)
+       + 現在速度 45dp(= --gap-y(6dp) + 速度の文字 ceil(--train-card-speed-font-size(32dp) × 1.2) 39dp)
+       + 目標速度の段 34dp(= --gap-y(6dp) + --train-card-step-height(28dp))
+       = 14 + 22 + 40 + 44 + 45 + 34。折りたたんだときは固定せず、アイコンの段だけの高さにする(.is-collapsed)。 */
+    --train-card-height: 199dp;
     --train-card-speed-font-size: 32dp;
     /* 運転台視点の右上パネル。上端は右上のメニューボタンの下。= --pad-window(12dp) + --icon-button-size(40dp) + --gap-x(8dp) */
     --cabin-hud-top: 60dp;
@@ -105,6 +118,9 @@ body {
     --banner-height: 64dp;
     /* ダイヤの要素の編集(左タブの右隣)の幅。 */
     --dia-inspector-width: 320dp;
+    /* 要素の編集の高さ。時刻や上書きの項目は数に上限がないので、項目がいちばん多いときの高さは画面の高さの70%とし、
+       固定する(中身が足りなければ空き、超えれば本文だけがスクロールする)。 */
+    --dia-inspector-height: 70%;
     --edge-notch-width: 24dp;
     /* 無の状態でノッチを画面外へ出す量。= -(--edge-notch-width) */
     --edge-notch-hide-offset: -24dp;
@@ -183,7 +199,23 @@ body {
     /* ルート管理ウィンドウの幅(画面幅に対する比率)と、最初の左端・上端の位置。 */
     --plugin-roots-width: 44%;
     --plugin-roots-left: 28%; /* (100% - 幅44%) / 2 で左右の中央 */
-    --plugin-roots-top: 35%;  /* 高さは中身で変わるので、縦はおおよその中央 */
+    --plugin-roots-top: 35%;  /* 高さは固定(--plugin-roots-height)なので、縦はおおよその中央 */
+    /* 動かせるウィンドウの開いたときの高さ(中身の量では変えない。本文がはみ出せば縦にスクロールする)。
+       画面に収まらないときは、開いた直後に RmlUiWindowResize.cpp(FitWindowOnOpen)が max-height で縮める。
+       値は「タイトルバー --titlebar-height(32dp) + 上下の余白 --pad-window(12dp) × 2 + 本文の目安」で決めた。
+       本文の目安: 1行 = --control-medium(40dp) + --gap-y(6dp) ≒ 46dp。
+       敷設エディタ = 32 + 24 + 敷設タブの設定 約9行(約410dp) + セット欄の頭 ≒ 520dp(セットの絵は下へスクロール)。
+       プラグイン設定・ビューアーのスイッチ = 32 + 24 + 約7行(約320dp) ≒ 380dp。
+       読み込みの問題 = 32 + 24 + タブ40dp + 一覧 約5行 + 確認ボタン行(約60dp) ≒ 400dp。
+       操作ガイド = 32 + 24 + モード名と表 約11行(約330dp) + ボタン行(約50dp) ≒ 440dp。
+       ルート管理 = 32 + 24 + 説明 約24dp + 約4行 + 追加ボタン行(約46dp) ≒ 320dp。
+       ビューアーの情報・ライト・システムスイッチ = 32 + 24 + 情報5行 + ライト1行 + 見出し 約8行 ≒ 440dp。 */
+    --laying-editor-height: 520dp;
+    --plugin-settings-height: 380dp;
+    --load-problems-height: 400dp;
+    --help-window-height: 440dp;
+    --plugin-roots-height: 320dp;
+    --viewer-settings-height: 440dp;
     /* ルート管理ウィンドウの行の右端のボタンの大きさ。 */
     --root-button-size: 28dp;
     /* ゲーム設定の項目名の列の幅。 */
@@ -267,6 +299,19 @@ body {
     /* 信号カードの幅(閉じているとき=閉塞ラベルと同じ、選んで編集を広げたとき)。 */
     --signal-card-width: 160dp;
     --signal-card-open-width: 320dp;
+    /* 信号カードの選んだ状態の高さ。現示の段がいちばん多いとき(速度表の段数の最大7)の高さで固定し、足りないぶんは空きにする。
+       行の高さは .signal-editor 配下で明示する(中身の部品の高さで変わらないように)。
+       設定の行 40dp = --field-height(コンボの高さ)、現示の段の行 32dp = --control-small(行の操作ボタンの高さ)、
+       見出し 16dp = ceil(--font-size-small(13dp) × 1.2)、削除の行 20dp = --rail-label-line-height。
+       = 枠 --border-width(1dp) × 2 + 下の余白 --pad-box-x(12dp) + 名前のボタン 28dp(= --rail-label-line-height(20dp) + --pad-widget-y(4dp) × 2)
+       + 設定3行 138dp(= (--gap-y(6dp) + 40dp) × 3) + 見出し 28dp(= --pad-window(12dp) + 16dp)
+       + 現示の段7行 266dp(= (6dp + 32dp) × 7) + 段の追加 46dp(= 6dp + 40dp) + 削除 26dp(= 6dp + 20dp)
+       = 2 + 12 + 28 + 138 + 28 + 266 + 46 + 26。 */
+    --signal-card-open-height: 546dp;
+    --signal-card-row-height: 40dp;
+    --signal-card-stage-height: 32dp;
+    --signal-card-section-height: 16dp;
+    --signal-card-link-height: 20dp;
     --z-bottom-bar: 10;
 }
 
@@ -650,16 +695,15 @@ button.fold-button:hover, button.fold-button:active {
     color: var(--text);
 }
 
-/* 大きさを変えられる小窓は縦の入れ物にし、本文が余った高さを取る(つまみで広げると本文も伸びる)。
-   高さの上限は付けない。 */
-.float-window-laying, .float-window-pluginsettings, .float-window-loadproblems, .float-window-help, .float-window-pluginroots {
+/* 大きさを変えられる小窓は縦の入れ物にする。高さは窓ごとのトークン(--*-height)で固定し、中身の量では変えない。
+   本文は残りの高さを取り、はみ出したぶんだけスクロールする(タイトルバーなど本文の外の部品は動かない)。 */
+.float-window-sized {
     display: flex;
     flex-direction: column;
     overflow: hidden;
 }
 
-.float-window-laying > .float-window-body, .float-window-loadproblems > .float-window-body,
-.float-window-help > .float-window-body, .float-window-pluginroots > .float-window-body {
+.float-window-sized > .float-window-body {
     flex: 1 1 auto;
     min-height: 0dp;
     overflow-y: auto;
@@ -699,6 +743,7 @@ button.fold-button:hover, button.fold-button:active {
     right: var(--pad-window);
     bottom: var(--laying-editor-bottom);
     width: var(--laying-editor-width);
+    height: var(--laying-editor-height);
 }
 
 /* 敷設エディタの敷設プラグインセット欄(§2.2)。切替と設定の下に区切り線を引いて置く。
@@ -751,6 +796,7 @@ img.laying-set-preview {
     top: var(--banner-height);
     left: var(--plugin-settings-left);
     width: var(--plugin-settings-width);
+    height: var(--plugin-settings-height);
     min-width: 280dp;
     min-height: 120dp;
 }
@@ -809,26 +855,14 @@ img.laying-set-preview {
     min-height: 0dp;
 }
 
+/* 最小化中だけは、固定の高さをやめてタイトルバーの高さに縮める(つまみ・画面への補正以外で高さが変わる唯一の場合)。 */
+.float-window.is-minimized {
+    height: auto;
+}
+
 /* 最小化中はつまみを出さない(高さはタイトルバーだけで決まる)。 */
 .is-minimized > .window-resize-edge {
     display: none;
-}
-
-/* 大きさを手で変えたウィンドウ: タイトルバーを固定し、本体だけが余った高さを埋めてスクロールする。 */
-.float-window.is-resized {
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-}
-
-.float-window.is-resized > .float-window-titlebar {
-    flex: none;
-}
-
-.float-window.is-resized > .float-window-body {
-    flex: 1 1 auto;
-    min-height: 0dp;
-    overflow: auto;
 }
 
 /* 閉じたプラグイン設定パネル。大きさを変えたウィンドウの display: flex(上)に負けないよう、同じ詳しさでそのあとに置く。 */
@@ -846,6 +880,7 @@ img.laying-set-preview {
     top: var(--plugin-roots-top);
     left: var(--plugin-roots-left);
     width: var(--plugin-roots-width);
+    height: var(--plugin-roots-height);
 }
 
 .float-window-help {
@@ -853,6 +888,7 @@ img.laying-set-preview {
     left: var(--pad-window);
     width: var(--help-window-width);
     max-width: var(--help-window-max-width);
+    height: var(--help-window-height);
 }
 
 .help-table {
@@ -962,6 +998,14 @@ button.game-settings-tab.is-selected {
     color: var(--warning);
 }
 
+/* 視点操作の設定で使わない行は、操作名はそのままにして、キー割り当てと「既定に戻す」のボタンを薄くする。
+   ポインタも当てず、ホバーの色を出さない。 */
+.input-settings-row.is-disabled button {
+    color: var(--text);
+    opacity: var(--disabled-opacity);
+    pointer-events: none;
+}
+
 /* 設定画面のスイッチは行の右端に寄せる(後ろに注記があれば、その注記ごと右へ寄る)。 */
 .game-settings-scroll .form-row > input.toggle {
     margin-left: auto;
@@ -990,6 +1034,7 @@ button.root-button {
     top: var(--banner-height);
     left: var(--missing-plugins-left);
     width: var(--missing-plugins-width);
+    height: var(--load-problems-height);
     background-color: var(--warning-surface);
     color: var(--text);
 }
@@ -1187,8 +1232,18 @@ body.is-loading .screen-back, body.is-loading .overlay-layer, body.is-loading .m
     margin-bottom: var(--gap-y);
 }
 
+/* 読込中の箱の段(文言・進捗バー・件数)は、中身が空でも、描かれる前でも同じ高さを取る。文言と件数は1行に収め、長ければ省略する。 */
+.loading-label, .loading-count {
+    height: var(--loading-line-height);
+    line-height: var(--loading-line-height);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 .loading-progress {
     width: 100%;
+    height: var(--progress-height);
     margin-top: var(--gap-y);
     margin-bottom: var(--gap-y);
 }
@@ -1405,6 +1460,13 @@ img.layout-file-image {
     margin-right: var(--gap-x);
 }
 
+.toast-detail {
+    margin-left: var(--toast-close-size);
+    font-size: var(--font-size-small);
+    color: var(--text-secondary);
+    word-break: break-all;
+}
+
 /* 通知の操作ボタン。通知の一覧は pointer-events: none なので、ボタンだけ受け付ける。 */
 .toast-action {
     pointer-events: auto;
@@ -1560,7 +1622,8 @@ button.camera-photo { position: absolute; left: var(--pad-window); width: var(--
 /* 枠の外の下側に、数値の行と撮影ボタンを置く。 */
 .camera-finder-space { position: absolute; left: 0dp; right: 0dp; top: 0dp; bottom: var(--camera-finder-space-bottom); }
 /* 撮影情報の数値は下にまとめて1行に並べ、緑で表示する。 */
-.camera-readout { position: absolute; bottom: 0dp; width: 20%; text-align: center; color: var(--ok); pointer-events: auto; }
+/* 縦位置(top)は、枠の下端と操作説明の上端の真ん中へ合わせて、データモデル(camera.readoutTop)から渡す。 */
+.camera-readout { position: absolute; width: 20%; text-align: center; color: var(--ok); pointer-events: auto; }
 .camera-readout.top-left { left: 0%; }
 .camera-readout.top-right { left: 20%; }
 .camera-readout.bottom-left { left: 40%; }
@@ -1952,10 +2015,66 @@ button.browser-back {
 
 .browser-card {
     flex: none;
+    position: relative;
     box-sizing: border-box;
     margin: 0dp var(--gap-x) var(--gap-x) 0dp;
     border-radius: var(--radius);
     overflow: hidden;
+}
+
+.browser-card-actions {
+    position: absolute;
+    top: 0dp;
+    left: 0dp;
+    right: 0dp;
+}
+
+.browser-grid.is-list .browser-card {
+    display: flex;
+    align-items: center;
+    margin: 0dp;
+}
+
+.browser-grid.is-list .browser-thumb {
+    flex: none;
+    margin-right: var(--gap-x);
+}
+
+.browser-grid.is-list .browser-card-name {
+    flex: 1 1 0dp;
+    min-width: 0dp;
+    padding: 0dp;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.browser-grid.is-list .browser-card-author,
+.browser-grid.is-list .browser-card-count {
+    display: none;
+}
+
+.browser-grid.is-list .browser-card-actions {
+    position: static;
+    display: flex;
+    align-items: center;
+    flex: none;
+}
+
+.browser-grid.is-list .browser-card-actions button.browser-card-button {
+    position: static;
+    flex: none;
+}
+
+.browser-list-mark {
+    width: var(--browser-size-mark);
+    margin: auto;
+}
+
+.browser-list-mark div {
+    height: var(--browser-size-gap);
+    margin-bottom: var(--browser-size-gap);
+    background-color: var(--text);
 }
 
 /* フォルダのカードの絵。CSSだけで、角丸の本体と左上のつまみを描く。 */
@@ -2014,17 +2133,13 @@ button.browser-back {
     color: var(--text-accent);
 }
 
-.browser-card.is-selected {
-    background-color: var(--accent-subtle);
-}
-
 .browser-card:hover {
     background-color: var(--bg-widget-hover);
 }
 
-/* RmlUi に outline は無いので、ほかのフォーカス表示と同じく内側の box-shadow で枠を描く。 */
-.browser-card:focus {
-    box-shadow: 0dp 0dp 0dp var(--focus-width) var(--text-accent) inset;
+/* 選択とフォーカスは薄いアクセント色の面で示し、マウスが乗っても通常のホバー色へ戻さない。 */
+.browser-card.is-selected, .browser-card:focus {
+    background-color: var(--accent-selection);
 }
 
 /* 画像の箱。画像と読込中アニメーションは箱の中央に置く(flexで寄せる)。 */
@@ -2211,6 +2326,22 @@ img.formation-card-icon-image {
     min-width: 0dp;
 }
 
+.formation-card-name-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+}
+
+/* 名前が行の残りの幅を取り、鉛筆を行の右端に置く。 */
+.formation-card-name-row > .formation-card-name {
+    flex: 1 1 0dp;
+    min-width: 0dp;
+}
+
+.formation-card-name-row > button.row-action {
+    flex: none;
+}
+
 .formation-card-name {
     white-space: nowrap;
     overflow: hidden;
@@ -2224,17 +2355,36 @@ input.formation-card-name-input {
     min-width: 0dp;
 }
 
-.formation-card.is-editing .formation-card-name {
+.formation-card.is-editing .formation-card-name-row {
     display: none;
 }
 
 .formation-card.is-editing .formation-card-name-input,
-.laying-plugin-set.is-editing .formation-card-name-input,
-.scenery-template-save.is-editing .formation-card-name-input {
+.browser-template-draft .formation-card-name-input {
     display: block;
 }
 
-/* 両数(名前の右)。 */
+/* 両数と配置中の印の行(名前の下)。 */
+.formation-card-meta {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+}
+
+/* 削除のボタン(カードの右上の角)。 */
+.formation-card-actions {
+    flex: none;
+    display: flex;
+    flex-direction: row;
+    align-self: flex-start;
+    margin-left: var(--gap-x);
+}
+
+/* 両数。編成カードでは名前の下の行の先頭に置くので、左の余白を消す。 */
+.formation-card-meta > .formation-card-count {
+    margin-left: 0dp;
+}
+
 .formation-card-count {
     flex: none;
     margin-left: var(--gap-x);
@@ -2584,6 +2734,28 @@ button.rail-label-rename {
     border-color: var(--accent);
 }
 
+.dia-card-link {
+    position: absolute;
+    z-index: var(--z-rail-label);
+    height: var(--border-width);
+    transform-origin: 0% 50%;
+    background-color: var(--accent);
+    pointer-events: none;
+}
+
+.dia-station-count {
+    display: inline-block;
+    min-width: var(--icon-size);
+    height: var(--icon-size);
+    line-height: var(--icon-size);
+    margin-left: var(--gap-x);
+    padding: 0dp var(--pad-widget-y);
+    border-radius: var(--radius-pill);
+    background-color: var(--accent);
+    color: var(--text-on-accent);
+    text-align: center;
+}
+
 button.dia-card-name {
     display: block;
     min-height: 0dp;
@@ -2646,12 +2818,19 @@ button.point-hand-mark-button {
     z-index: var(--z-train-card);
     box-sizing: border-box;
     width: var(--train-card-width);
+    height: var(--train-card-height);
     padding: var(--gap-y) var(--gap-x);
     pointer-events: auto;
     border-radius: var(--radius);
     background-color: var(--bg-panel-side);
     border: var(--border-width) var(--border-panel);
+    transition: opacity var(--anim-slide) linear-in;
 }
+/* たたんだカードは、アイコンの段だけの高さにする。 */
+.train-info-card.is-collapsed { height: auto; }
+/* カメラから離れた列車のカードは薄く出し、マウスが乗っている間だけ不透明に戻して操作できるようにする。 */
+.train-info-card.is-far { opacity: 0.4; }
+.train-info-card.is-far:hover { opacity: 1; }
 
 /* 運転台視点中の左上の戻るボタン。 */
 button.cabin-back {
@@ -3013,7 +3192,7 @@ button.row-action.dia-show {
     top: var(--banner-height);
     left: var(--edge-tab-width);
     width: var(--dia-inspector-width);
-    max-height: 70%;
+    height: var(--dia-inspector-height);
     margin-left: var(--edge-notch-width);
     box-sizing: border-box;
     display: flex;
@@ -3554,6 +3733,7 @@ button.scene-close-notch { position: absolute; left: 50%; top: var(--edge-notch-
 
 .signal-card.is-selected {
     width: var(--signal-card-open-width);
+    height: var(--signal-card-open-height);
     padding: 0dp var(--pad-box-x) var(--pad-box-x);
     border-color: var(--text-accent);
 }
@@ -3570,6 +3750,26 @@ button.signal-card-name {
 
 .signal-card.is-selected button.signal-card-name {
     color: var(--text-accent);
+}
+
+/* 編集の各段は高さを明示し、カードの高さ(--signal-card-open-height)が中身の部品に左右されないようにする。 */
+.signal-editor .form-row {
+    box-sizing: border-box;
+    height: var(--signal-card-row-height);
+}
+
+.signal-editor .form-row.ui-row {
+    height: var(--signal-card-stage-height);
+}
+
+.signal-editor .form-section {
+    height: var(--signal-card-section-height);
+}
+
+.signal-editor > button.link {
+    height: var(--signal-card-link-height);
+    margin-top: var(--gap-y);
+    vertical-align: top;
 }
 
 /* 駅一覧の行の区切り線。 */
@@ -3594,6 +3794,8 @@ button.signal-card-name {
     font-size: var(--font-size-small);
     line-height: var(--tag-chip-height);
     height: var(--tag-chip-height);
+    /* 高さは1行ぶんで固定なので、列が狭くても中の文字(「+ タグ」の空白など)で折り返さない。 */
+    white-space: nowrap;
 }
 
 .tag-chip-dot {

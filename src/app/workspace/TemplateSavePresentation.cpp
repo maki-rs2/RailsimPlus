@@ -1,4 +1,5 @@
 #include "TemplateSavePresentation.h"
+#include "../locale/Localization.h"
 
 #include <algorithm>
 #include <utility>
@@ -46,8 +47,8 @@ bool TemplateSavePresentation::IsOverwritePending() const {
     return editing_.has_value() && editing_->overwritePending_;
 }
 
-std::string TemplateSavePresentation::OverwriteMessage() const {
-    return IsOverwritePending() ? "「" + editing_->draft_ + "」は既にあります。上書きしますか?" : std::string();
+std::string TemplateSavePresentation::OverwriteMessage(const Localization& localization) const {
+    return IsOverwritePending() ? ExpandLocalizedText(localization.Text("template.confirm.overwrite"), {{"{name}", editing_->draft_}}) : std::string();
 }
 
 std::optional<TemplateSaveRequest> TemplateSavePresentation::Commit() {

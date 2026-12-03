@@ -19,6 +19,10 @@ OverlayLineTuning ParseEmbedded() {
         [](const nlohmann::json& root) {
             OverlayLineTuning tuning;
             rs::core::ReadFields(root, tuning,
+                "stationExpandSeconds", &OverlayLineTuning::stationExpandSeconds,
+                "diaCardWidthDp", &OverlayLineTuning::diaCardWidthDp,
+                "diaCardHeightDp", &OverlayLineTuning::diaCardHeightDp,
+                "stationHighlightAlpha", &OverlayLineTuning::stationHighlightAlpha,
                 "minWidthPx", &OverlayLineTuning::minWidthPx,
                 "selectedWidthPx", &OverlayLineTuning::selectedWidthPx,
                 "nodeLineWidthPx", &OverlayLineTuning::nodeLineWidthPx,

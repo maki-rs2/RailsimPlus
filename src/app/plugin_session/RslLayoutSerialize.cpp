@@ -143,7 +143,7 @@ const std::vector<std::string>& EmptyPluginRoots() {
 
 rs::legacy_pi::PluginType DefaultClassifyPluginType(const std::string& folderUtf8) {
     // 定義ファイルの読み直しは保存のたびに数十ミリ秒かかる(自動復元の書き込みで毎回止まる)。
-    // プラグインの読込の世代が変わるまでは、同じフォルダの種別は変わらないので覚えておく。
+    // プラグインの読込の世代が変わるまでは、同じフォルダの種類は変わらないので覚えておく。
     static std::mutex cacheMutex;
     static std::uint64_t cacheGeneration = 0;
     static std::unordered_map<std::string, rs::legacy_pi::PluginType> cache;
@@ -185,9 +185,11 @@ LayoutActionResult SaveRslLayout(const std::string& pathUtf8, const RslPersisten
     SceneRenderer& sceneRenderer = refs.sceneRenderer;
     CameraController& camera = refs.camera;
     LayoutActionResult result;
+    nlohmann::json document;
+    std::string stage = "CopyBackActiveScene";
     try {
         if (!classifier) {
-            result = LayoutActionResult::Failure(LayoutActionStatus::ClassifierMissing, pathUtf8, "プラグインの種別判定が設定されていません");
+            result = LayoutActionResult::Failure(LayoutActionStatus::ClassifierMissing, pathUtf8, "Plugin type classifier is not configured");
             return result;
         }
         CopyBackActiveScene(session, editor, sceneRegistry, camera, refs.importedWireSpans);
@@ -203,55 +205,83 @@ LayoutActionResult SaveRslLayout(const std::string& pathUtf8, const RslPersisten
         }
         nlohmann::json scenes = nlohmann::json::array();
         for (const LayoutSceneCache& cache : *sceneCaches) {
+            stage = "SceneCacheToJson[" + std::to_string(scenes.size()) + "]";
             scenes.push_back(SceneCacheToJson(cache, classifier));
         }
+        stage = "CarsToJson";
         nlohmann::json cars = CarsToJson(sceneRegistry);
+        stage = "TrainTagRegistryToJson";
         nlohmann::json trainTags = rs::world::TrainTagRegistryToJson(sceneRenderer.DiaRuntime().TagRegistry());
+        stage = "TrainRunInfoRegistryToJson";
         nlohmann::json trainRunInfo = rs::world::TrainRunInfoRegistryToJson(
             sceneRenderer.TrainRunInfoAssignments());
+        stage = "RuntimeSnapshot";
         const RslRuntimeState runtimeState{ sceneRenderer.TrainRuntime().Snapshot(),
-                                            sceneRenderer.DiaRuntime().Snapshot() };
+                                            sceneRenderer.DiaRuntime().Snapshot(),
+                                            sceneRenderer.TrainRuntime().PointRoutineSnapshot() };
         const auto graphForRuntime = [&sceneCaches](size_t sceneIndex) -> const rs::world::TrackGraph* {
             return sceneIndex < sceneCaches->size() ? &(*sceneCaches)[sceneIndex].graph : nullptr;
         };
         const rs::world::Guid guid = refs.documentGuid == nullptr ? rs::world::GenerateGuid() : *refs.documentGuid;
         const rs::world::Guid activeScene = (*sceneCaches)[std::min(session.activeIndex, sceneCaches->size() - 1)].guid;
+        stage = "LayoutTimeToJson";
         nlohmann::json time = LayoutTimeToJson(gameClock, refs.solarOverrides);
-        nlohmann::json document = {
+        stage = "WarpLinkTableToJson";
+        nlohmann::json warps = rs::world::WarpLinkTableToJson(session.warpLinks);
+        stage = "FormationsToJson";
+        nlohmann::json formations = FormationsToJson(selector);
+        stage = "RslRuntimeStateToJson";
+        nlohmann::json runtime = RslRuntimeStateToJson(runtimeState, graphForRuntime);
+        stage = "LayingSettingsToJson";
+        nlohmann::json laying = LayingSettingsToJson(editor.layingSettings);
+        stage = "BuildLayoutJson";
+        document = {
             { "specVersion", kRslSpecVersion },
             { "type", "Layout" },
             { "info", { { "guid", rs::world::GuidToJson(guid) }, { "appVersion", RS_APP_VERSION } } },
             { "world", { { "activeScene", rs::world::GuidToJson(activeScene) }, { "scenes", std::move(scenes) },
                          { "cars", std::move(cars) },
-                         { "warps", rs::world::WarpLinkTableToJson(session.warpLinks) },
+                         { "warps", std::move(warps) },
                          { "time", std::move(time) },
-                         { "formations", FormationsToJson(selector) },
+                         { "formations", std::move(formations) },
                          { "trainTags", std::move(trainTags) },
                          { "trainRunInfo", std::move(trainRunInfo) } } },
-            { "session", RslRuntimeStateToJson(runtimeState, graphForRuntime) },
-            { "editor", { { "layingSettings", LayingSettingsToJson(editor.layingSettings) },
+            { "session", std::move(runtime) },
+            { "editor", { { "layingSettings", std::move(laying) },
                             { "selectedFormation", selector.Formations().empty() ? nlohmann::json(nullptr) : rs::world::GuidToJson(selector.Formations()[selector.SelectedFormationIndex()].guid) } } },
         };
         const size_t repairedSceneRefs = ReplaceSceneIndicesWithGuids(document, *sceneCaches);
         if (repairedSceneRefs > 0) {
             const rs::core::LayoutWarning warning{
-                "存在しないシーンを参照しています",
-                std::to_string(repairedSceneRefs) + "件", true};
+                "layout.warning.rsl.missing_scene_reference",
+                rs::core::LayoutWarningSubject("item_count", std::to_string(repairedSceneRefs)), true};
             spdlog::warn("[layout] {}: {}", warning.summary, warning.detail);
             result.warnings.push_back(warning);
         }
-        RelativizeLayoutPluginReferences(document, refs.pluginRoots);
+        stage = "RelativizeLayoutPluginReferences";
+        const PluginReferenceSaveWarnings outsideRoots = RelativizeLayoutPluginReferences(document, refs.pluginRoots);
+        result.absolutePluginCount = outsideRoots.count;
+        result.firstAbsolutePluginPath = outsideRoots.firstPathUtf8;
+        stage = "RemoveEmptyJsonMembers";
         RemoveEmptyJsonMembers(document, true);
         const std::filesystem::path path(rs::platform_text::Utf8ToWide(pathUtf8));
         // 一時ファイル経由で置き換える。書き込み中に落ちても既存のレイアウトは残る。
-        std::string writeError;
         if (refs.thumbnailBase64 != nullptr) document["info"]["thumbnail"] = *refs.thumbnailBase64;
-        if (!rs::platform_file::WriteFileAtomically(path, DumpRslJson(document), writeError)) {
-            result = LayoutActionResult::Failure(LayoutActionStatus::FileWriteFailed, pathUtf8, writeError);
+        stage = "DumpRslJson";
+        const std::string text = DumpRslJson(document);
+        stage = "WriteFileAtomically";
+        const rs::platform_file::AtomicFileWriteResult write = rs::platform_file::WriteFileAtomically(path, text);
+        if (!write.ok) {
+            result = LayoutActionResult::FileFailure(write);
+            result.stage = stage;
             return result;
         }
     } catch (const std::exception& exception) {
-        result = LayoutActionResult::Failure(LayoutActionStatus::Unexpected, exception.what(), exception.what());
+        result = LayoutActionResult::ExceptionFailure(pathUtf8, stage, exception);
+        if (const nlohmann::json::exception* json = dynamic_cast<const nlohmann::json::exception*>(&exception)) {
+            result.jsonExceptionId = json->id;
+            if (json->id == 316) result.jsonField = FindInvalidJsonString(document);
+        }
     }
     return result;
 }

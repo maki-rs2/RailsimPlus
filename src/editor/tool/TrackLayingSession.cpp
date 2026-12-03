@@ -50,10 +50,11 @@ void TrackLayingSession::NoteOperationRejected(const char* reason) {
     RejectOperation(reason, false);
 }
 
-void TrackLayingSession::RejectOperation(const char* reason, bool commit) {
+void TrackLayingSession::RejectOperation(const char* reason, bool commit, int trackNumber) {
     if (reason != nullptr && *reason != '\0') NoteOperationRejected();
     if (commit) {
         commitRejectReason_ = reason != nullptr ? reason : "";
+        commitRejectTrackNumber_ = trackNumber;
     } else {
         startSelectionRejected_ = true;
         startSelectionRejectReason_ = reason;
@@ -127,7 +128,7 @@ void TrackLayingSession::HandleClickWorldImplArc(Editor& ed, const Vec3& hitPos,
         Guid node0Guid = selectedStartNodes_[0];
         auto it0 = ed.graph.nodes.find(node0Guid);
         if (it0 == ed.graph.nodes.end()) {
-            NoteOperationRejected("基準ノードが見つかりません");
+            NoteOperationRejected("editor.laying.reference_node_missing");
             return;
         }
         Vec3 pos0 = it0->second.pos;
@@ -136,7 +137,7 @@ void TrackLayingSession::HandleClickWorldImplArc(Editor& ed, const Vec3& hitPos,
         // (これで敷設済みノードの始点側からも線を伸ばせる)。
         Vec3 t0;
         if (!ResolveOutwardTangentAtNode(it0->second, t0)) {
-            NoteOperationRejected("選択ノードの向き/前後位置が揃っていません");
+            NoteOperationRejected("editor.laying.nodes_misaligned");
             return;
         }
         Vec3 up(0, 1, 0);
@@ -161,7 +162,7 @@ void TrackLayingSession::HandleClickWorldImplArc(Editor& ed, const Vec3& hitPos,
         }
 
         if (!ok) {
-            NoteOperationRejected("選択ノードの向き/前後位置が揃っていません");
+            NoteOperationRejected("editor.laying.nodes_misaligned");
             return;
         }
 
@@ -286,7 +287,7 @@ bool TrackLayingSession::StartBranchFromEdge(Editor& ed, const Guid& edge, doubl
     if (refusal != rs::world::EdgeSplitRefusal::None) {
         // 呼び出し元はこのまま通常のクリックとして処理するので、拒否の回数には数えない。
         startSelectionRejected_ = true;
-        startSelectionRejectReason_ = "この位置では分岐を開始できません(分割不可)";
+        startSelectionRejectReason_ = "editor.laying.cannot_branch";
         return false;
     }
 

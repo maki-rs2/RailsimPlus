@@ -99,7 +99,7 @@ static void HandleTemplatePlacement(const EditorViewportContext& ctx,
     DrawHeightLine(ctx, placement.position);
     if (!placeClick) return;
     SceneryPlacementAction action(editor);
-    const bool placed = action.PlaceTemplate(ctx.sceneRegistry, placement.position, ctx.toastQueue);
+    const bool placed = action.PlaceTemplate(ctx.sceneRegistry, placement.position, ctx.toastQueue, ctx.localization);
     if (placed && !editor.sceneryPlacementContinuous) {
         action.End();
         ctx.sceneRenderer.SetPlacementPreview(ctx.app, std::nullopt);

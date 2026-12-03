@@ -115,6 +115,8 @@ TrackLayingViewModel TrackLayingAction::ViewModel() const {
 
     viewModel.sideRejected = preview_.sideRejected;
     viewModel.sideRejectReason = preview_.sideRejectReason;
+    viewModel.sideRejectTrackNumber = preview_.sideRejectTrackNumber;
+    viewModel.commitRejectTrackNumber = editor_.CommitRejectTrackNumber();
     viewModel.commitRejectReason = editor_.CommitRejectReason();
     viewModel.selectedStartNodeCount = editor_.SelectedStartNodes().size();
     viewModel.startSelectionRejected = editor_.StartSelectionRejected();

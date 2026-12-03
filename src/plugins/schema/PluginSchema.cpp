@@ -221,7 +221,7 @@ PluginDefinition BuildPluginDefinition(PiDocument doc) {
         platform.parentPartIndex = FindPlatformParentPart(def.parts, platform.parentObject);
         if (platform.parentPartIndex >= 0) continue;
         platform.parentUndefined = true;
-        def.joint3dWarnings.push_back({"番線の親の部品が見つかりません", "Platform #" + std::to_string(i) + ": " + platform.parentObject, true});
+        def.joint3dWarnings.push_back({"layout.warning.rs2.missing_platform_parent", "Platform #" + std::to_string(i) + ": " + platform.parentObject, true});
     }
 
     // FrontCabin/TailCabin省略時のフォールバック合成。

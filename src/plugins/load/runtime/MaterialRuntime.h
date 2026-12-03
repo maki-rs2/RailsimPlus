@@ -120,6 +120,10 @@ public:
     // 毎フレームの評価が重さの一因になる)。
     std::vector<MaterialApplyResult> Apply(const rs::legacy_pi::SwitchResolver& resolve,
                                            uint64_t generation, float dayAlpha = 1.0f) const;
+    // Apply と同じ結果を、コピーせずにキャッシュの参照で返す。参照は、このランタイムの次の Apply・ApplyCached・
+    // Build・Rebase の呼び出しまで有効。
+    const std::vector<MaterialApplyResult>& ApplyCached(const rs::legacy_pi::SwitchResolver& resolve,
+                                                        uint64_t generation, float dayAlpha = 1.0f) const;
 
     // Apply() と同じ「最後の active 勝ち」で、テクスチャの上書きだけを材質ごとに返す。
     // ただし発動条件(trig)が excludedSwitches のどれかを参照する ChangeTexture は、

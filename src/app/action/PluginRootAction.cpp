@@ -13,14 +13,14 @@ bool PluginRootAction::Add(const std::string& pathUtf8) {
                                     [&pathUtf8](const std::string& root) { return SamePluginPath(root, pathUtf8); });
     if (exists) return false;
     userSettings_.pluginRoots.push_back(pathUtf8);
-    SaveUserSettingsOrWarn(userSettings_, "ユーザー設定の保存に失敗しました(プラグインルートの追加後)");
+    SaveUserSettingsOrWarn(userSettings_, "Failed to save user settings: context=Add");
     return true;
 }
 
 void PluginRootAction::Remove(std::size_t index) {
     if (index >= userSettings_.pluginRoots.size()) return;
     userSettings_.pluginRoots.erase(userSettings_.pluginRoots.begin() + static_cast<std::ptrdiff_t>(index));
-    SaveUserSettingsOrWarn(userSettings_, "ユーザー設定の保存に失敗しました(プラグインルートの削除後)");
+    SaveUserSettingsOrWarn(userSettings_, "Failed to save user settings: context=Remove");
 }
 
 void PluginRootAction::Move(std::size_t index, int delta) {
@@ -30,7 +30,7 @@ void PluginRootAction::Move(std::size_t index, int delta) {
     if (delta < 0 ? index == 0 : index + 1 >= size) return;
     const std::size_t target = delta < 0 ? index - 1 : index + 1;
     std::swap(userSettings_.pluginRoots[index], userSettings_.pluginRoots[target]);
-    SaveUserSettingsOrWarn(userSettings_, "ユーザー設定の保存に失敗しました(プラグインルートの移動後)");
+    SaveUserSettingsOrWarn(userSettings_, "Failed to save user settings: context=Move");
 }
 
 } // namespace rs::app
