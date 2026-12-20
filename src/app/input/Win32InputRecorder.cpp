@@ -55,6 +55,7 @@ void Win32InputRecorder::SetRelativeMouseActive(bool active) {
     ClientToScreen(hwnd_, &origin);
     RECT screen{origin.x, origin.y, origin.x + client.right, origin.y + client.bottom};
     if (active) {
+        ResetRawMouseBaseline();
         ClipCursor(&screen);
         SetCursor(nullptr);
     } else {
@@ -68,19 +69,28 @@ void Win32InputRecorder::SetRelativeMouseActive(bool active) {
 
 void Win32InputRecorder::OnMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     hwnd_ = hwnd;
+    lastRawMouseDelta_ = {};
     switch (msg) {
     case WM_INPUT: {
-        if (!relativeMouseActive_) break;
         RAWINPUT raw{};
         UINT size = sizeof(raw);
         if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lp), RID_INPUT, &raw, &size, sizeof(RAWINPUTHEADER)) ==
             static_cast<UINT>(-1)) break;
-        if (raw.header.dwType != RIM_TYPEMOUSE || (raw.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE) != 0) break;
-        const double dx = static_cast<double>(raw.data.mouse.lLastX);
-        const double dy = static_cast<double>(raw.data.mouse.lLastY);
-        relativeDelta_.x += dx;
-        relativeDelta_.y += dy;
-        relativeTravel_ += std::hypot(dx, dy);
+        if (raw.header.dwType != RIM_TYPEMOUSE) break;
+        const RawMouseSample sample{reinterpret_cast<std::uintptr_t>(raw.header.hDevice),
+                                    (raw.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE) != 0,
+                                    (raw.data.mouse.usFlags & MOUSE_VIRTUAL_DESKTOP) != 0,
+                                    raw.data.mouse.lLastX, raw.data.mouse.lLastY};
+        const RawMouseDesktopSize desktop{static_cast<double>(GetSystemMetrics(SM_CXSCREEN)),
+                                           static_cast<double>(GetSystemMetrics(SM_CYSCREEN)),
+                                           static_cast<double>(GetSystemMetrics(SM_CXVIRTUALSCREEN)),
+                                           static_cast<double>(GetSystemMetrics(SM_CYVIRTUALSCREEN))};
+        lastRawMouseDelta_ = rawMouseDeltaTracker_.Track(sample, desktop);
+        if (relativeMouseActive_) {
+            relativeDelta_.x += lastRawMouseDelta_.x;
+            relativeDelta_.y += lastRawMouseDelta_.y;
+            relativeTravel_ += std::hypot(lastRawMouseDelta_.x, lastRawMouseDelta_.y);
+        }
         break;
     }
     case WM_MOUSEMOVE:
@@ -145,6 +155,7 @@ void Win32InputRecorder::OnButton(HWND hwnd, PointerButton button, bool down) {
 }
 
 void Win32InputRecorder::ReleaseAll() {
+    ResetRawMouseBaseline();
     keyDown_.fill(false);
     keyPressedSincePump_.fill(false);
     buttonDown_.fill(false);

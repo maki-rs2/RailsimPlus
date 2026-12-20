@@ -25,18 +25,35 @@ bool TriggerReferencesAnySwitch(const TriggerInfo& trig, const std::vector<std::
     return false;
 }
 
-bool CollectTriggerSwitchRefs(const TriggerInfo& trig, std::vector<std::string>& out) {
-    bool ok = true;
-    for (const TriggerStep& step : trig.chain) {
-        if (step.trigger == TriggerKind::Condition) {
-            ok = CollectSwitchRefs(step.condition, out) && ok;
-        } else if (step.switchIsExpression) {
-            ok = CollectSwitchRefs(step.switchName, out) && ok;
-        } else if (std::find(out.begin(), out.end(), step.switchName) == out.end()) {
-            out.push_back(step.switchName);
-        }
+bool TriggerSwitchRefs::ReferencesAnyOf(const std::vector<std::string>& candidates) const {
+    for (const std::string& candidate : candidates) {
+        if (std::find(names.begin(), names.end(), candidate) != names.end()) return true;
+        for (const std::string& expr : unparsableExprs)
+            if (expr.find(candidate) != std::string::npos) return true;
     }
-    return ok;
+    return false;
+}
+
+TriggerSwitchRefs BuildTriggerSwitchRefs(const TriggerInfo& trig) {
+    TriggerSwitchRefs refs;
+    for (const TriggerStep& step : trig.chain) {
+        const bool isExpression = step.trigger == TriggerKind::Condition || step.switchIsExpression;
+        if (!isExpression) {
+            if (std::find(refs.names.begin(), refs.names.end(), step.switchName) == refs.names.end())
+                refs.names.push_back(step.switchName);
+            continue;
+        }
+        const std::string& expr = step.trigger == TriggerKind::Condition ? step.condition : step.switchName;
+        if (!CollectSwitchRefs(expr, refs.names)) refs.unparsableExprs.push_back(expr);
+    }
+    return refs;
+}
+
+bool CollectTriggerSwitchRefs(const TriggerInfo& trig, std::vector<std::string>& out) {
+    const TriggerSwitchRefs refs = BuildTriggerSwitchRefs(trig);
+    for (const std::string& name : refs.names)
+        if (std::find(out.begin(), out.end(), name) == out.end()) out.push_back(name);
+    return refs.unparsableExprs.empty();
 }
 
 void AddReferencedSwitches(const TriggerInfo& trig, const std::vector<std::string>& candidates,

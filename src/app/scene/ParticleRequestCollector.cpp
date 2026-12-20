@@ -35,12 +35,13 @@ std::vector<rs::sim::ParticleEmitRequest> CollectParticleRequests(const std::vec
         }
         const std::size_t count = std::min({session.particleAttachments.size(), session.particleStates.size(),
                                              kMaxAttachments});
-        const rs::legacy_pi::SwitchResolver switchResolver = session.Resolver();
+        if (count == 0) continue;
+        const rs::legacy_pi::ActiveTriggers& switchResolver = session.ActiveSwitchTriggers();
         for (std::size_t attachmentIndex = 0; attachmentIndex < count; ++attachmentIndex) {
             const ParticleAttachment& attachment = session.particleAttachments[attachmentIndex];
             const ParticleRuntimeState& state = session.particleStates[attachmentIndex];
             if (attachment.partDefIndex < 0 || !state.hasWorld ||
-                !rs::legacy_pi::IsTriggerActive(attachment.trig, switchResolver)) continue;
+                !switchResolver(attachment.trig)) continue;
             rs::sim::ParticleEmitRequest request;
             request.key = {(slotIndex << kAttachmentIndexBits) | attachmentIndex, slot.residency.generation};
             request.params = attachment.params;

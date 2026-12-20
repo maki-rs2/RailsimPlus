@@ -88,16 +88,15 @@ public:
 private:
     static LRESULT CALLBACK WndProcThunk(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     LRESULT HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+    LRESULT HandlePointerMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+    void ApplyRawPointerDelta();
     // SetModalFrameCallbackで登録された関数を呼ぶ(未登録/再入中は何もしない)。
     void RunModalFrame();
     // Windowsのアプリ用ライト/ダーク設定を読み、タイトルバーの色へ反映する。
     void ApplyTitleBarTheme();
-    // カメラのドラッグ中、カーソルを隠して画面の中心へ戻し続ける(RailSim II と同じ)。
-    // 戻す前の差分をカメラが読むので、画面の端で止まらない。ドラッグが終わると押した位置へ戻す。
-    void KeepDragCursorAtCenter();
+    // カメラのドラッグ中はカーソルを隠してその場に固定し、移動量を生の入力から読む。
+    void LockDragCursor();
     void ReleaseDragCursor();
-    // ドラッグ中のマウス移動の位置(クライアント座標)。固定中は今のカーソル位置を読み直す。
-    POINT DragCursorClientPos(LPARAM lp) const;
     // フォーカスを失ったときなど、離した通知が届かないドラッグをやめる。
     void CancelCameraDrag();
 
@@ -121,8 +120,7 @@ private:
     bool inSizeMove_ = false;   // WM_ENTERSIZEMOVE〜WM_EXITSIZEMOVEの間true
     bool inModalFrame_ = false; // RunModalFrame実行中の再入防止フラグ
     bool fullscreen_ = false;
-    bool dragCursorLocked_ = false; // カメラのドラッグ中にカーソルを中心へ固定している間true
-    POINT dragCursorRestore_{};     // 固定する直前のカーソル位置(スクリーン座標)
+    bool dragCursorLocked_ = false; // カメラのドラッグ中にカーソルをその場へ固定している間true
     // 全画面にする直前の枠の種類と位置(戻すとき用)。
     LONG_PTR windowedStyle_ = 0;
     WINDOWPLACEMENT windowedPlacement_{sizeof(WINDOWPLACEMENT)};

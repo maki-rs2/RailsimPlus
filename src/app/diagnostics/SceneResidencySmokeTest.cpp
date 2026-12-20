@@ -28,9 +28,9 @@ namespace {
 // SceneRenderer::Tick()と同じ理屈(switchは常に既定値0、moverは進めない)。
 std::vector<rs::render::PartXform> BuildStaticPartWorlds(PluginSession& session,
                                                           const rs::core::Mat4& entityWorld) {
-    rs::legacy_pi::SwitchResolver switchResolver = session.Resolver();
+    const rs::legacy_pi::ActiveTriggers& switchResolver = session.ActiveSwitchTriggers();
     std::vector<rs::core::Mat4> dynamicWorlds = ResolveDynamicPartWorlds(
-        session.plugin.def, session.moverRuntimes, switchResolver, session.SwitchGeneration(),
+        session.plugin.def, session.moverRuntimes, switchResolver,
         0.0f, 0.0f, 0.0);
 
     std::vector<rs::render::PartXform> xforms;

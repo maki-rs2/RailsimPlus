@@ -16,6 +16,8 @@ EditorGeometryTuning ParseEmbedded() {
         [](const nlohmann::json& root) {
             EditorGeometryTuning tuning;
             rs::core::ReadFields(root, tuning,
+                "edgePickHalfWidthM", &EditorGeometryTuning::edgePickHalfWidthM,
+                "edgePickMinRadiusPx", &EditorGeometryTuning::edgePickMinRadiusPx,
                 "minArcRadiusMeters", &EditorGeometryTuning::minArcRadiusMeters,
                 "maxTurnAngleRadians", &EditorGeometryTuning::maxTurnAngleRadians,
                 "minAcceptableLengthMeters", &EditorGeometryTuning::minAcceptableLengthMeters,

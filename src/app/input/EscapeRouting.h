@@ -12,7 +12,7 @@ namespace rs::app::input {
 enum class EscapeTarget {
     InputCapture, ConfirmDialog, ContextMenu, SignalPlacement, TextInput,
     TemplateSave, TimeControl, ScenePanel, StationCards, DiaPanel, CameraScreen, BrowserFilter,
-    Overlay, Tool, LeaveCabinView, ReturnToSpectate, MainMenu,
+    Overlay, Tool, Selection, LeaveCabinView, ReturnToSpectate, MainMenu,
 };
 
 // イベントで消費されたEscはフレーム入力へ届かないため、両段階が同じ優先度を参照する。
@@ -22,7 +22,7 @@ inline constexpr EscapeTarget kEscapePriority[] = {
     EscapeTarget::TemplateSave, EscapeTarget::TimeControl, EscapeTarget::ScenePanel, EscapeTarget::StationCards,
     EscapeTarget::DiaPanel, EscapeTarget::CameraScreen,
     EscapeTarget::BrowserFilter, EscapeTarget::Overlay, EscapeTarget::Tool,
-    EscapeTarget::LeaveCabinView, EscapeTarget::ReturnToSpectate, EscapeTarget::MainMenu,
+    EscapeTarget::Selection, EscapeTarget::LeaveCabinView, EscapeTarget::ReturnToSpectate, EscapeTarget::MainMenu,
 };
 static_assert(std::size(kEscapePriority) == magic_enum::enum_count<EscapeTarget>());
 static_assert([] {

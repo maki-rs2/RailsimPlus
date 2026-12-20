@@ -34,6 +34,8 @@ inline std::string MakePluginSourceKey(const PluginSource& source) {
     return MakePluginSourceKey(source.folderUtf8, source.definitionFile);
 }
 
+// 読み直しの世代を含まない「内容のキー」。バッチのキーには使わず、世代を付けた
+// SceneRenderer::MakeStaticInstanceKey を使う。
 // StaticMeshCacheのキャッシュキー、InstanceBatchManagerのバッチキー、
 // SceneSlotPoolのcontentKeyに共通で使う「フォルダ+スイッチ確定値」の複合キー。
 // 末尾の0は落として正規化する(ApplySwitchOptionsAndBakeは配列が短ければ前方のみ
@@ -42,12 +44,12 @@ inline std::string MakePluginSourceKey(const PluginSource& source) {
 // signalModelが真(信号のモデルの個体)なら、同じフォルダ・スイッチの普通の個体とは別のキーにする
 // (静的判定で駅舎の実行時スイッチの扱いが違い、焼き上がりが変わるため)。
 // definitionFileが空でなければ、同じフォルダでも読む定義ファイルが違う個体は別のキーにする。
-std::string MakeStaticInstanceKey(const std::string& folderUtf8,
+std::string MakeStaticContentKey(const std::string& folderUtf8,
                                   const std::vector<int32_t>& switchOptions, bool signalModel = false,
                                   const std::string& definitionFile = std::string());
 
 // スロットの内容を表すキー(contentKey)。スロットの新規読込と完全一致の復活は、必ずこれで揃える。
-std::string MakeSlotContentKey(const rs::world::SceneEntity& entity);
+std::string MakeSlotContentKey(const rs::world::SceneEntity& entity, const std::vector<int32_t>& switchOptions);
 
 // バンド別バリアントのバッチキー。variantCountが1以下(_CAMDIST非参照、または全バンドが
 // 同一の焼き上がり)ならbaseKeyのまま返す。そうでなければ"|cd"+添字を足す

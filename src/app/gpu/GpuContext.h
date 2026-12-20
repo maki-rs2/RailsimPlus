@@ -31,9 +31,15 @@ namespace rs::app {
 
 using Microsoft::WRL::ComPtr;
 
-// スワップチェーンのバッファ数と背面バッファフォーマット。App.h/FrameRenderer
+// フレームの基礎定数と背面バッファフォーマット。App.h/FrameRenderer
 // 双方から参照される基礎定数のため、GpuContext.h を正典とする。
+// kFrameCount は同時にGPUへ積むフレーム数で、フレームごとの資源(コマンドアロケータ・
+// リング・SRVの枠)のスロット数。スワップチェーンのバッファ数とは別に数える。
 constexpr UINT kFrameCount = 2;
+// ウィンドウモードではDWMが表示中のバッファを次の合成まで持ったままにする。2枚だと
+// 1フレームのCPU記録とGPU実行の合計が合成の1間隔に収まらないと次の間隔まで待たされ、
+// フレームレートが半分近くに落ちるため、資源のスロット数とは別に3枚持つ。
+constexpr UINT kSwapChainBufferCount = 3;
 constexpr rs::rhi::GpuFormat kBackBufferFormat = rs::rhi::kGpuFormatRgba8Unorm;
 constexpr rs::rhi::GpuFormat kBackBufferRtvFormat = rs::rhi::kGpuFormatRgba8UnormSrgb;
 
@@ -92,7 +98,8 @@ public:
     UINT Width() const { return width_; }
     UINT Height() const { return height_; }
 
-    // 現在のフレームスロット番号(0..kFrameCount-1)。RmlUi統合(RmlUiIntegration)が、
+    // 現在のフレームスロット番号(0..kFrameCount-1)。バックバッファの番号とは別物。
+    // RmlUi統合(RmlUiIntegration)が、
     // このスロットに紐づく自前の遅延削除・コンスタントバッファリング等をホストの
     // フレームスロットと同期させるために参照する。
     UINT FrameIndex() const { return frameIndex_; }
@@ -171,7 +178,9 @@ public:
             upload.Begin();
             fn(device_.Get(), upload);
             std::future<void> finished = upload.End(queue_.Get());
+            ++uploadCommandCount_;
             if (completion == UploadCompletion::Wait) {
+                ++waitedUploadCount_;
                 finished.get();
             } else {
                 pendingUploads_.push_back(std::move(finished));
@@ -181,6 +190,9 @@ public:
             throw;
         }
     }
+
+    uint64_t UploadCommandCount() const { return uploadCommandCount_; }
+    uint64_t WaitedUploadCount() const { return waitedUploadCount_; }
 
     template <typename Fn>
     void RunUploadCommandsChunked(size_t itemCount, size_t itemsPerBatch, Fn&& fn) {
@@ -207,6 +219,7 @@ private:
     // 完了待ちが残っていれば待つ。失敗はログへ出してから投げ直す。
     void WaitUpload(std::future<void>& upload) {
         if (!upload.valid()) return;
+        ++waitedUploadCount_;
         try {
             upload.get();
         } catch (const std::exception& e) {
@@ -241,6 +254,8 @@ private:
 
     // std::asyncのfutureは破棄時に完了を待つので、終わるまでここで持つ。
     std::vector<std::future<void>>    pendingUploads_;
+    uint64_t uploadCommandCount_ = 0; // RunUploadCommands を回した回数(計測用)
+    uint64_t waitedUploadCount_ = 0;  // そのうち、完了を待った(同期の)回数。分割して回す側の待ちも数える
     ComPtr<rs::rhi::GpuFactory>             factory_;
     ComPtr<rs::rhi::GpuDevice>              device_;
     ComPtr<rs::rhi::GpuInfoQueue>           infoQueue_; // デバッグレイヤーのメッセージをspdlogへ転送する用(Debugビルドのみ)
@@ -248,14 +263,15 @@ private:
     ComPtr<rs::rhi::GpuSwapChain>           swapChain_;
     ComPtr<rs::rhi::GpuDescriptorHeap>      rtvHeap_;
     ComPtr<rs::rhi::GpuDescriptorHeap>      srvHeap_;
-    ComPtr<rs::rhi::GpuResource>            backBuffers_[kFrameCount];
+    ComPtr<rs::rhi::GpuResource>            backBuffers_[kSwapChainBufferCount];
     ComPtr<rs::rhi::GpuCommandAllocator>    cmdAlloc_[kFrameCount];
     ComPtr<rs::rhi::GpuCommandList> cmdList_;
     ComPtr<rs::rhi::GpuFence>               fence_;
     HANDLE                            fenceEvent_ = nullptr;
     UINT64                            fenceValues_[kFrameCount] = {};
     UINT64                            nextFenceValue_ = 1; // キュー全体で単調増加する唯一のフェンス値カウンタ
-    UINT                              frameIndex_ = 0;
+    UINT                              frameIndex_ = 0;      // フレームスロット番号(0..kFrameCount-1)
+    UINT                              backBufferIndex_ = 0; // スワップチェーンの現在のバッファ番号
     UINT                              rtvStride_ = 0;
     UINT                              srvStride_ = 0;
     UINT                              width_ = 0, height_ = 0;

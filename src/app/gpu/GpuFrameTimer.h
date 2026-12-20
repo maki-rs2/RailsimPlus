@@ -47,7 +47,7 @@ constexpr size_t kMaxGpuRegions = 19;
 class GpuFrameTimer {
 public:
     // クエリヒープ(タイムスタンプ用)とREADBACKバッファを作る。
-    // ringDepth はGpuContextのフレームバッファ数(kFrameCount)と同じ値を渡すこと。
+    // ringDepth はGpuContextのフレームスロット数(kFrameCount)と同じ値を渡すこと。
     // 失敗時はfalseを返し、以降このインスタンスの全メソッドは何もしない。
     bool Init(rs::rhi::GpuDevice* device, rs::rhi::GpuCommandQueue* queue, UINT ringDepth);
 

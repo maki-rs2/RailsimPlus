@@ -20,13 +20,14 @@ inline constexpr const char* kLoadPendingKey = "layout.loading.pending";
 inline constexpr const char* kStartupPluginLoadingKey = "plugin.loading.startup";
 
 // 読込ジョブの段階ごとの文言。プリフェッチはワーカースレッドでのファイル読込、パス1は全個体の走査、
-// パス2とファイナライズはロードとアップロードそのものなので、後ろの2つは同じ文言にする。
+// パス2以降はロードとアップロードそのものなので、後ろの3つは同じ文言にする。
 inline std::string LoadPhaseLabel(LoadJobPhase phase, const Localization& localization) {
     switch (phase) {
     case LoadJobPhase::Prefetch: return localization.Text("layout.loading.prefetch");
     case LoadJobPhase::Pass1: return localization.Text("layout.loading.checking");
     case LoadJobPhase::Pass2:
-    case LoadJobPhase::Finalize: break;
+    case LoadJobPhase::Finalize:
+    case LoadJobPhase::Prepare: break;
     }
     return localization.Text("layout.loading.applying");
 }

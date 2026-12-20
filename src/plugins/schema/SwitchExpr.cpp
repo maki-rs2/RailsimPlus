@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cstdint>
 #include <memory>
+#include <mutex>
+#include <shared_mutex>
 #include <string>
 #include <unordered_map>
 
@@ -19,13 +21,14 @@ using switch_expr_detail::ParseSwitchExpr;
 
 // AST を resolver で評価する。resolve はスイッチ値参照のみ(副作用無し)なので、
 // 元実装同様 &&/|| も短絡評価せず両辺を評価する(値そのものは変わらない)。
-int32_t EvalNode(const ExprNode* n, const SwitchResolver& resolve) {
+template <typename Resolve>
+int32_t EvalNode(const ExprNode* n, const Resolve& resolve) {
     if (!n) return 0;
     switch (n->kind) {
     case ExprNode::Kind::Const:
         return n->constVal;
     case ExprNode::Kind::SwitchRef:
-        return resolve ? resolve(n->switchName) : 0;
+        return resolve(*n);
     case ExprNode::Kind::Unary: {
         int32_t v = EvalNode(n->a.get(), resolve);
         if (n->op == "-") return static_cast<int32_t>(0u - static_cast<uint32_t>(v));
@@ -81,8 +84,8 @@ int32_t EvalNode(const ExprNode* n, const SwitchResolver& resolve) {
     return 0;
 }
 
-// 式文字列 → パース結果のキャッシュ(プロセス内・アプリはシングルスレッド
-// 前提。std::thread/std::async は使っていない)。同一プラグイン内で
+// 式文字列 → パース結果のキャッシュ(プロセス内)。プラグインの読込ワーカーとメインスレッドが
+// 同時に使うので、表は共有ロックで引き、排他ロックで入れる。同一プラグイン内で
 // 同じ条件式文字列が多数のcustomizerから共有される(発車標プラグインでは
 // 最大chain深さ5・543回/frame呼び出しになる)ため、
 // 「呼び出しのたびに毎回再字句解析+再構文解析する」コストをここで無くす。
@@ -107,11 +110,18 @@ CompiledProgram CompileExprNoCache(const std::string& expr) {
 }
 
 const CompiledProgram& CompileExprCached(const std::string& expr) {
+    // unordered_map の要素への参照は再ハッシュでも無効にならず、入れた要素は消さないので、返した参照はそのまま使える。
     static std::unordered_map<std::string, CompiledProgram> cache;
-    auto it = cache.find(expr);
-    if (it != cache.end()) return it->second;
-    auto [ins, inserted] = cache.emplace(expr, CompileExprNoCache(expr));
-    return ins->second;
+    static std::shared_mutex mutex;
+    {
+        const std::shared_lock<std::shared_mutex> lock(mutex);
+        const auto it = cache.find(expr);
+        if (it != cache.end()) return it->second;
+    }
+    // パースはロックの外で行う。同じ式を同時に入れようとしたときは、先に入ったほうを使う。
+    CompiledProgram compiled = CompileExprNoCache(expr);
+    const std::unique_lock<std::shared_mutex> lock(mutex);
+    return cache.try_emplace(expr, std::move(compiled)).first->second;
 }
 
 // 以下、AnalyzeSwitchComparisons の実装補助。switchName の出現位置がAST上で
@@ -206,6 +216,32 @@ void ScanSwitchComparisonsNode(const ExprNode* n, const std::string& switchName,
 
 } // namespace
 
+CompiledSwitchExpr CompileSwitchExpr(const std::string& expr,
+                                    const std::function<int(const std::string&)>& indexOf) {
+    CompiledSwitchExpr result;
+    NodePtr root = ParseSwitchExpr(expr, result.error);
+    const auto assign = [&](const auto& self, ExprNode* node) -> void {
+        if (!node) return;
+        if (node->kind == ExprNode::Kind::SwitchRef) node->switchIndex = indexOf(node->switchName);
+        self(self, node->a.get());
+        self(self, node->b.get());
+        self(self, node->c.get());
+    };
+    assign(assign, root.get());
+    result.root = std::move(root);
+    return result;
+}
+
+ExprResult EvalSwitchExpr(const CompiledSwitchExpr& expr, std::span<const int32_t> values) {
+    ExprResult result;
+    result.ok = expr.root != nullptr;
+    result.error = expr.error;
+    if (result.ok) result.value = EvalNode(expr.root.get(), [&](const ExprNode& node) {
+        return values[static_cast<size_t>(node.switchIndex)];
+    });
+    return result;
+}
+
 ExprResult EvalSwitchExpr(const std::string& expr, const SwitchResolver& resolve) {
     ExprResult result;
     const CompiledProgram& prog = CompileExprCached(expr);
@@ -215,7 +251,9 @@ ExprResult EvalSwitchExpr(const std::string& expr, const SwitchResolver& resolve
         return result;
     }
     result.ok = true;
-    result.value = EvalNode(prog.root.get(), resolve);
+    result.value = EvalNode(prog.root.get(), [&](const ExprNode& node) {
+        return resolve ? resolve(node.switchName) : 0;
+    });
     return result;
 }
 
@@ -226,6 +264,10 @@ bool ExprReferencesSwitch(const std::string& expr, const std::string& switchName
         return expr.find(switchName) != std::string::npos;
     }
     return ContainsSwitchRef(prog.root.get(), switchName);
+}
+
+void CollectSwitchRefs(const CompiledSwitchExpr& expr, std::vector<std::string>& out) {
+    CollectSwitchRefNames(expr.root.get(), out);
 }
 
 bool CollectSwitchRefs(const std::string& expr, std::vector<std::string>& out) {

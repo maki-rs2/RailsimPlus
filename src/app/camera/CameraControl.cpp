@@ -175,9 +175,14 @@ void CameraController::ApplyMoveDrag(double dx, double dy, bool vertical, bool f
 }
 
 void CameraController::ApplyRotateDrag(double dx, double dy) {
+    const double sensitivity = CameraTuning::Embedded().flyMouseSensitivity;
+    ApplyRotation(dx * sensitivity, dy * sensitivity);
+}
+
+void CameraController::ApplyRotation(double yawRadians, double pitchRadians) {
     const CameraTuning& tuning = CameraTuning::Embedded();
-    fly.yaw = static_cast<float>(static_cast<double>(fly.yaw) + dx * tuning.flyMouseSensitivity);
-    const double pitch = static_cast<double>(fly.pitch) + dy * tuning.flyMouseSensitivity;
+    fly.yaw = static_cast<float>(static_cast<double>(fly.yaw) + yawRadians);
+    const double pitch = static_cast<double>(fly.pitch) + pitchRadians;
     fly.pitch = static_cast<float>(std::clamp(pitch, -static_cast<double>(tuning.flyPitchLimitRadians),
                                             static_cast<double>(tuning.flyPitchLimitRadians)));
 }
@@ -213,6 +218,15 @@ void CameraController::OnMouseMove(int x, int y, bool fastDown) {
         lastDragPos_.y = y;
         return;
     }
+    if (!PointerDragging()) return;
+    const double dx = static_cast<double>(x - lastDragPos_.x);
+    const double dy = static_cast<double>(y - lastDragPos_.y);
+    ApplyPointerDragDelta(dx, dy, fastDown);
+    lastDragPos_.x = x;
+    lastDragPos_.y = y;
+}
+
+void CameraController::ApplyPointerDragDelta(double dx, double dy, bool fastDown) {
     const bool moving = moveDrag_ == MoveDragPhase::Moving;
     if (!rotating_ && !moving) return;
     if (moving) {
@@ -220,8 +234,6 @@ void CameraController::OnMouseMove(int x, int y, bool fastDown) {
     } else {
         CancelFlyToUnlessFollowing();
     }
-    const double dx = static_cast<double>(x - lastDragPos_.x);
-    const double dy = static_cast<double>(y - lastDragPos_.y);
     if (moving) {
         // ドラッグ開始後にShiftを離しても、ボタンを離すまでは押した時点の向き(水平/垂直)で続ける。
         // RailSim II と同じく距離をそのまま掛ける(WASDの下限 viewDistMoveMinMeters は使わない)。
@@ -231,8 +243,6 @@ void CameraController::OnMouseMove(int x, int y, bool fastDown) {
         // 特別な捕捉処理は不要で、yaw/pitchを更新するだけでよい。
         ApplyRotateDrag(dx, dy);
     }
-    lastDragPos_.x = x;
-    lastDragPos_.y = y;
 }
 
 void CameraController::OnWheel(float delta, bool shiftDown) {
@@ -308,6 +318,25 @@ void CameraController::UpdateRoll(double dtSeconds, bool foreground, const input
     rolling_ = direction != 0;
     const double deltaRadians = static_cast<double>(direction) * CameraTuning::Embedded().rollRadiansPerSecond * dtSeconds;
     fly.SetRoll(static_cast<double>(fly.roll) + deltaRadians);
+}
+
+void CameraController::UpdateOrbitKeys(double dtSeconds, bool foreground, bool cameraScreen,
+                                       const input::InputSource& input) {
+    if (!foreground || !input.AllowsKeyboard(input::InputContext::View)) return;
+    using input::InputAction;
+    // 傾きのキーはカメラ画面の外では使い道がないので、回転に回す。
+    const bool rollKeysOrbit = !cameraScreen;
+    const bool left = input.Held(InputAction::CameraOrbitLeft) || (rollKeysOrbit && input.Held(InputAction::CameraRollLeft));
+    const bool right =
+        input.Held(InputAction::CameraOrbitRight) || (rollKeysOrbit && input.Held(InputAction::CameraRollRight));
+    // 向きは右ドラッグに合わせる(左キー=左へドラッグ、上キー=上へドラッグ)。
+    const int yawDirection = static_cast<int>(right) - static_cast<int>(left);
+    const int pitchDirection = static_cast<int>(input.Held(InputAction::CameraOrbitDown)) -
+                               static_cast<int>(input.Held(InputAction::CameraOrbitUp));
+    if (yawDirection == 0 && pitchDirection == 0) return;
+    CancelFlyToUnlessFollowing();
+    const double step = CameraTuning::Embedded().orbitKeyRadiansPerSecond * dtSeconds;
+    ApplyRotation(static_cast<double>(yawDirection) * step, static_cast<double>(pitchDirection) * step);
 }
 
 CameraView CameraController::BuildView() const {

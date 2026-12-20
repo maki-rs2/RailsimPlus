@@ -164,6 +164,8 @@ AppCommandLine ParseCommandLine(int argc, char** argv) {
                    "--profile-framesでカメラを動かしながら測るとき用");
     app.add_flag("--hide-ui", result.hideUi,
                  "起動時から通常のUIを隠す(F11と同じ。F11で戻せる)。読込中・確認ダイアログ・名前を付けて保存は表示する");
+    app.add_flag("--tuning-hot-reload", result.tuningHotReload,
+                 "render_tuning.json を保存したら調整値を読み直す(Debugビルドは常に行う)");
     app.add_option("--log-level", result.logLevel,
                    "ログ出力レベル(trace/debug/info/warn/error/critical/off)。"
                    "未指定時は環境変数RS_LOG_LEVEL、それも無ければ既定infoを使う");

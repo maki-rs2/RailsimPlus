@@ -16,9 +16,11 @@ namespace rs::app {
 using HangerModelCache = std::unordered_map<std::string, rs::render::Mesh>;
 
 // GPUへ載せるバッチ(キーと、焼き込み済みの組立メッシュへのポインタ)。
+// byDefinition が真のときは key が定義のバッチのキーで、mesh は使わない(中身は StaticDefinitionBatches が持つ)。
 struct PendingInstanceBatch {
     std::string key;
     const rs::render::Mesh* mesh;
+    bool byDefinition = false;
 };
 
 struct EditorModeSignature {

@@ -22,6 +22,38 @@ struct CancelableOperation {
     bool stopAfterCancel = false;
 };
 
+constexpr CancelableOperation kTrackSelections[] = {
+    {[](const rs::editor::Editor& editor) {
+         return !rs::world::GuidIsNil(editor.selectedNode) || editor.SelectedEdgeCount() != 0 ||
+                !rs::world::GuidIsNil(editor.selectedEdge) || editor.HasSelectedPlacement() ||
+                !rs::world::GuidIsNil(editor.selectedStation) || !rs::world::GuidIsNil(editor.selectedPlatform);
+     },
+     [](rs::editor::Editor& editor) {
+         editor.ClearPrimarySelection();
+         editor.ClearObjectSelection();
+     }},
+};
+
+constexpr CancelableOperation kScenerySelections[] = {
+    {[](const rs::editor::Editor& editor) { return editor.HasSelectedSceneEntity(); },
+     [](rs::editor::Editor& editor) { editor.ClearSelectedSceneEntity(); }},
+};
+
+std::span<const CancelableOperation> SelectionsFor(ViewMode viewMode) {
+    struct SelectionMode {
+        bool ViewModeTraits::*enabled;
+        std::span<const CancelableOperation> selections;
+    };
+    constexpr SelectionMode kModes[] = {
+        {&ViewModeTraits::trackEditing, kTrackSelections},
+        {&ViewModeTraits::scenery, kScenerySelections},
+    };
+    for (const SelectionMode& mode : kModes) {
+        if (GetViewModeTraits(viewMode).*mode.enabled) return mode.selections;
+    }
+    return {};
+}
+
 // 信号・閉塞モードの操作。
 constexpr CancelableOperation kSignalBlockOperations[] = {
     {[](const rs::editor::Editor& editor) { return editor.speedSignalPending.has_value(); },
@@ -98,6 +130,19 @@ void ToolCancelAction::CancelOperation() {
         if (!operation.isActive(editor_)) continue;
         operation.cancel(editor_);
         if (operation.stopAfterCancel) return;
+    }
+}
+
+bool ToolCancelAction::HasSelection() const {
+    for (const CancelableOperation& selection : SelectionsFor(viewMode_)) {
+        if (selection.isActive(editor_)) return true;
+    }
+    return false;
+}
+
+void ToolCancelAction::ClearSelection() {
+    for (const CancelableOperation& selection : SelectionsFor(viewMode_)) {
+        if (selection.isActive(editor_)) selection.cancel(editor_);
     }
 }
 

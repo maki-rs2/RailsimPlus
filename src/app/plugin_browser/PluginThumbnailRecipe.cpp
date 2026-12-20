@@ -27,17 +27,14 @@
 namespace rs::app::plugin_browser {
 namespace {
 
-// モデル系(Station/Struct/Pole/信号機/Pier)の作り方: 読み込んだプラグインの組立メッシュを焼き込む。失敗は false。
-// 焼き込み後の assemblyMesh を meshOut へ入れる。
+// モデル系(Station/Struct/Pole/信号機/Pier)の作り方: 読み込んだプラグインから配置プレビューと同じ作り方でメッシュを作る。失敗は false。
+// 作ったメッシュを meshOut へ入れる。
 bool BuildModelMesh(PluginSession& session, const std::vector<int32_t>& switchOptions, rs::render::Mesh& meshOut) {
     if (!session.plugin.ok) return false;
 
-    // 本編の静的インスタンス・配置プレビューと同じ焼き込み(ChangeModel・ChangeTexture・
-    // ChangeMaterialの解決、パーツのオフセットと、Move/Rotateの可動部の姿勢)を共用する。
-    const SwitchEvaluationInput input = session.ApplySwitchOptions(switchOptions);
-    session.BakeSwitchMaterials(input);
-    if (!session.plugin.hasAssembly) return false;
-    meshOut = BakeSessionAssemblyMesh(session);
+    // 配置プレビューと同じ作り方(ChangeModel・ChangeTexture・ChangeMaterialの解決、
+    // パーツのオフセットと、Move/Rotateの可動部の姿勢)を共用する。
+    meshOut = BuildPreviewMesh(session, switchOptions);
     return !meshOut.Empty();
 }
 

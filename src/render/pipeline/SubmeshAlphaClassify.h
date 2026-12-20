@@ -1,10 +1,26 @@
 #pragma once
 
 #include <vector>
+#include <functional>
+#include <span>
 
 #include "../mesh/Mesh.h"
 
 namespace rs::render {
+
+struct TextureAlphaStats {
+    bool valid = false;
+    bool hasZeroAlpha = false;
+    bool hasAlpha = false;
+    float semiAlphaFraction = 0.0f;
+};
+
+void AppendClassifiedSubmesh(const SubMesh& submesh, const Material* material,
+                             const TextureAlphaStats& texture, bool kBuildMode,
+                             std::vector<SubMesh>& output);
+// 材質番号から、描く順を決めるアルファ(Mesh::SortAlphaAt)を引く関数。
+using MaterialAlphaLookup = std::function<float(uint32_t)>;
+void SortSubmeshesByMaterialAlpha(std::span<SubMesh> submeshes, const MaterialAlphaLookup& alphaAt);
 
 struct AlphaClassInputs {
     bool matAlpha = false;

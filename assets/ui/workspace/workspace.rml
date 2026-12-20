@@ -69,7 +69,7 @@
                     data-event-click="time_ui('step', i)"><span class="time-pause-icon" data-if="step.pause"></span><span data-if="!step.pause" data-attr-class="'time-step-arrows time-step-arrows-' + step.arrows">{{ step.label }}</span></button>
         </div>
         <button class="flat time-scale" data-if="!timeControl.editingScale" data-event-click="time_ui('scale')">{{ timeControl.scaleLabel }}</button>
-        <input class="form-field time-scale-input" type="text" data-class-is-editing="timeControl.editingScale" data-value="timeControl.scaleDraft"
+        <input class="form-field time-scale-input" type="text" data-edit-number="" data-class-is-editing="timeControl.editingScale" data-value="timeControl.scaleDraft"
                data-event-change="time_edit" data-event-blur="time_edit" data-event-keydown="time_edit" />
         </div>
         <button class="flat time-clock" data-event-click="time_ui('window')">
@@ -85,13 +85,13 @@
     </div>
     <div class="float-window-body">
         <div class="form-row date-fields">
-            <input class="form-field" type="text" data-value="timeControl.yearDraft" /><span class="form-unit">{{ lang | t('workspace.time.year') }}</span>
-            <input class="form-field" type="text" data-value="timeControl.monthDraft" /><span class="form-unit">{{ lang | t('workspace.time.month') }}</span>
-            <input class="form-field" type="text" data-value="timeControl.dayDraft" /><span class="form-unit">{{ lang | t('workspace.time.day') }}</span>
+            <input class="form-field" type="text" data-edit-number="int" data-value="timeControl.yearDraft" /><span class="form-unit">{{ lang | t('workspace.time.year') }}</span>
+            <input class="form-field" type="text" data-edit-number="int" data-value="timeControl.monthDraft" /><span class="form-unit">{{ lang | t('workspace.time.month') }}</span>
+            <input class="form-field" type="text" data-edit-number="int" data-value="timeControl.dayDraft" /><span class="form-unit">{{ lang | t('workspace.time.day') }}</span>
         </div>
         <div class="form-row date-fields">
-            <input class="form-field" type="text" data-value="timeControl.hourDraft" /><span class="form-unit">{{ lang | t('workspace.time.hour') }}</span>
-            <input class="form-field" type="text" data-value="timeControl.minuteDraft" /><span class="form-unit">{{ lang | t('workspace.time.minute') }}</span>
+            <input class="form-field" type="text" data-edit-number="int" data-value="timeControl.hourDraft" /><span class="form-unit">{{ lang | t('workspace.time.hour') }}</span>
+            <input class="form-field" type="text" data-edit-number="int" data-value="timeControl.minuteDraft" /><span class="form-unit">{{ lang | t('workspace.time.minute') }}</span>
         </div>
         <div class="form-row stacked">
             <div class="form-label">{{ lang | t('workspace.time.rotation') }}</div>
@@ -433,7 +433,7 @@
                 <div class="dia-caption">{{ lang | t('workspace.placement.include_station_rails') }}</div>
                 <div class="form-row">
                     <div class="form-label browser-option-label">{{ lang | t('workspace.placement.arrow_rotation_step') }}</div>
-                    <input type="text" class="form-field" data-attr-value="sceneryYawStepDeg"
+                    <input type="text" data-edit-number="" class="form-field" data-attr-value="sceneryYawStepDeg"
                            data-event-focus="focus_scenery_yaw_step"
                            data-event-change="commit_scenery_yaw_step"
                            data-event-blur="commit_scenery_yaw_step"
@@ -444,39 +444,39 @@
             <div class="browser-placement-options" data-if="sceneryTemplatePlacing">
                 <div class="form-row">
                     <div class="form-label browser-option-label">{{ lang | t('workspace.placement.yaw') }}</div>
-                    <input type="text" class="form-field" data-attr-value="sceneryYaw"
+                    <input type="text" data-edit-number="" class="form-field" data-attr-value="sceneryYaw"
                            data-edit-commit="" data-event-focus="focus_scenery_transform" data-event-blur="commit_scenery_transform('yaw')" />
                 </div>
             </div>
             <div class="browser-placement-options" data-if="sceneryTransformShown">
                 <div class="form-row">
                     <div class="form-label browser-option-label">{{ lang | t('workspace.placement.position_x') }}</div>
-                    <input type="text" class="form-field" data-attr-value="sceneryX"
+                    <input type="text" data-edit-number="" class="form-field" data-attr-value="sceneryX"
                            data-edit-commit="" data-event-focus="focus_scenery_transform" data-event-blur="commit_scenery_transform('x')" />
                 </div>
                 <div class="form-row">
                     <div class="form-label browser-option-label">{{ lang | t('workspace.placement.position_y') }}</div>
-                    <input type="text" class="form-field" data-attr-value="sceneryY"
+                    <input type="text" data-edit-number="" class="form-field" data-attr-value="sceneryY"
                            data-edit-commit="" data-event-focus="focus_scenery_transform" data-event-blur="commit_scenery_transform('y')" />
                 </div>
                 <div class="form-row">
                     <div class="form-label browser-option-label">{{ lang | t('workspace.placement.position_z') }}</div>
-                    <input type="text" class="form-field" data-attr-value="sceneryZ"
+                    <input type="text" data-edit-number="" class="form-field" data-attr-value="sceneryZ"
                            data-edit-commit="" data-event-focus="focus_scenery_transform" data-event-blur="commit_scenery_transform('z')" />
                 </div>
                 <div class="form-row">
                     <div class="form-label browser-option-label">{{ lang | t('workspace.placement.yaw') }}</div>
-                    <input type="text" class="form-field" data-attr-value="sceneryYaw"
+                    <input type="text" data-edit-number="" class="form-field" data-attr-value="sceneryYaw"
                            data-edit-commit="" data-event-focus="focus_scenery_transform" data-event-blur="commit_scenery_transform('yaw')" />
                 </div>
                 <div class="form-row">
                     <div class="form-label browser-option-label">{{ lang | t('workspace.placement.pitch') }}</div>
-                    <input type="text" class="form-field" data-attr-value="sceneryPitch"
+                    <input type="text" data-edit-number="" class="form-field" data-attr-value="sceneryPitch"
                            data-edit-commit="" data-event-focus="focus_scenery_transform" data-event-blur="commit_scenery_transform('pitch')" />
                 </div>
                 <div class="form-row">
                     <div class="form-label browser-option-label">{{ lang | t('workspace.placement.roll') }}</div>
-                    <input type="text" class="form-field" data-attr-value="sceneryRoll"
+                    <input type="text" data-edit-number="" class="form-field" data-attr-value="sceneryRoll"
                            data-edit-commit="" data-event-focus="focus_scenery_transform" data-event-blur="commit_scenery_transform('roll')" />
                 </div>
                 <button data-event-click="begin_template_save('scenery')">{{ lang | t('workspace.browser.add_template') }}</button>
@@ -527,7 +527,7 @@
                                             <div class="segment" data-class-selected="element.departure == 'time'" data-event-click="dia_action('ChangeDepartureType', ei, -1, '', 'time')"><span>{{ lang | t('workspace.dia.time') }}</span></div>
                                         </div>
                                         <div class="dia-row" data-if="element.departure == 'seconds'">
-                                            <input class="form-field dia-row-label" type="text" data-value="element.seconds"
+                                            <input class="form-field dia-row-label" type="text" data-edit-number="" data-value="element.seconds"
                                                 data-event-blur="dia_commit('ChangeDepartureTime', ei, -1, 'seconds')" data-event-keydown="dia_commit('ChangeDepartureTime', ei, -1, 'seconds')" />
                                             <span>{{ lang | t('workspace.dia.seconds_unit') }}</span>
                                         </div>
@@ -821,7 +821,7 @@
         <div class="camera-setting" data-for="field, fi : camera.fields">
             <label>{{ field.label }}</label>
             <div class="form-row">
-                <input class="form-field" type="text" data-value="field.draft" data-event-focus="camera_field(fi)"
+                <input class="form-field" type="text" data-attrif-data-edit-number="field.editNumber" data-value="field.draft" data-event-focus="camera_field(fi)"
                        data-event-change="camera_field(fi)" data-event-blur="camera_field(fi)" data-event-keydown="camera_field(fi)" />
                 <div class="form-unit" data-if="field.unit != ''">{{ field.unit }}</div>
                 <div class="form-unit" data-if="field.text == 'AUTO'">AUTO</div>
@@ -934,7 +934,7 @@
                     <div class="form-label">{{ lang | t('workspace.laying.angle_snap_always') }}</div>
                     <input type="checkbox" class="toggle" data-attrif-checked="layingAngleSnapEnabled"
                            data-event-change="commit_laying_field('layingAngleSnapEnabled')" />
-                    <input type="text" class="form-field" data-attr-value="layingAngleSnapDegrees"
+                    <input type="text" data-edit-number="" class="form-field" data-attr-value="layingAngleSnapDegrees"
                            data-event-focus="focus_laying_field('layingAngleSnapDegrees')"
                            data-event-change="commit_laying_field('layingAngleSnapDegrees')"
                            data-event-blur="commit_laying_field('layingAngleSnapDegrees')"
@@ -945,7 +945,7 @@
                     <div class="form-label">{{ lang | t('workspace.laying.height_snap') }}</div>
                     <input type="checkbox" class="toggle" data-attrif-checked="layingHeightSnapEnabled"
                            data-event-change="commit_laying_field('layingHeightSnapEnabled')" />
-                    <input type="text" class="form-field" data-attr-value="layingHeightSnapMeters"
+                    <input type="text" data-edit-number="" class="form-field" data-attr-value="layingHeightSnapMeters"
                            data-event-focus="focus_laying_field('layingHeightSnapMeters')"
                            data-event-change="commit_laying_field('layingHeightSnapMeters')"
                            data-event-blur="commit_laying_field('layingHeightSnapMeters')"
@@ -954,7 +954,7 @@
                 </div>
                 <div class="form-row">
                     <div class="form-label">{{ lang | t('workspace.laying.track_count') }}</div>
-                    <input type="text" class="form-field" data-attr-value="layingTrackCount"
+                    <input type="text" data-edit-number="int" class="form-field" data-attr-value="layingTrackCount"
                            data-event-focus="focus_laying_field('layingTrackCount')"
                            data-event-change="commit_laying_field('layingTrackCount')"
                            data-event-blur="commit_laying_field('layingTrackCount')"
@@ -962,7 +962,7 @@
                 </div>
                 <div class="form-row">
                     <div class="form-label" data-class-text-disabled="layingTrackSpacingDisabled">{{ lang | t('workspace.laying.track_spacing') }}</div>
-                    <input type="text" class="form-field" data-attr-value="layingTrackSpacing"
+                    <input type="text" data-edit-number="" class="form-field" data-attr-value="layingTrackSpacing"
                            data-attrif-disabled="layingTrackSpacingDisabled"
                            data-event-focus="focus_laying_field('layingTrackSpacing')"
                            data-event-change="commit_laying_field('layingTrackSpacing')"
@@ -984,7 +984,7 @@
                 </div>
                 <div class="form-row" data-if="layingTransitionEnabled">
                     <div class="form-label">{{ lang | t('common.length') }}</div>
-                    <input type="text" class="form-field" data-attr-value="layingTransitionLength"
+                    <input type="text" data-edit-number="" class="form-field" data-attr-value="layingTransitionLength"
                            data-event-focus="focus_laying_field('layingTransitionLength')"
                            data-event-change="commit_laying_field('layingTransitionLength')"
                            data-event-blur="commit_laying_field('layingTransitionLength')"
@@ -1006,7 +1006,7 @@
                 </div>
                 <div class="form-row ui-row" data-if="edgeEdit.sectionHasBoundary">
                     <div class="form-label">{{ lang | t('workspace.edge_edit.boundary_position') }}</div>
-                    <input type="text" data-edit-commit="" class="form-field" data-attr-value="edgeEdit.boundaryS"
+                    <input type="text" data-edit-number="" data-edit-commit="" class="form-field" data-attr-value="edgeEdit.boundaryS"
                            data-event-blur="edge_edit_action('boundary')" />
                     <div class="form-unit">m</div>
                     <button class="icon row-action ic-trash" data-attr-title="lang | t('workspace.edge_edit.delete_boundary')" data-event-click="edge_edit_action('remove_boundary')"></button>
@@ -1015,21 +1015,21 @@
                     <div class="form-label">{{ lang | t('workspace.edge_edit.speed_limit') }}</div>
                     <input type="checkbox" class="toggle" data-attrif-checked="edgeEdit.speedEnabled"
                            data-event-change="edge_edit_action('speed_toggle')" />
-                    <input type="text" data-edit-commit="" class="form-field" data-attr-value="edgeEdit.speed"
+                    <input type="text" data-edit-number="" data-edit-commit="" class="form-field" data-attr-value="edgeEdit.speed"
                            data-attr-placeholder="edgeEdit.speedPlaceholder"
                            data-attrif-disabled="!edgeEdit.speedEnabled" data-event-blur="edge_edit_action('speed')" />
                     <div class="form-unit">km/h</div>
                 </div>
                 <div class="form-row" data-if="!edgeEdit.multi && !edgeEdit.centerline">
                     <div class="form-label">{{ lang | t('workspace.edge_edit.start_cant') }}</div>
-                    <input type="text" data-edit-commit="" class="form-field" data-attr-value="edgeEdit.cantA"
+                    <input type="text" data-edit-number="" data-edit-commit="" class="form-field" data-attr-value="edgeEdit.cantA"
                            data-attrif-disabled="edgeEdit.cantAuto"
                            data-event-blur="edge_edit_action('cant_a')" />
                     <div class="form-unit">mm</div>
                 </div>
                 <div class="form-row" data-if="!edgeEdit.multi && !edgeEdit.centerline">
                     <div class="form-label">{{ lang | t('workspace.edge_edit.end_cant') }}</div>
-                    <input type="text" data-edit-commit="" class="form-field" data-attr-value="edgeEdit.cantB"
+                    <input type="text" data-edit-number="" data-edit-commit="" class="form-field" data-attr-value="edgeEdit.cantB"
                            data-attrif-disabled="edgeEdit.cantAuto"
                            data-event-blur="edge_edit_action('cant_b')" />
                     <div class="form-unit">mm</div>
@@ -1042,19 +1042,19 @@
                 </div>
                 <div class="form-row" data-if="edgeEdit.showCantAutoMax">
                     <div class="form-label">{{ lang | t('workspace.edge_edit.maximum_cant') }}</div>
-                    <input type="text" data-edit-commit="" class="form-field" data-attr-value="edgeEdit.cantMax"
+                    <input type="text" data-edit-number="" data-edit-commit="" class="form-field" data-attr-value="edgeEdit.cantMax"
                            data-attrif-disabled="edgeEdit.cantAutoDisabled"
                            data-attr-placeholder="edgeEdit.cantMaxPlaceholder" data-event-blur="edge_edit_action('cant_max')" />
                     <div class="form-unit">mm</div>
                 </div>
                 <div class="form-row" data-if="!edgeEdit.multi && !edgeEdit.cantAuto && edgeEdit.hasCantMid">
                     <div class="form-label">{{ lang | t('workspace.edge_edit.curve_cant') }}</div>
-                    <input type="text" data-edit-commit="" class="form-field" data-attr-value="edgeEdit.cantMid" data-event-blur="edge_edit_action('cant_mid')" />
+                    <input type="text" data-edit-number="" data-edit-commit="" class="form-field" data-attr-value="edgeEdit.cantMid" data-event-blur="edge_edit_action('cant_mid')" />
                     <div class="form-unit">mm</div>
                 </div>
                 <div class="form-row" data-if="!edgeEdit.multi && !edgeEdit.cantAuto">
                     <div class="form-label">{{ lang | t('workspace.edge_edit.cant_taper_ratio') }}</div>
-                    <input type="text" data-edit-commit="" class="form-field" data-attr-value="edgeEdit.cantRatio" data-event-blur="edge_edit_action('cant_ratio')" />
+                    <input type="text" data-edit-number="" data-edit-commit="" class="form-field" data-attr-value="edgeEdit.cantRatio" data-event-blur="edge_edit_action('cant_ratio')" />
                 </div>
                 <!-- 緩和曲線の種類は敷設タブと同じ選択肢のコンボ、長さは次の行に分ける。 -->
                 <div class="form-row" data-if="edgeEdit.hasTransition && !edgeEdit.multi">
@@ -1065,7 +1065,7 @@
                 </div>
                 <div class="form-row" data-if="edgeEdit.hasTransition && !edgeEdit.multi">
                     <div class="form-label">{{ lang | t('workspace.edge_edit.transition_length') }}</div>
-                    <input type="text" data-edit-commit="" class="form-field" data-attr-value="edgeEdit.transitionLength" data-event-blur="edge_edit_action('transition_length')" />
+                    <input type="text" data-edit-number="" data-edit-commit="" class="form-field" data-attr-value="edgeEdit.transitionLength" data-event-blur="edge_edit_action('transition_length')" />
                     <div class="form-unit">m</div>
                 </div>
                 <button class="button" data-event-click="edge_edit_action('delete')">{{ lang | t('workspace.edge_edit.delete_selected_rails') }}</button>
@@ -1074,7 +1074,7 @@
                     <div class="tab-title form-section">{{ lang | t('workspace.edge_edit.node') }}</div>
                     <div class="form-row">
                         <div class="form-label">{{ lang | t('workspace.edge_edit.elevation') }}</div>
-                        <input type="text" data-edit-commit="" class="form-field" data-attr-value="edgeEdit.elevation"
+                        <input type="text" data-edit-number="" data-edit-commit="" class="form-field" data-attr-value="edgeEdit.elevation"
                                data-event-focus="focus_edge_elevation" data-event-blur="edge_edit_action('elevation')" />
                         <div class="form-unit">m</div>
                         <div class="form-unit">{{ edgeEdit.nodeConnections }}{{ lang | t('workspace.edge_edit.connections_unit') }}</div>

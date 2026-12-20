@@ -166,10 +166,6 @@ void PartAnimationRuntime::Build(
     entries_.clear();
     staticEntries_.clear();
     results_.clear();
-    cachedStaticActive_.clear();
-    cachedAnimActive_.clear();
-    cachedMarkerActive_.clear();
-    cachedActiveGeneration_ = ~uint64_t(0); // 再Build後は必ず再評価させる
 
     steps_.clear();
     markers_.clear();
@@ -229,28 +225,11 @@ bool PartAnimationRuntime::AddAnimationEntry(
     return false;
 }
 
-void PartAnimationRuntime::EnsureActiveCache(const rs::legacy_pi::SwitchResolver& resolve,
-                                             uint64_t generation) {
-    if (generation == cachedActiveGeneration_) return;
-    cachedStaticActive_.resize(staticEntries_.size());
-    for (size_t i = 0; i < staticEntries_.size(); ++i)
-        cachedStaticActive_[i] = rs::legacy_pi::IsTriggerActive(staticEntries_[i].trig, resolve);
-    cachedAnimActive_.resize(entries_.size());
-    for (size_t i = 0; i < entries_.size(); ++i)
-        cachedAnimActive_[i] = rs::legacy_pi::IsTriggerActive(entries_[i].trig, resolve);
-    cachedMarkerActive_.resize(markers_.size());
-    for (size_t i = 0; i < markers_.size(); ++i)
-        cachedMarkerActive_[i] = rs::legacy_pi::IsTriggerActive(markers_[i].trig, resolve);
-    cachedActiveGeneration_ = generation;
-}
-
-void PartAnimationRuntime::CollectActiveTimedTextures(const rs::legacy_pi::SwitchResolver& resolve,
-                                                      uint64_t generation,
+void PartAnimationRuntime::CollectActiveTimedTextures(const rs::legacy_pi::ActiveTriggers& activeTriggers,
                                                       std::vector<std::string>& out) {
     if (entries_.empty()) return;
-    EnsureActiveCache(resolve, generation);
     for (size_t i = 0; i < entries_.size(); ++i) {
-        if (!cachedAnimActive_[i]) continue;
+        if (!activeTriggers(entries_[i].trig)) continue;
         // UV系frame(タイル画像等)・Simple系frame(画像差し替え)のどちらも
         // resolvedTexにテクスチャを持ちうるため区別せず集める。
         for (const std::string& tex : entries_[i].resolvedTex) {
@@ -260,36 +239,23 @@ void PartAnimationRuntime::CollectActiveTimedTextures(const rs::legacy_pi::Switc
 }
 
 void PartAnimationRuntime::CollectTimedTexturesForResolver(
-    const rs::legacy_pi::SwitchResolver& resolve, std::vector<std::string>& out) const {
+    const rs::legacy_pi::ActiveTriggers& activeTriggers, std::vector<std::string>& out, bool allCandidates) const {
     for (const AnimationEntry& entry : entries_) {
-        if (!rs::legacy_pi::IsTriggerActive(entry.trig, resolve)) continue;
+        if (!allCandidates && !activeTriggers(entry.trig)) continue;
         for (const std::string& tex : entry.resolvedTex) {
             if (!tex.empty()) out.push_back(tex);
         }
     }
 }
 
-void PartAnimationRuntime::CollectTextureTriggerSwitches(
-    const std::vector<std::string>& candidates, std::set<std::string>& referenced) const {
-    for (const AnimationEntry& entry : entries_) {
-        const bool selectsTexture =
-            std::any_of(entry.resolvedTex.begin(), entry.resolvedTex.end(),
-                        [](const std::string& tex) { return !tex.empty(); });
-        if (!selectsTexture) continue;
-        rs::legacy_pi::AddReferencedSwitches(entry.trig, candidates, referenced);
-    }
-}
-
-void PartAnimationRuntime::CollectStaticUv(const rs::legacy_pi::SwitchResolver& resolve,
-                                           uint64_t generation,
-                                           std::vector<StaticUvResult>& out) {
+void PartAnimationRuntime::CollectStaticUv(const rs::legacy_pi::ActiveTriggers& activeTriggers,
+                                           std::vector<StaticUvResult>& out) const {
     out.clear();
     if (staticEntries_.empty()) return;
-    EnsureActiveCache(resolve, generation);
 
     std::vector<int> materialOrder;
     for (size_t i = 0; i < staticEntries_.size(); ++i) {
-        if (!cachedStaticActive_[i]) continue;
+        if (!activeTriggers(staticEntries_[i].trig)) continue;
         int materialId = staticEntries_[i].materialId;
         size_t oi = out.size();
         bool found = false;
@@ -308,16 +274,9 @@ void PartAnimationRuntime::CollectStaticUv(const rs::legacy_pi::SwitchResolver& 
     }
 }
 
-void PartAnimationRuntime::Update(double clockSeconds, const rs::legacy_pi::SwitchResolver& resolve,
-                                  uint64_t generation) {
+void PartAnimationRuntime::Update(double clockSeconds, const rs::legacy_pi::ActiveTriggers& activeTriggers) {
     results_.clear();
     if (entries_.empty() && staticEntries_.empty()) return;
-
-    // スイッチ値が前回から変わっていなければ(generation不変)、各エントリの
-    // active判定(IsTriggerActive呼び出し)をスキップして前回の結果を使い回す。
-    // 時間経過に伴うUVフレーム送り(下の位相計算/EvalEntry)は generation と
-    // 無関係に毎フレーム必要なため、ここでは「activeかどうか」のみキャッシュする。
-    EnsureActiveCache(resolve, generation);
 
     // 宣言順に1回たどり、materialId ごとに UV とテクスチャの勝者を決める
     // (同じ材質ではあとの宣言が勝つ。規則はヘッダの冒頭コメント)。
@@ -353,12 +312,12 @@ void PartAnimationRuntime::Update(double clockSeconds, const rs::legacy_pi::Swit
     for (const StepRef& step : steps_) {
         if (step.kind == StepKind::Transform) {
             MaterialState& state = touchState(staticEntries_[step.index].materialId);
-            if (cachedStaticActive_[step.index]) {
+            if (activeTriggers(staticEntries_[step.index].trig)) {
                 state.uv = staticEntries_[step.index].uv;
                 state.uvFromAnimation = false;
             }
         } else if (step.kind == StepKind::ChangeTexture) {
-            if (!cachedMarkerActive_[step.index]) continue;
+            if (!activeTriggers(markers_[step.index].trig)) continue;
             MaterialState* state = findState(markers_[step.index].materialId);
             if (state != nullptr) {
                 state->hasAnimationTexture = false;
@@ -368,7 +327,7 @@ void PartAnimationRuntime::Update(double clockSeconds, const rs::legacy_pi::Swit
             const AnimationEntry& entry = entries_[step.index];
             MaterialState& state = touchState(entry.materialId);
             if (entry.hasResolvedTexFrame) state.textureCapable = true;
-            if (!cachedAnimActive_[step.index]) continue;
+            if (!activeTriggers(entries_[step.index].trig)) continue;
             const float phase = (entry.totalSeconds > rs::core::kAnimationCycleEpsS)
                                     ? float(std::fmod(clockSeconds, double(entry.totalSeconds)))
                                     : 0.0f;

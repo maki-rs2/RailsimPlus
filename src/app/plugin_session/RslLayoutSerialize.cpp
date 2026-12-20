@@ -44,10 +44,8 @@ nlohmann::json CarsToJson(const rs::world::SceneRegistry& sceneRegistry) {
     nlohmann::json cars = nlohmann::json::array();
     for (const rs::world::SceneEntity& entity : sceneRegistry.Entities()) {
         if (entity.category == rs::world::SceneEntityCategory::Car && rs::world::IsUserPlacement(entity)) {
-            rs::world::SceneEntity saved = entity;
-            saved.switchOptions = sceneRegistry.SavedSwitchOptions(entity);
             // 車両の Scene は保存しない(読込で、edge を持つ Scene から求める)。
-            cars.push_back(rs::world::CarEntityToJson(saved));
+            cars.push_back(rs::world::CarEntityToJson(entity));
         }
     }
     return cars;
@@ -105,7 +103,6 @@ LayoutSceneCache BuildLiveSceneCache(const rs::editor::Editor& editor,
     for (const rs::world::SceneEntity& entity : sceneRegistry.Entities()) {
         if (entity.category == rs::world::SceneEntityCategory::Scenery && rs::world::IsUserPlacement(entity)) {
             cache.manualScenery.push_back(entity);
-            cache.manualScenery.back().switchOptions = sceneRegistry.SavedSwitchOptions(entity);
         }
     }
     return cache;

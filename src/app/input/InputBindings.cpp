@@ -85,9 +85,16 @@ std::vector<InputBinding> DefaultInputBindings() {
         // どのモードでも・UIが入力を取っていても撮れるようUiコンテキストにする。
         {InputAction::TakeScreenshot, InputContext::Ui, InputKey::F12},
         {InputAction::ToggleUi, InputContext::Ui, InputKey::F11},
+        {InputAction::ToggleFullscreen, InputContext::Ui, InputKey::Enter, false, false, true},
         {InputAction::CameraRollLeft, InputContext::View, InputKey::Q, false, false, false, true},
         {InputAction::CameraRollRight, InputContext::View, InputKey::E, false, false, false, true},
         {InputAction::CameraRollReset, InputContext::View, InputKey::R},
+        // 傾きはカメラ画面の間だけ使うので、それ以外では傾きのキーで向きを回す。カメラ画面ではShift付きで回す
+        // (CameraController::UpdateOrbitKeys)。
+        {InputAction::CameraOrbitLeft, InputContext::View, InputKey::Q, false, true, false, true},
+        {InputAction::CameraOrbitRight, InputContext::View, InputKey::E, false, true, false, true},
+        {InputAction::CameraOrbitUp, InputContext::View, InputKey::UpArrow, false, true, false, true},
+        {InputAction::CameraOrbitDown, InputContext::View, InputKey::DownArrow, false, true, false, true},
     };
 }
 

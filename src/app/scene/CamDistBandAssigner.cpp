@@ -35,8 +35,16 @@ size_t CamDistBandAssigner::AddMember(size_t groupIndex, const float position[3]
     member.position[0] = position[0];
     member.position[1] = position[1];
     member.position[2] = position[2];
-    members_.push_back(member);
     needsUpdate_ = true;
+    // 抜いた枠があれば使い回す(走行中の自動切替で、抜いて入れ直すたびに枠が増えないように)。
+    if (!freeMembers_.empty()) {
+        const size_t index = freeMembers_.back();
+        freeMembers_.pop_back();
+        members_[index] = member;
+        --removedCount_;
+        return index;
+    }
+    members_.push_back(member);
     return members_.size() - 1;
 }
 
@@ -48,9 +56,25 @@ std::string CamDistBandAssigner::MoveMember(size_t memberIndex, const float posi
     return groups_[member.group].variantKeys[static_cast<size_t>(member.assignedVariant)];
 }
 
+std::string CamDistBandAssigner::RemoveMember(size_t memberIndex) {
+    Member& member = members_[memberIndex];
+    if (member.removed) return {};
+    member.removed = true;
+    ++removedCount_;
+    freeMembers_.push_back(memberIndex);
+    if (member.assignedVariant < 0) return {};
+    std::string key = groups_[member.group].variantKeys[static_cast<size_t>(member.assignedVariant)];
+    const auto found = membersByKey_.find(key);
+    if (found != membersByKey_.end()) std::erase(found->second, memberIndex);
+    member.assignedVariant = -1;
+    return key;
+}
+
 void CamDistBandAssigner::Clear() {
     groups_.clear();
     members_.clear();
+    removedCount_ = 0;
+    freeMembers_.clear();
     membersByKey_.clear();
     unionSharedMask_ = 0;
     lastSharedSlot_ = 0;
@@ -81,6 +105,7 @@ std::unordered_set<std::string> CamDistBandAssigner::Update(
 
     std::unordered_set<std::string> changedKeys;
     for (Member& member : members_) {
+        if (member.removed) continue;
         const Group& group = groups_[member.group];
         // _CAMDISTを参照しないグループは位置からバンドを求めない。
         int32_t bandStart = 0;
@@ -104,6 +129,7 @@ std::unordered_set<std::string> CamDistBandAssigner::Update(
         // 所属の一覧は追加順を保って作り直す。
         membersByKey_.clear();
         for (size_t i = 0; i < members_.size(); ++i) {
+            if (members_[i].removed) continue;
             const Group& group = groups_[members_[i].group];
             membersByKey_[group.variantKeys[static_cast<size_t>(members_[i].assignedVariant)]]
                 .push_back(i);

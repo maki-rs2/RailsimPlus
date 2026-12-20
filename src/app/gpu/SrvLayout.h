@@ -15,6 +15,7 @@
 
 #include "GpuContext.h"
 #include "SrvHeapReserver.h"
+#include "../../render/pipeline/MeshDynamicBuffers.h"
 #include "../../render/effects/LensFlarePass.h"
 #include "../../render/effects/LocalLightBuffer.h"
 #include "../../render/particle/ParticlePass.h"
@@ -44,8 +45,8 @@ namespace rs::app {
 constexpr UINT kMaxTextures = 2048;
 // 半透明パスの構造化バッファ SRV（gTriMat/gMats をフレームごとに2枚1組で配置）。
 constexpr UINT kTransBufSrvCount = 2 * 2; // (gTriMat + gMats) × 2 フレーム
-// パーツ単位ワールド行列（gPartWorld）。フレームごとに1枚確保する。
-constexpr UINT kPartWorldSrvCount = kFrameCount; // フレームごとに1枚
+// パーツ行列・個体番号一覧・個体の行番号をフレームごとに隣接する3枚で確保する。
+constexpr UINT kPartWorldSrvCount = rs::render::MeshDynamicBuffers::kPartWorldSrvCount;
 constexpr UINT kInstanceMatOverrideSrvCount = kFrameCount * 2;
 constexpr UINT kMaxParts = 128; // 車両アセンブリの最大パーツ数想定
 

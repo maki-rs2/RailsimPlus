@@ -17,7 +17,7 @@ std::string MakePluginSourceKey(const std::string& folderUtf8, const std::string
     return definitionFile.empty() ? folder : folder + '?' + rs::platform_text::ToAsciiLower(definitionFile);
 }
 
-std::string MakeStaticInstanceKey(const std::string& folderUtf8,
+std::string MakeStaticContentKey(const std::string& folderUtf8,
                                   const std::vector<int32_t>& switchOptions, bool signalModel,
                                   const std::string& definitionFile) {
     // 正規化しないと「スイッチ指定なし」と「全て0を明示」が別キーになり、同一の
@@ -37,8 +37,8 @@ std::string MakeStaticInstanceKey(const std::string& folderUtf8,
     return key;
 }
 
-std::string MakeSlotContentKey(const rs::world::SceneEntity& entity) {
-    return MakeStaticInstanceKey(entity.folderUtf8, entity.switchOptions, /*signalModel=*/false,
+std::string MakeSlotContentKey(const rs::world::SceneEntity& entity, const std::vector<int32_t>& switchOptions) {
+    return MakeStaticContentKey(entity.folderUtf8, switchOptions, /*signalModel=*/false,
                                  entity.definitionFile);
 }
 

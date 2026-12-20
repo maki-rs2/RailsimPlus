@@ -94,24 +94,34 @@ PluginSession* StaticMeshCache::FindRetainedProbeSession(const std::string& fold
     return &idx->second->second;
 }
 
-bool StaticMeshCache::TryGetStaticInstanceMesh(const std::string& folderUtf8,
-                                               const std::vector<int32_t>& switchOptions,
-                                               const rs::render::Mesh** outMesh, bool signalModel, const std::string& definitionFile) {
+bool StaticMeshCache::IsStaticInstanced(const std::string& folderUtf8, const std::vector<int32_t>& switchOptions,
+                                        bool signalModel, const std::string& definitionFile) {
+    const StaticMeshVariantSet* variants = nullptr;
+    return TryGetStaticInstanceVariants(folderUtf8, switchOptions, &variants, signalModel, definitionFile) &&
+           variants->VariantCount() > 0;
+}
+
+bool StaticMeshCache::TryGetStaticInstanceBounds(const std::string& folderUtf8,
+                                                 const std::vector<int32_t>& switchOptions,
+                                                 rs::legacy_plugin::PluginRenderRowBounds* outBounds, bool signalModel,
+                                                 const std::string& definitionFile) {
     const StaticMeshVariantSet* variants = nullptr;
     if (!TryGetStaticInstanceVariants(folderUtf8, switchOptions, &variants, signalModel, definitionFile) ||
-        variants->variants.empty()) {
-        *outMesh = nullptr;
+        variants->VariantCount() == 0)
         return false;
-    }
-    // バリアントが複数あるとき(_CAMDISTか共有状態を参照)は、最初の空でない
-    // バリアントを返す(ピッキングとハイライトの用途)。全部空ならvariants[0]。
-    for (const rs::render::Mesh& mesh : variants->variants) {
-        if (!mesh.Empty()) {
-            *outMesh = &mesh;
-            return true;
-        }
-    }
-    *outMesh = &variants->variants[0];
+    // バリアントが複数あるとき(_CAMDISTか共有状態を参照)は、最初の空でないバリアントの範囲。全部空なら先頭。
+    *outBounds = variants->variantBounds[variants->FirstDrawnVariant().value_or(0)];
+    return true;
+}
+
+bool StaticMeshCache::TryBuildStaticInstanceMesh(const std::string& folderUtf8,
+                                                 const std::vector<int32_t>& switchOptions, rs::render::Mesh* outMesh,
+                                                 bool signalModel, const std::string& definitionFile) {
+    const StaticMeshVariantSet* variants = nullptr;
+    if (!TryGetStaticInstanceVariants(folderUtf8, switchOptions, &variants, signalModel, definitionFile) ||
+        variants->VariantCount() == 0)
+        return false;
+    *outMesh = variants->BuildVariantMesh(variants->FirstDrawnVariant().value_or(0));
     return true;
 }
 
@@ -119,7 +129,7 @@ bool StaticMeshCache::TryGetStaticInstanceVariants(const std::string& folderUtf8
                                                    const std::vector<int32_t>& switchOptions,
                                                    const StaticMeshVariantSet** outVariants, bool signalModel, const std::string& definitionFile) {
     RefreshGeneration();
-    const std::string key = MakePluginMeshKey(MakeStaticInstanceKey(folderUtf8, switchOptions, signalModel, definitionFile));
+    const std::string key = MakePluginMeshKey(MakeStaticContentKey(folderUtf8, switchOptions, signalModel, definitionFile));
     // 信号のモデルには列車の接近も停車も無いので、駅舎の実行時スイッチを常に0とみなす。
     const bool stationRuntimeConstant = signalModel;
     std::unordered_map<std::string, StaticClassification>::iterator it = staticClassCache_.find(key);
@@ -138,7 +148,7 @@ bool StaticMeshCache::TryGetStaticInstanceVariants(const std::string& folderUtf8
             // 埋もれる。累積時間・回数を
             // probeLoadMs_/probeLoadCount_へ貯め、SceneSlotSynchronizer::Syncが
             // TakeProbeLoadMs/TakeProbeLoadCountで取り出して[switchprof]へ合流させる。
-            static const bool kProfileStaticProbe = rs::platform::ReadEnvironmentVariable("RS_PROFILE_LOAD") != nullptr;
+            const bool kProfileStaticProbe = rs::platform::LoadProfileEnabled();
             const std::chrono::steady_clock::time_point tProbe0 = std::chrono::steady_clock::now();
             PluginSession probe;
             const bool cacheHit = ParsedPlugins().LoadInto(probe, PluginSource{folderUtf8, definitionFile});
@@ -255,7 +265,7 @@ const std::vector<rs::legacy_pi::SwitchDef>* StaticMeshCache::TryGetSwitchDefs(
         if (cls.ok) cls.switches = probe.plugin.def.switches;
         it = switchDefsCache_.emplace(key, std::move(cls)).first;
         // LoadFolder済みのsessionを保持する。これにより同じ配置のスイッチをGUIで
-        // 切り替えるたびにTryGetStaticInstanceMeshがディスク再読込を省ける(スイッチ切替
+        // 切り替えるたびにTryGetStaticInstanceVariantsがディスク再読込を省ける(スイッチ切替
         // ヒッチ対策)。保持数はkMaxRetainedProbeSessionsで
         // 上限があるので、レイアウト規模でセッションが積み上がることはない。
         RetainProbeSession(key, std::move(probe));

@@ -1,4 +1,6 @@
 {
+  "edgePickHalfWidthM": 0.8,
+  "edgePickMinRadiusPx": 8.0,
   "minArcRadiusMeters": 5.0,
   "maxTurnAngleRadians": 3.0543261909900763,
   "minAcceptableLengthMeters": 0.5,

@@ -32,7 +32,11 @@ enum class InputAction {
     TakeScreenshot,
     // UIをすべて隠す・戻す(F11)。
     ToggleUi,
+    // 全画面表示の切り替え(Alt+Enter)。
+    ToggleFullscreen,
     CameraRollLeft, CameraRollRight, CameraRollReset,
+    // 俯瞰カメラの向きを右ドラッグと同じ回り方でキーから変える(左右=yaw、上下=pitch)。
+    CameraOrbitLeft, CameraOrbitRight, CameraOrbitUp, CameraOrbitDown,
 };
 enum class InputKey { W, A, S, D, Z, Y, R, Delete, Escape, UpArrow, DownArrow, Space, F12, LeftArrow, RightArrow,
                       F1, F2, F3, F4, F5, Q, E, F11, X, Enter, BackSpace, Count,

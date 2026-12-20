@@ -45,14 +45,15 @@ public:
     // サイズクラス境界(スロット数)。小さいPierから大きい車両まで収まる粒度。
     // クラスを追加/変更する場合はここだけ触ればよい。
     //
-    // 266 は SceneRenderer 常駐スロットの固定ストライド(kSceneEntitySrvStride =
-    // テクスチャ256 + transBuf 4 + gPartWorld 2 + instanceMatOverride 4)に一致させた
+    // 270 は SceneRenderer 常駐スロットの固定ストライド(kSceneEntitySrvStride =
+    // テクスチャ256 + transBuf 4 + パーツ行列・個体番号一覧・個体の行番号 6 + instanceMatOverride 4)に一致させた
     // 専用クラス。このプールは全スロットが同一のストライドを要求するため、直近上位の
     // 1024へ切り上げると大きく無駄が出て大規模レイアウトでSRV枯渇による非表示が
     // 発生することがある。ぴったりのクラスを設けることでディスクリプタ消費を抑えたまま
     // スロット数を確保する。App.h 側に static_assert があるため、
     // ストライドを変更する際はここも合わせること。
-    static constexpr std::array<uint32_t, 7> kSizeClasses = {16, 64, 256, 266,
+    // 526 は、全候補の画像を先読みする列車のバッチが共通の256枠を超えたときの512枠+付属の枠。
+    static constexpr std::array<uint32_t, 8> kSizeClasses = {16, 64, 256, 270, 526,
                                                              1024, 4096, 16384};
 
 private:

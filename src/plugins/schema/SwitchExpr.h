@@ -13,6 +13,8 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -22,11 +24,20 @@ namespace rs::legacy_pi {
 // 未知の名前は 0 を返す実装を推奨（呼び出し側の責務）。
 using SwitchResolver = std::function<int32_t(const std::string&)>;
 
+namespace switch_expr_detail { struct ExprNode; }
+struct CompiledSwitchExpr {
+    std::shared_ptr<const switch_expr_detail::ExprNode> root;
+    std::string error;
+};
+CompiledSwitchExpr CompileSwitchExpr(const std::string& expr,
+                                    const std::function<int(const std::string&)>& indexOf);
+
 struct ExprResult {
     int32_t     value = 0;
     bool        ok = false;
     std::string error;
 };
+ExprResult EvalSwitchExpr(const CompiledSwitchExpr& expr, std::span<const int32_t> values);
 
 // PiBlock::label に格納された不透明条件式文字列を評価する。
 // 構文エラー時は ok=false を返し value=0（RailSim II は寛容なので呼び出し側は
@@ -67,5 +78,7 @@ bool ExprReferencesSwitch(const std::string& expr, const std::string& switchName
 // expr が参照するスイッチ名を、out にまだ無いものだけ足す。パースできない式は、参照先を
 // 特定できないので false を返す(out は変えない)。
 bool CollectSwitchRefs(const std::string& expr, std::vector<std::string>& out);
+// コンパイル済みの式の木から、参照するスイッチ名を同じように足す(式を改めてパースしない)。
+void CollectSwitchRefs(const CompiledSwitchExpr& expr, std::vector<std::string>& out);
 
 } // namespace rs::legacy_pi

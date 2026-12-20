@@ -3,6 +3,7 @@
 #include "ViewContext.h"
 #include "../../render/RenderPrecision.h"
 #include "ParsedPluginCache.h"
+#include "SlotBatchRow.h"
 
 #include <optional>
 #include <cstring>
@@ -43,23 +44,67 @@ bool ViewFramesUnchanged(const PluginSession& session, const SystemJointFrames& 
 }
 
 // ChangeModelでジオメトリが差し替わったスロット(または未アップロードのスロット)の
-// GPUメッシュを再アップロードする。
-void UploadSceneryGeometryIfNeeded(App& app, SceneSlotPool::Slot& slot, size_t slotIndex) {
-    PluginSession& session = slot.session;
-    if (slot.sceneryGpuMeshUploadFailed || !(slot.sceneryGeometryDirty || !slot.hasGpuMesh)) return;
-    if (session.plugin.assemblyMesh.vertices.empty() ||
-        session.plugin.assemblyMesh.indices.empty()) {
+// GPUメッシュを再アップロードする。上げ直したら真を返す。
+bool UploadSceneryGeometryIfNeeded(App& app, SceneSlotPool::Slot& slot, size_t slotIndex,
+                                   const rs::legacy_plugin::PluginRenderRow* row) {
+    if (slot.sceneryGpuMeshUploadFailed || !(slot.sceneryGeometryDirty || !slot.hasGpuMesh)) return false;
+    if (SlotDrawsNothing(slot.session, row)) {
         slot.sceneryGpuMeshUploadFailed = true;
-        return;
+        return false;
     }
-    const std::string geometryKey = MakePluginGeometryKey(slot.residency.contentKey, session);
-    if (app.UploadSceneMeshToGpu(static_cast<UINT>(slotIndex), geometryKey,
-                                 session.SceneUploadMesh())) {
-        slot.hasGpuMesh = true;
+    if (UploadSlotMesh(app, slot, slotIndex, row)) {
         slot.sceneryGeometryDirty = false;
-    } else {
-        slot.sceneryGpuMeshUploadFailed = true;
+        return true;
     }
+    slot.sceneryGpuMeshUploadFailed = true;
+    return false;
+}
+
+// スロットの MeshPipeline で描く個体の、姿勢・材質・アニメを書く。バッチで描いていた個体が戻ってきた
+// 最初のフレーム(と、メッシュを上げ直したフレーム)は、パイプラインに前の内容が無いので、すべて書き直す。
+// 時間で動くアニメを持つなら真を返す。row は EnsureSlotRow の結果。
+bool DrawSceneryBySlot(App& app, SceneSlotPool::Slot& slot, size_t slotIndex,
+                       const rs::legacy_plugin::PluginRenderRow* row) {
+    SceneSlotPool::ScenerySlotDraw& draw = slot.sceneryDraw;
+    PluginSession& session = slot.session;
+    const UINT gpuSlot = static_cast<UINT>(slotIndex);
+    // 行が何も描かない間は、上げずに隠す。失敗の印を立てないので、行が変われば次のフレームで描ける。
+    if (RowSlotDrawsNothing(slot, row)) {
+        app.SetSceneSlotVisible(gpuSlot, false);
+        draw.drawnBySlot = false;
+        return session.hasTimedAnimation;
+    }
+    // 定義の行から描く組は、行の候補が変わったときも上げ直す(待たない差し替えに任せるので、先に解放しない)。
+    if (RequestSlotMeshIfOutdated(slot, row)) {
+        slot.sceneryGeometryDirty = true;
+        slot.sceneryGpuMeshUploadFailed = false;
+    }
+    const bool uploaded = UploadSceneryGeometryIfNeeded(app, slot, slotIndex, row);
+    const bool rewrite = uploaded || !draw.drawnBySlot;
+    // 上げたメッシュが定義と行から作ったものなら、バッチと同じ評価と、パーツ定義の並びの行列で描く。
+    const std::optional<RowMaterialRoute> route = SlotRowMaterialRoute(slot);
+    app.SetSceneSlotVisible(gpuSlot, true);
+    if (rewrite || draw.pushedPoseRevision != draw.poseRevision) {
+        const std::vector<rs::core::Mat4>& dynamicWorlds = slot.sceneryPick.latestDynamicWorlds;
+        app.SetScenePartWorlds(gpuSlot,
+                               route ? BuildDefinitionPartXforms(session.plugin.def.parts.size(), dynamicWorlds, slot.cachedEntityWorld)
+                                     : BuildAssemblyPartXforms(session, dynamicWorlds, slot.cachedEntityWorld),
+                               slot.residency.generation);
+        if (slot.hasGpuMesh && !slot.sceneryGeometryDirty && session.HasDynamicStretchZy()) {
+            const std::vector<rs::render::MeshVertex> vertices =
+                rs::legacy_plugin::BuildStretchZyDynamicVertices(session.plugin, dynamicWorlds);
+            if (!vertices.empty()) app.SetSceneDynamicVertices(gpuSlot, vertices);
+        }
+        draw.pushedPoseRevision = draw.poseRevision;
+    }
+    draw.drawnBySlot = true;
+    slot.batchedFramesWithMesh = 0;
+    // 材質(スイッチ値が変化したフレームだけ)とアニメの反映は
+    // ApplySessionMaterial と ApplySessionAnimation の順に行う。
+    const SessionMaterialApplication application = ApplySessionMaterial(
+        app, app.ScenePipeline(gpuSlot), session, slot.appliedMaterialSwitchGeneration, rewrite,
+        route ? &*route : nullptr);
+    return ApplySessionAnimation(session, slot.appliedMaterialSwitchGeneration, application);
 }
 
 }
@@ -99,15 +144,17 @@ void SceneSceneryRuntime::UpdateSlotSwitches(SceneSlotPool::Slot& slot, const rs
         }
     }
 
-    // ChangeModel(スイッチ変化によるジオメトリ差し替え)の実行時反映
-    // (Car編成SceneTrainRenderSubmit.cppと同型)。下の不変スキップより前に
-    // スイッチの確定(RefreshSwitchGeneration+UpdateDynamicModels)を行い、ジオメトリ差し替えが
-    // 起きたフレームを必ずpartWorldsDirtyへ拾う(スキップされると
-    // SetScenePartWorlds/GPU再アップロードの両方が飛ばされてしまうため)。
+    // スイッチの確定(RefreshSwitchGeneration+可動部の発動判定)。下の不変スキップより前に行う
+    // (スキップされると、スイッチだけが変わったフレームの発動判定が飛んでしまうため)。
     // スイッチ値が変わりうるのは、上の書き込みと、tickの外(UI操作など)だけ。tickの外の変更は
     // フレームの最後のtickで拾う。使い始めたばかりのスロットは、最初の姿勢計算の前に確定させる。
     const bool switchesMayChange = refreshFrameSwitches || stationSwitchesChanged || slot.partWorldsDirty;
-    if (switchesMayChange && ConfirmSessionSwitches(session)) {
+    if (!switchesMayChange) return;
+    ConfirmSessionSwitches(session);
+    // ChangeModel の組み立ての作り直し(車両のSceneTrainRenderSubmit.cppと同じ)は、組み立てが要る組だけ。
+    // 定義を持つ組の候補の変化は、描く段のRequestSlotMeshIfOutdatedが行の通し番号で拾い、メッシュと姿勢を書き直す。
+    // 行はスイッチの世代で解くので、世代の確定の後に引く。
+    if (UpdateSlotDynamicModels(slot, EnsureSlotRow(slot))) {
         slot.sceneryGeometryDirty = true;
         slot.sceneryGpuMeshUploadFailed = false;
         slot.partWorldsDirty = true;
@@ -200,13 +247,6 @@ void SceneSceneryRuntime::Tick(App& app, rs::world::SceneRegistry& registry, rs:
             UpdatePlatformParentDeltas(*activeGraph, e->guid, session.plugin.def, dynamicWorlds, entityWorld);
         }
 
-        // ChangeModelでジオメトリが差し替わったスロットは、パーツ行列を送る前に
-        // GPUメッシュを再アップロードする(Car側SceneTrainRenderSubmit.cpp:169-192と
-        // 同型。同一フレーム内でメッシュとパーツ行列が矛盾しないよう先に行う)。
-        {
-            const ScopedPhase<SceneryTickPhase> geometryPhase(phases, SceneryTickPhase::Geometry);
-            UploadSceneryGeometryIfNeeded(app, slot, i);
-        }
         {
             const ScopedPhase<SceneryTickPhase> pickPhase(phases, SceneryTickPhase::PickBox);
             slot.sceneryPick.latestDynamicWorlds = dynamicWorlds;
@@ -214,15 +254,9 @@ void SceneSceneryRuntime::Tick(App& app, rs::world::SceneRegistry& registry, rs:
             slot.sceneryPick.sceneryPickAabbCached = false;
         }
 
-        {
-            const ScopedPhase<SceneryTickPhase> uploadPhase(phases, SceneryTickPhase::Upload);
-            app.SetScenePartWorlds(static_cast<UINT>(i), pose.partXforms, slot.residency.generation);
-            if (slot.hasGpuMesh && !slot.sceneryGeometryDirty && session.HasDynamicStretchZy()) {
-                const std::vector<rs::render::MeshVertex> vertices =
-                    rs::legacy_plugin::BuildStretchZyDynamicVertices(session.plugin, dynamicWorlds);
-                if (!vertices.empty()) app.SetSceneDynamicVertices(static_cast<UINT>(i), vertices);
-            }
-        }
+        // GPUへは書かない。描く段(UpdateAnimations)が、バッチかスロットのどちらで描くかを決めて、
+        // 版が進んでいれば姿勢を書く(1フレームに複数回走るtickごとには書かない)。
+        ++slot.sceneryDraw.poseRevision;
         slot.partWorldsDirty = false;
         slot.cachedEntityWorld = entityWorld;
         slot.cachedViewFrames = view.worldFrames;
@@ -232,18 +266,33 @@ void SceneSceneryRuntime::Tick(App& app, rs::world::SceneRegistry& registry, rs:
 }
 void SceneSceneryRuntime::UpdateAnimations(App& app, std::vector<SceneSlotPool::Slot>& slots) {
     size_t animatedCount = 0;
+    size_t releasedMeshCount = 0;
+    batching_.BeginFrame(slots.size());
     for (size_t i = 0; i < slots.size(); ++i) {
         if (!slots[i].used || slots[i].isTrainCar) continue;
         SceneSlotPool::Slot& slot = slots[i];
-
-        // 材質(スイッチ値が変化したフレームだけ)とアニメの反映は
-        // ApplySessionMaterial と ApplySessionAnimation の順に行う。
-        const SessionMaterialApplication application = ApplySessionMaterial(
-            app, app.ScenePipeline(static_cast<UINT>(i)), slot.session,
-            slot.appliedMaterialSwitchGeneration, /*force=*/false);
-        if (ApplySessionAnimation(slot.session, slot.appliedMaterialSwitchGeneration, application))
-            ++animatedCount;
+        const UINT gpuSlot = static_cast<UINT>(i);
+        batching_.CountSlot(slot.sceneryPick.hasLatestPose);
+        // 姿勢をまだ一度も計算していない個体は、単位行列で原点に出さないよう、描かない。
+        if (!slot.sceneryPick.hasLatestPose) {
+            app.SetSceneSlotVisible(gpuSlot, false);
+            slot.sceneryDraw.drawnBySlot = false;
+            continue;
+        }
+        if (!batching_.TryAddInstance(app, i, slot).has_value()) {
+            // バッチで描く間は、スロットの MeshPipeline にも GPU のメッシュにも触れない。
+            // 戻ってから一定フレーム経ったら、使われないメッシュを解放する(GPUの完了は待たない)。
+            if (ReleaseIdleBatchedSlotMesh(app, slot, i)) ++releasedMeshCount;
+            app.SetSceneSlotVisible(gpuSlot, false);
+            slot.sceneryDraw.drawnBySlot = false;
+            if (slot.session.hasTimedAnimation) ++animatedCount;
+            continue;
+        }
+        if (DrawSceneryBySlot(app, slot, i, EnsureSlotRow(slot))) ++animatedCount;
     }
+    batching_.EndFrame(app, slots);
+    if (releasedMeshCount > 0)
+        spdlog::info("[scene] バッチへ戻った情景のスロットのメッシュを解放しました: {}件", releasedMeshCount);
     if (animatedCount != lastAnimatedSlotCount_) { lastAnimatedSlotCount_ = animatedCount; spdlog::info("[scene] 時間駆動アニメのスロット: {}", animatedCount); }
 }
 } // namespace rs::app

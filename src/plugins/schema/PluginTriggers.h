@@ -10,26 +10,38 @@
 
 namespace rs::legacy_pi {
 
+// def が持つ全部の発動条件を fn(size_t group, const TriggerInfo&) へ渡す。group は、
+// 同じパーツの発動条件(パーツの外のものは同じ一覧の発動条件)で同じ番号になる。
+template <typename Definition, typename Fn>
+void ForEachTriggerInGroups(Definition& def, Fn&& fn) {
+    size_t group = 0;
+    for (auto& part : def.parts) {
+        for (auto& value : part.customizers) fn(group, value.trig);
+        for (auto& value : part.changeModels) fn(group, value.trig);
+        for (auto& value : part.changeMaterials) fn(group, value.trig);
+        for (auto& step : part.textureSteps) fn(group, step.Trig());
+        for (auto& value : part.changeAlphas) fn(group, value.trig);
+        for (auto& value : part.envMaps) fn(group, value.trig);
+        for (auto& value : part.bumpMaps) fn(group, value.trig);
+        for (auto& value : part.alphaZeroTests) fn(group, value.trig);
+        for (auto& value : part.transparents) fn(group, value.trig);
+        for (auto& value : part.noCastShadows) fn(group, value.trig);
+        for (auto& value : part.noReceiveShadows) fn(group, value.trig);
+        ++group;
+    }
+    for (auto& sound : def.soundEffects) fn(group, sound.trig);
+    ++group;
+    for (auto& headlight : def.headlights) fn(group, headlight.trig);
+    ++group;
+    for (auto& particle : def.particles) fn(group, particle.trig);
+    ++group;
+    for (auto& effector : def.railEffectors) fn(group, effector.trig);
+}
+
 // def が持つ全部の発動条件を fn(const TriggerInfo&) へ渡す。
 template <typename Fn>
 void ForEachTrigger(const PluginDefinition& def, Fn&& fn) {
-    for (const ModelPart& part : def.parts) {
-        for (const StaticCustomizer& value : part.customizers) fn(value.trig);
-        for (const ChangeModelRef& value : part.changeModels) fn(value.trig);
-        for (const ChangeMaterialCustomizer& value : part.changeMaterials) fn(value.trig);
-        for (const TextureStep& step : part.textureSteps) fn(step.Trig());
-        for (const ChangeAlphaCustomizer& value : part.changeAlphas) fn(value.trig);
-        for (const MaterialFlagCustomizer& value : part.envMaps) fn(value.trig);
-        for (const MaterialFlagCustomizer& value : part.bumpMaps) fn(value.trig);
-        for (const MaterialFlagCustomizer& value : part.alphaZeroTests) fn(value.trig);
-        for (const MaterialFlagCustomizer& value : part.transparents) fn(value.trig);
-        for (const MaterialFlagCustomizer& value : part.noCastShadows) fn(value.trig);
-        for (const MaterialFlagCustomizer& value : part.noReceiveShadows) fn(value.trig);
-    }
-    for (const SoundEffectRef& sound : def.soundEffects) fn(sound.trig);
-    for (const HeadlightDef& headlight : def.headlights) fn(headlight.trig);
-    for (const ParticleDef& particle : def.particles) fn(particle.trig);
-    for (const RailEffectorDef& effector : def.railEffectors) fn(effector.trig);
+    ForEachTriggerInGroups(def, [&fn](size_t, const TriggerInfo& trig) { fn(trig); });
 }
 
 } // namespace rs::legacy_pi

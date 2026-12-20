@@ -140,10 +140,6 @@ LRESULT CALLBACK MainWindow::WndProcThunk(HWND hwnd, UINT msg, WPARAM wp, LPARAM
 }
 
 LRESULT MainWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-    using input::PointerAction;
-    using input::PointerButton;
-    const bool uiCapturesPointer = inputSource_ != nullptr && !inputSource_->AllowsPointer(input::InputContext::View);
-
     switch (msg) {
     case WM_SETCURSOR:
         if (IsLayingPointerActive() || dragCursorLocked_) {
@@ -216,86 +212,21 @@ LRESULT MainWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         // Alt単独の押し離しでシステムメニューのモードに入ると、ビューポートの入力が
         // 奪われる。Alt+クリック(edge分割)を使うため、キー起因(lParamが0)のものは捨てる。
         // Alt+Spaceのシステムメニュー(lParamにスペース)は残す。
-        if ((wp & 0xFFF0) == SC_KEYMENU && lp == 0) return 0;
+        // Alt+Enter(全画面の切り替え)は、該当するメニューが無いと警告音が鳴るので捨てる。
+        if ((wp & 0xFFF0) == SC_KEYMENU && (lp == 0 || lp == VK_RETURN)) return 0;
+        break;
+    case WM_INPUT:
+        ApplyRawPointerDelta();
         break;
     case WM_LBUTTONDOWN:
     case WM_RBUTTONDOWN:
-    case WM_MBUTTONDOWN: {
-        if (IsLayingPointerActive()) return 0;
-        const PointerButton button = msg == WM_LBUTTONDOWN ? PointerButton::Left :
-                                     msg == WM_RBUTTONDOWN ? PointerButton::Right : PointerButton::Middle;
-        const input::KeyModifiers modifiers{(GetKeyState(VK_CONTROL) & 0x8000) != 0,
-                                             (GetKeyState(VK_SHIFT) & 0x8000) != 0,
-                                             (GetKeyState(VK_MENU) & 0x8000) != 0};
-        if (uiCapturesPointer) return 0;
-        const bool cabinActive = cabinCamera_ != nullptr && cabinCamera_->active;
-        if (button == input::GetPointerBinding(PointerAction::CameraRotate).button &&
-            input::MatchesPointerBinding(PointerAction::CameraRotate, modifiers)) {
-            if (cabinActive) cabinCamera_->OnRightDown(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
-            else camera_->OnRightDown(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
-            SetCapture(hwnd);
-        }
-        if (button == input::GetPointerBinding(PointerAction::CameraHeight).button) {
-            const bool heightHeld = input::MatchesPointerBinding(PointerAction::CameraHeight, modifiers);
-            const bool started = cabinActive
-                ? cabinCamera_->OnLeftDown(GET_X_LPARAM(lp), GET_Y_LPARAM(lp), heightHeld)
-                : camera_->OnLeftDown(GET_X_LPARAM(lp), GET_Y_LPARAM(lp), heightHeld);
-            if (started) SetCapture(hwnd);
-        }
-        // 中ドラッグの基準点の移動は俯瞰カメラだけ。垂直にするキーは高さ調節と同じ。
-        if (!cabinActive && button == input::GetPointerBinding(PointerAction::CameraPan).button) {
-            const bool verticalHeld = input::MatchesPointerBinding(PointerAction::CameraHeight, modifiers);
-            if (camera_->OnMiddleDown(GET_X_LPARAM(lp), GET_Y_LPARAM(lp), verticalHeld)) SetCapture(hwnd);
-        }
-        return 0;
-    }
+    case WM_MBUTTONDOWN:
     case WM_LBUTTONUP:
     case WM_RBUTTONUP:
-    case WM_MBUTTONUP: {
-        const PointerButton button = msg == WM_LBUTTONUP ? PointerButton::Left :
-                                     msg == WM_RBUTTONUP ? PointerButton::Right : PointerButton::Middle;
-        if (button == input::GetPointerBinding(PointerAction::CameraRotate).button) {
-            camera_->OnRightUp();
-            if (cabinCamera_ != nullptr) cabinCamera_->OnRightUp();
-        }
-        if (button == input::GetPointerBinding(PointerAction::CameraHeight).button) {
-            if (cabinCamera_ != nullptr && cabinCamera_->active) cabinCamera_->OnLeftUp();
-            else camera_->OnLeftUp();
-        }
-        if (button == input::GetPointerBinding(PointerAction::CameraPan).button) camera_->OnMiddleUp();
-        // ほかのボタンでドラッグが続いている間は捕捉を外さない(外すと、画面外で離した通知が届かない)。
-        if ((wp & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON)) == 0 && GetCapture() == hwnd) ReleaseCapture();
-        if (!camera_->PointerDragging()) ReleaseDragCursor();
-        return 0;
-    }
+    case WM_MBUTTONUP:
     case WM_MOUSEMOVE:
-        if (IsLayingPointerActive()) return 0;
-        if (cabinCamera_ != nullptr && cabinCamera_->active) {
-            cabinCamera_->OnMouseMove(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
-        } else {
-            const input::KeyModifiers modifiers{(wp & MK_CONTROL) != 0, (wp & MK_SHIFT) != 0, false};
-            const POINT cursor = DragCursorClientPos(lp);
-            camera_->OnMouseMove(cursor.x, cursor.y,
-                                 input::MatchesPointerBinding(PointerAction::CameraDash, modifiers));
-            if (camera_->PointerDragging()) KeepDragCursorAtCenter();
-        }
-        return 0;
     case WM_MOUSEWHEEL:
-        if (!uiCapturesPointer) {
-            const float wheelSteps = float(GET_WHEEL_DELTA_WPARAM(wp)) / WHEEL_DELTA;
-            const input::KeyModifiers modifiers{(GET_KEYSTATE_WPARAM(wp) & MK_CONTROL) != 0,
-                                                 (GET_KEYSTATE_WPARAM(wp) & MK_SHIFT) != 0, false};
-            const bool shiftDown = input::MatchesPointerBinding(PointerAction::CameraFov, modifiers);
-            const bool ctrlDown = input::MatchesPointerBinding(PointerAction::EditorHeight, modifiers);
-            if (ctrlDown && ctrlWheelHandler_ && ctrlWheelHandler_(wheelSteps)) {
-                // 高さ調整が受け取った(カメラのズームへは回さない)。
-            } else if (shiftDown && fovWheelHandler_ && fovWheelHandler_(wheelSteps)) {
-                // ファインダー中は、焦点距離の欄が受け取った。
-            } else {
-                camera_->OnWheel(wheelSteps, shiftDown);
-            }
-        }
-        return 0;
+        return HandlePointerMessage(hwnd, msg, wp, lp);
     case WM_CLOSE:
         ExitLayingArrowMode();
         // 登録があれば閉じずに要求だけ渡す(未保存の警告を出すため)。閉じるときはCloseNow。
@@ -340,6 +271,7 @@ void MainWindow::SyncLayingPointer() {
         SetCursor(nullptr);
         return;
     }
+    ReleaseDragCursor();
     inputRecorder_.SetRelativeMouseActive(true);
     camera_->CancelPointerDrags();
     camera_->middleDragMovesTarget = false;

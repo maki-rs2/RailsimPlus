@@ -2,7 +2,7 @@
 
 #include <utility>
 
-#include "GroupCommonSwitchSync.h"
+#include "SwitchEditService.h"
 #include "SceneSignalAspectSource.h"
 #include "SceneSignalSidecarSource.h"
 #include "SignalBlockAction.h"
@@ -35,36 +35,21 @@ std::optional<rs::world::Guid> SceneEntitySwitchAction::TargetSignalGuid() const
 }
 
 void SceneEntitySwitchAction::SetSwitch(std::size_t index, std::int32_t value) {
-    if (rs::world::GuidIsNil(targetEntityId_)) {
-        return;
+    if (rs::world::GuidIsNil(targetEntityId_)) return;
+    SwitchEditDependencies dependencies;
+    dependencies.registry = &sceneRegistry_;
+    dependencies.signalModels = &sceneRenderer_.SignalModels();
+    dependencies.switchDefs = [this](const std::string& folder) {
+        return sceneRenderer_.TryGetSwitchDefs(folder);
+    };
+    if (editor_ != nullptr) {
+        dependencies.writeSavedSignal = [this](const rs::world::Guid& signal, std::size_t slot, std::int32_t savedValue) {
+            SceneSignalSidecarSource sidecarSource(sceneRenderer_);
+            SceneSignalAspectSource aspectSource(sceneRenderer_);
+            SignalBlockAction(*editor_, sidecarSource, aspectSource).SetSpeedSignalSwitch(signal, slot, savedValue);
+        };
     }
-    const std::optional<rs::world::Guid> signalGuid = TargetSignalGuid();
-    if (signalGuid.has_value()) {
-        SceneSignalSidecarSource sidecarSource(sceneRenderer_);
-        SceneSignalAspectSource aspectSource(sceneRenderer_);
-        SignalBlockAction(*editor_, sidecarSource, aspectSource).SetSpeedSignalSwitch(*signalGuid, index, value);
-        return;
-    }
-    const rs::world::SceneEntity* entity = sceneRegistry_.FindEntity(targetEntityId_);
-    if (entity == nullptr) {
-        return;
-    }
-    const std::vector<rs::legacy_pi::SwitchDef>* switches =
-        sceneRenderer_.TryGetSwitchDefs(entity->folderUtf8);
-    if (switches != nullptr && index < switches->size()) {
-        value = ClampSwitchValue((*switches)[index], value);
-    }
-    sceneRegistry_.SetSwitchOption(targetEntityId_, index, value);
-
-    // 編成(同一trainId)内でGroupCommonを共有する他スイッチへ値を伝播する
-    // (RailSim II 互換)。Car以外・GroupCommon未設定なら何もしない。
-    SceneRenderer& sceneRenderer = sceneRenderer_;
-    PropagateGroupCommonSwitch(
-        sceneRegistry_,
-        [&sceneRenderer](const std::string& folderUtf8) {
-            return sceneRenderer.TryGetSwitchDefs(folderUtf8);
-        },
-        targetEntityId_, index, value);
+    SwitchEditService(std::move(dependencies)).Set(targetEntityId_, SwitchLayer::Saved, index, value);
 }
 
 SceneEntitySwitchViewModel SceneEntitySwitchAction::ViewModel() const {

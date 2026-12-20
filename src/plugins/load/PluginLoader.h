@@ -25,6 +25,9 @@
 
 namespace rs::legacy_plugin {
 
+struct CandidateLayout;
+struct PluginRenderDefinition;
+
 // 表示可能な1モデル部品（定義上のパーツ＋ロード済みメッシュ）
 struct LoadedModel {
     std::string      name;       // 部品ラベル（Body "Bogie1" など）
@@ -61,12 +64,11 @@ struct LoadedModel {
     std::vector<ResolvedChangeTexture> resolvedChangeTextures;
 };
 
-// ChangeModel の実行時動的解決(候補の1つ)。ApplyPbr 適用済み・ModelScale
-// 未焼込みのメッシュを保持する（scale は候補の組み合わせにより実行時に変わり
-// うるため、焼込みは ApplyModelVariant() で表示直前に行う）。
+// ChangeModel の候補。ApplyPbr と候補固有の実効倍率を読込時に適用したメッシュを保持する。
 struct ModelVariant {
     bool                               ok = false; // ファイル読込・メッシュ生成に成功したか
-    rs::render::Mesh                   meshUnscaled;
+    rs::render::Mesh                   mesh;
+    float                              scale = 1.0f; // 焼き込み済みの実効倍率
     std::vector<rs::render::Material>  baseMaterials; // ApplyPbr前の素の値
     std::vector<LoadedModel::ResolvedChangeTexture> resolvedChangeTextures;
 };
@@ -84,10 +86,7 @@ struct PartModelVariants {
 struct PartDynamicModel {
     std::shared_ptr<const PartModelVariants> variants;
     // 現在 lp.models[] に焼き込み済みの候補（-1=baseVariant、i>=0=changeModelVariants[i]）
-    // とそのスケール。ResolveChangeModel() の結果と比較し、差分があれば
-    // ApplyModelVariant() で差し替える（毎フレーム全再構築を避けるための
-    // 「現在表示中」キャッシュ。variantIndex が同じでもスケールだけ別の
-    // アクティブ候補由来で変わりうるため両方を比較対象にする）。
+    // とその実効倍率。候補の添字を比較し、差分があれば ApplyModelVariant() で差し替える。
     int                        currentVariantIndex = -1;
     float                      currentScale = 1.0f;
 };
@@ -129,6 +128,8 @@ struct LoadedPlugin {
     // UpdateDynamicModels() が毎フレーム ResolveChangeModel() と突き合わせ、
     // 差分があれば ApplyModelVariant() で models[]/assemblyMesh を差し替える。
     std::vector<PartDynamicModel> dynamicModels;
+    std::shared_ptr<const CandidateLayout> candidateLayout;
+    std::shared_ptr<const PluginRenderDefinition> renderDefinition;
 
     // def.animations と同じ並び・件数（各要素はさらに animations[i].frames と
     // 同じ並び・件数）。UV アニメのテクスチャ実行時プリロード/バインドに使う。
@@ -198,18 +199,18 @@ float AnimationFrameRateFps(const LoadedPlugin& lp);
 
 // lp.models[] のうち partDefIndex に対応するエントリを、variantIndex
 // （-1=lp.dynamicModels[partDefIndex].baseVariant、i>=0=changeModelVariants[i]）
-// の内容へ scale を焼込んで差し替える。lp.hasAssembly なら RebuildAssembly()
+// の焼き込み済みメッシュへ差し替える。その後 RebuildAssembly()
 // も行う。該当 variant が ok=false（空指定 ChangeModel="" または読込失敗）の
 // 場合はメッシュを空にし meshOk=false としてパーツを非表示にする（RailSim II 準拠）。
 // partDefIndex が対象外/variantIndex が
-// 無効/現在の表示と同一（currentVariantIndexとscale両方一致）の場合は何もせず
+// 無効/現在の表示と同一（currentVariantIndex一致）の場合は何もせず
 // false を返す。呼び出し側(PluginSession)はこの戻り値でGPU再アップロードの
 // 要否を判定する。
-bool ApplyModelVariant(LoadedPlugin& lp, int partDefIndex, int variantIndex, float scale);
+bool ApplyModelVariant(LoadedPlugin& lp, int partDefIndex, int variantIndex);
 
 // ApplyModelVariant から RebuildAssembly を除いたもの。1回の切替で複数のパーツが変わるとき、
 // パーツごとに組立全体を作り直さないように使う。trueを返したら、最後に RebuildAssembly を1回呼ぶ。
-bool SetModelVariantWithoutRebuild(LoadedPlugin& lp, int partDefIndex, int variantIndex, float scale);
+bool SetModelVariantWithoutRebuild(LoadedPlugin& lp, int partDefIndex, int variantIndex);
 
 // lp.models[] から partDefIndex>=0 かつ meshOk なものを集め、StretchZYを末尾に足して
 // assemblyMesh/assemblyPlacements(matBase含む)を再構築する。ApplyModelVariant 等でいずれか

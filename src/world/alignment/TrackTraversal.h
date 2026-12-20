@@ -30,6 +30,9 @@ struct TrackGraph;
 // (弧長 s は剛体変換で変わらない)。それ以外のedgeは EvaluateAtRest と同じ。
 TrackFrame EvaluateAt(const TrackEdge& edge, double s, int direction);
 
+// 休止位置の点へ、親に追従するedgeの現在の剛体差分を適用する。
+rs::core::Vec3 CurrentPosePoint(const TrackEdge& edge, const rs::core::Vec3& restPoint);
+
 // parentDelta を掛けない、spline のままのフレーム。メッシュ・橋脚・架線柱など、
 // 休止位置に固定する対象と、spline 上の位置の探索に使う。
 TrackFrame EvaluateAtRest(const TrackEdge& edge, double s, int direction);

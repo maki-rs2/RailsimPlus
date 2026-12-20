@@ -13,6 +13,7 @@
 #include "../../plugins/load/ModelMeshHelpers.h"
 #include "../../render/resource/RenderTuning.h"
 #include "../../sim/OccupiedNodes.h"
+#include "../plugin_session/PreloadTextureSet.h"
 #include "StaticMeshVariantBake.h"
 #include "StationRailEffects.h"
 #include "../../world/alignment/TrackGraph.h"
@@ -36,7 +37,7 @@ void SceneRenderer::SetPlacementPreview(App& app,
     }
 
     const std::string key =
-        MakePluginMeshKey("S|" + rs::app::MakeStaticInstanceKey(preview->folderUtf8, preview->switchOptions));
+        MakePluginMeshKey("S|" + rs::app::MakeStaticContentKey(preview->folderUtf8, preview->switchOptions));
     if (placementPreviewKey_ != key) {
         SlowSectionLog slow("PlacementPreview(プラグインの切り替え)", 30.0);
         rs::app::GetParsedPluginCache().LoadInto(placementPreviewSession_, preview->folderUtf8);
@@ -45,12 +46,10 @@ void SceneRenderer::SetPlacementPreview(App& app,
             app.SetPlacementPreviewActive(false);
             return;
         }
-        // 置いたあとと同じ規則(スイッチ確定値の焼き込み)を通す。空なら全スイッチ既定0の姿になる。
-        const rs::app::SwitchEvaluationInput bakeInput = placementPreviewSession_.ApplySwitchOptions(preview->switchOptions);
-        placementPreviewSession_.BakeSwitchMaterials(bakeInput);
+        // 置いたあとと同じ規則(スイッチ確定値)で作る。空なら全スイッチ既定0の姿になる。
         // 透明度は描画側(FrameRenderer)が材質αに掛けて決めるので、ここでは材質を変えない。
-        const rs::render::Mesh previewMesh = BakeSessionAssemblyMesh(placementPreviewSession_);
-        if (!app.UploadPlacementPreviewMesh(previewMesh)) {
+        const rs::render::Mesh previewMesh = BuildPreviewMesh(placementPreviewSession_, preview->switchOptions);
+        if (previewMesh.Empty() || !app.UploadPlacementPreviewMesh(previewMesh)) {
             app.SetPlacementPreviewActive(false);
             return;
         }
@@ -133,13 +132,31 @@ void SceneRenderer::SetTrainPlacementPreview(App& app, const std::optional<Train
     trainPreviewShown_ = true;
 }
 
-std::string SceneRenderer::MakeStaticInstanceKey(const std::string& folderUtf8, const std::vector<int32_t>& switchOptions, bool signalModel, const std::string& definitionFile) { return MakePluginMeshKey(rs::app::MakeStaticInstanceKey(folderUtf8, switchOptions, signalModel, definitionFile)); }
-bool SceneRenderer::TryGetStaticInstanceMesh(const std::string& folderUtf8, const std::vector<int32_t>& switchOptions, const rs::render::Mesh** outMesh, bool signalModel, const std::string& definitionFile) { return staticMeshCache_.TryGetStaticInstanceMesh(folderUtf8, switchOptions, outMesh, signalModel, definitionFile); }
+std::string SceneRenderer::MakeStaticInstanceKey(const std::string& folderUtf8, const std::vector<int32_t>& switchOptions, bool signalModel, const std::string& definitionFile) { return MakePluginMeshKey(rs::app::MakeStaticContentKey(folderUtf8, switchOptions, signalModel, definitionFile)); }
+bool SceneRenderer::IsStaticInstanced(const std::string& folderUtf8, const std::vector<int32_t>& switchOptions, bool signalModel, const std::string& definitionFile) { return staticMeshCache_.IsStaticInstanced(folderUtf8, switchOptions, signalModel, definitionFile); }
+bool SceneRenderer::TryGetStaticInstanceBounds(const std::string& folderUtf8, const std::vector<int32_t>& switchOptions, rs::legacy_plugin::PluginRenderRowBounds* outBounds, bool signalModel, const std::string& definitionFile) { return staticMeshCache_.TryGetStaticInstanceBounds(folderUtf8, switchOptions, outBounds, signalModel, definitionFile); }
+bool SceneRenderer::TryBuildStaticInstanceMesh(const std::string& folderUtf8, const std::vector<int32_t>& switchOptions, rs::render::Mesh* outMesh, bool signalModel, const std::string& definitionFile) { return staticMeshCache_.TryBuildStaticInstanceMesh(folderUtf8, switchOptions, outMesh, signalModel, definitionFile); }
 bool SceneRenderer::TryGetStaticInstanceVariants(const std::string& folderUtf8, const std::vector<int32_t>& switchOptions, const StaticMeshVariantSet** outVariants, bool signalModel, const std::string& definitionFile) { return staticMeshCache_.TryGetStaticInstanceVariants(folderUtf8, switchOptions, outVariants, signalModel, definitionFile); }
 bool SceneRenderer::TryGetTrackPluginAssemblyMesh(const std::string& folderUtf8, const rs::render::Mesh** outMesh, ModelLights* outLights) { return staticMeshCache_.TryGetTrackPluginAssemblyMesh(folderUtf8, outMesh, outLights); }
 bool SceneRenderer::TryGetPierAssemblyMesh(const std::string& folderUtf8, float heightM, const rs::render::Mesh** outMesh, ModelLights* outLights) { return staticMeshCache_.TryGetPierAssemblyMesh(folderUtf8, heightM, outMesh, outLights); }
 const std::vector<rs::legacy_pi::SwitchDef>* SceneRenderer::TryGetSwitchDefs(const std::string& folderUtf8) { return staticMeshCache_.TryGetSwitchDefs(folderUtf8); }
 const rs::legacy_pi::sidecar::StationSidecar& SceneRenderer::TryGetStationSidecar(const std::string& folderUtf8) { return staticMeshCache_.TryGetStationSidecar(folderUtf8); }
+namespace {
+
+// 定義のバッチが使うテクスチャ枠の数(材質の画像と、先読みする画像の組)。
+uint32_t CountDefinitionTextureSlots(const rs::legacy_plugin::PluginRenderDefinition& definition) {
+    const PreloadTextureSet preload = CollectPreloadTextures(definition);
+    std::vector<std::array<std::string, 3>> groups = preload.materialTextures;
+    for (const std::string& base : preload.animationTextures) groups.push_back({base, "", ""});
+    return rs::render::CountTextureSlots(definition.mesh.materials, groups);
+}
+} // namespace
+
+StaticDefinitionBatches& SceneRenderer::StaticDefinitions() {
+    // 枠の数え方は、先読みする画像を集める処理に依存するので、ここで渡す(ヘッダに持ち込まない)。
+    staticDefinitions_.SetTextureSlotCounter(&CountDefinitionTextureSlots);
+    return staticDefinitions_;
+}
 void SceneRenderer::ApplyBandedStaticInstances(App& app) {
     const double nowSeconds =
         std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -148,12 +165,16 @@ void SceneRenderer::ApplyBandedStaticInstances(App& app) {
     rs::render::InstanceBatchManager& batches = app.InstanceBatches();
     bandedStaticInstances_.ApplyPending(
         nowSeconds, intervalSeconds, lastSharedSwitches_,
-        [&batches](const std::unordered_set<std::string>& keys) { batches.ClearInstances(keys); },
-        [&batches](const std::string& key, const float world[16]) { batches.AddInstance(key, world); });
+        [this, &batches](const std::unordered_set<std::string>& keys) { staticDefinitions_.ClearInstances(batches, keys); },
+        [this, &batches](const std::string& key, const float world[16]) { staticDefinitions_.AddInstance(batches, key, world); });
     bandedStaticInstances_.ApplyViewFacing(
-        lastViewFrames_, [&batches](const std::string& key, std::span<const rs::render::OrientedInstance> instances) {
-            batches.ReplaceInstances(key, instances);
+        lastViewFrames_,
+        [this, &batches](const std::string& key, std::span<const rs::render::OrientedInstance> instances) {
+            staticDefinitions_.ReplaceInstances(batches, key, instances);
         });
+}
+void SceneRenderer::FlushStaticDefinitionBatches(App& app) {
+    staticDefinitions_.Flush(app.InstanceBatches().DefinitionBatches());
 }
 rs::core::Mat4 SceneRenderer::StaticInstanceDrawWorld(const ScenePickItem& item) {
     const rs::core::Mat4& placement = item.candidate.worldMatrix;
@@ -170,6 +191,9 @@ void SceneRenderer::UpdateBandedStaticInstances(App& app, const float eye[3], fl
     bandedStaticInstances_.SetView(eye, viewerFovYRadians);
     lastSharedSwitches_ = shared;
     lastViewFrames_ = viewFrames;
+    // 全再構築が予算切れで止まっているあいだは控えが空で、積み直すと向きを変える組の個体が全部消える。
+    // 再構築の最後の適用が、控えた値で積み直す。
+    if (staticDefinitions_.FullRebuildInProgress()) return;
     ApplyBandedStaticInstances(app);
 }
 void SceneRenderer::PruneStaticMeshCache(const std::unordered_set<std::string>& liveKeys) { staticMeshCache_.PruneStaticMeshCache(liveKeys); }
@@ -179,6 +203,8 @@ void SceneRenderer::Sync(App& app, const rs::world::SceneRegistry& registry) {
     const bool wasLoading = SyncJobActive() || loadPlacementUploadPending_;
     synchronizer_.Sync(app, registry, staticMeshCache_, externalMeshes_);
     if (wasLoading || SyncJobActive()) loadEmissiveJobTarget_ = rs::legacy_plugin::EmissiveClusterJobsPosted();
+    // 読込中は個体を積まないので、準備したバッチを使われていないものとして捨てないようにする。
+    app.TrainInstanceBatches().HoldPruning(LoadSettling());
 }
 void SceneRenderer::Tick(App& app, rs::world::SceneRegistry& registry, const std::function<rs::world::TrackGraph*(size_t)>& graphForScene, const rs::world::WarpLinkTable& warpTable, size_t activeSceneIndex, double dt, double nowAbsSeconds, uint64_t activeGraphRevision, const rs::world::GameClock& clock, const rs::world::SolarState& sun, double latitudeDeg, double nightThresholdSin, TrainId cabinViewTrainId, const ViewContext& view, bool refreshFrameSwitches) {
     std::vector<Slot>& slots = Slots();
@@ -214,13 +240,16 @@ PluginSession* SceneRenderer::FindSessionByEntityId(const rs::world::Guid& entit
     Slot* slot = FindSlotForEntity(entityId);
     return slot != nullptr && slot->session.plugin.ok ? &slot->session : nullptr;
 }
-void SceneRenderer::UpdateSceneAnimations(App& app) { sceneryRuntime_.UpdateAnimations(app, Slots()); }
+void SceneRenderer::UpdateSceneAnimations(App& app) {
+    if (!synchronizer_.PreparingBatches()) sceneryRuntime_.UpdateAnimations(app, Slots());
+}
 void SceneRenderer::SubmitTrainRenderSnapshot(App& app, const rs::world::TrackGraph& activeGraph,
                                                 const ViewContext& view, const rs::world::GameClock& clock,
                                                 const rs::world::SolarState& sun, double latitudeDeg,
                                                 double nightThresholdSin,
                                                 const WheelSoundFrame& wheelFrame,
                                                 std::vector<rs::sim::WheelSoundEvent>& wheelEvents) {
+    if (synchronizer_.PreparingBatches()) return;
     trainController_.SubmitRenderSnapshot(app, activeGraph, view, clock, sun, latitudeDeg,
                                             nightThresholdSin, Slots(),
                                             wheelFrame, wheelEvents, &trackingTargets_);
@@ -242,6 +271,13 @@ double SceneRenderer::GroupMaxVelocityKmh(const rs::world::SceneRegistry& regist
     }
     return 0.0;
 }
+bool SceneRenderer::GroupHasUnresolvedCars(const rs::world::SceneRegistry& registry, TrainId id) const {
+    for (const TrainGroupSnapshot& group : CollectTrainGroups(registry, Slots(), synchronizer_.SlotPool(), 0)) {
+        if (group.trainId == id) return group.hasUnresolvedCars;
+    }
+    return false;
+}
+
 double SceneRenderer::GroupCurrentSpeedKmh(TrainId id) const { return trainController_.GroupCurrentSpeedKmh(id); }
 rs::sim::TrainRuntime& SceneRenderer::TrainRuntime() { return trainController_.Runtime(); }
 const rs::sim::TrainRuntime& SceneRenderer::TrainRuntime() const { return trainController_.Runtime(); }

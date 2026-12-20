@@ -198,7 +198,7 @@ bool FrameRenderer::UploadMeshToGpu(GpuContext& gpu, const rs::render::Mesh& mes
     uploadFinished.wait();
     gpu.WaitForGpu();
     keepAlive_.clear();
-    if (rs::platform::ReadEnvironmentVariable("RS_PROFILE_LOAD") != nullptr) {
+    if (rs::platform::LoadProfileEnabled()) {
         ProfClock::time_point tEnd = ProfClock::now();
         double totalMs = std::chrono::duration<double, std::milli>(tEnd - t0).count();
         double recordMs = std::chrono::duration<double, std::milli>(tRec1 - tRec0).count();

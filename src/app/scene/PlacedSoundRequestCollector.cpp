@@ -27,7 +27,7 @@ void AppendSessionSoundRequests(const PluginSession& session, std::size_t index,
                                 std::vector<rs::sim::PlacedSoundRequest>& out) {
     // If/ApplySwitch条件から外れたSoundEffectはrequestsへ含めない(=次のSync()で
     // 自動的に停止する。専用のpause APIは使わない設計、PlacedSoundSourcePool参照)。
-    const rs::legacy_pi::SwitchResolver switchResolver = session.Resolver();
+    const rs::legacy_pi::ActiveTriggers& switchResolver = session.ActiveSwitchTriggers();
 
     const std::size_t count =
         std::min(session.soundEffectAttachments.size(), session.soundEffectStates.size());
@@ -50,7 +50,7 @@ void AppendSessionSoundRequests(const PluginSession& session, std::size_t index,
     }
     for (std::size_t attachmentIndex = 0; attachmentIndex < count; ++attachmentIndex) {
         const SoundEffectAttachment& attachment = session.soundEffectAttachments[attachmentIndex];
-        const bool triggerActive = rs::legacy_pi::IsTriggerActive(attachment.trig, switchResolver);
+        const bool triggerActive = switchResolver(attachment.trig);
         if (dumpThisFrame) {
             const SoundEffectRuntimeState& dumpState = session.soundEffectStates[attachmentIndex];
             spdlog::info(

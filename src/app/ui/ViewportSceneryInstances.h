@@ -13,7 +13,10 @@
 #include <vector>
 
 #include "../../render/mesh/Mesh.h"
+#include "../../world/scene/SceneEntity.h"
 #include "../../world/scene/SceneRegistry.h"
+#include "../scene/SceneRenderer.h"
+#include "../scene/StaticMeshVariantSet.h"
 #include "EditorViewport.h"
 #include "../scene/TrackLightSources.h"
 
@@ -48,20 +51,44 @@ int AddSceneryInstances(const EditorViewportContext& ctx,
 
 // スイッチ値だけが変わった個体について、旧キーと新キーのバッチだけを積み直す
 // (RebuildDiscretePlacementInstancesの全再構築を避ける)。changesは
-// SceneRegistry::TakePendingSwitchChanges()の結果に、SignalModelSet::TakePendingSwitchChanges()の
-// 結果を足したもの(個体はどちらからでも引く)。
+// SceneRegistry::TakePendingSwitchChanges()の結果(信号モデルの変更も含む。
+// 個体はレジストリと信号モデルのどちらからでも引く)。
 // 次のどれかに当たったら何もせずfalseを返す(呼び出し側は全再構築へ戻す):
-// 個体が見つからない/Sceneryでない・孤立Pier/旧キーか新キーがバリアント管理の対象
-// (NeedsMembers)/バリアントが1個でない。
+// 個体が見つからない/Sceneryでない・孤立Pier/バリアント管理の対象(NeedsMembers)の組が
+// 定義単位で描く組でない/バリアント管理の対象でない組のバリアントが1個でない。
+// 帯を持つ組・向きを変える組は、個体を帯の管理から抜いて新しい組のグループへ入れ直す。
 // 静的化の判定を通らない(スロット経路の)キーはバッチを持たないので、全再構築と同じく対象外として扱う。
 bool ApplySwitchChangesToSceneryInstances(
     const EditorViewportContext& ctx,
     const std::vector<rs::world::SceneRegistry::SwitchChange>& changes);
 
-// 位置が変わった個体について、そのバッチだけを積み直す。カメラ・光の方を向く個体は、バリアント管理の中の
-// 行列を差し替える。戻り値の意味は ApplySwitchChangesToSceneryInstances と同じ。
+// 位置が変わった個体について、そのバッチだけを積み直す。帯を持つ個体とカメラ・光の方を向く個体は、
+// バリアント管理の中の位置と行列を差し替える。戻り値の意味は ApplySwitchChangesToSceneryInstances と同じ。
 bool ApplyPlacementChangesToSceneryInstances(
     const EditorViewportContext& ctx,
     const std::vector<rs::world::SceneRegistry::PlacementChange>& changes);
+
+// --- 全再構築(ViewportSceneryInstances.cpp)と差分更新(ViewportSceneryInstanceDiff.cpp)が共通で使う部品 ---
+
+// 孤立Pier(PierLinkに紐付かないPier)か。真なら outEntry に登録情報を返す。
+bool IsOrphanPier(const EditorViewportContext& ctx, const rs::world::SceneEntity& entity,
+                  const TrackPluginEntry*& outEntry);
+
+// 静的バッチで描く個体の灯具と自己発光の面を、一覧(StaticHeadlightRoster)へ入れ直す。
+void UpdateHeadlightRoster(const EditorViewportContext& ctx, const rs::world::SceneEntity& entity);
+
+// 非バリアント切り替えのSceneryを、解決済みのバッチキーへ1配置として積む。
+void AddStaticSceneryInstance(const EditorViewportContext& ctx, const rs::world::SceneEntity& entity,
+                              const std::string& batchKey);
+
+// 描画対象のScenery系エンティティ全件。SceneRegistryの個体に加え、信号プラグインのモデル
+// (SignalModelSet。SceneRegistryには入れない)も同じ経路で扱う。
+template <typename Fn>
+void ForEachDrawnEntity(const EditorViewportContext& ctx, Fn&& fn) {
+    for (const rs::world::SceneEntity& entity : ctx.sceneRegistry.Entities()) {
+        if (rs::world::MayUseStaticInstancing(entity)) fn(entity); // 一時的な配置物はスロット側だけで描く
+    }
+    for (const rs::world::SceneEntity& entity : ctx.sceneRenderer.SignalModels().Entities()) fn(entity);
+}
 
 } // namespace rs::app

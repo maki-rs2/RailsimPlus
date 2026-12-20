@@ -73,7 +73,8 @@ void RmlUiSceneryYawStepView::OnCommit(Rml::Event& event) {
     }
     // Enter・blur: 数として読めたときだけ、範囲へ丸めて反映する。最後は今の値の表示に戻す。
     float value = 0.0f;
-    if (ParseFloatText(control->GetValue(), value)) *stepDeg_ = SceneryYawAction::ClampStepDeg(value);
+    if (control->GetValue() != CurrentText() && ParseFloatText(control->GetValue(), value))
+        *stepDeg_ = SceneryYawAction::ClampStepDeg(value);
     ResetText(*control);
 }
 

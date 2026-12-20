@@ -80,7 +80,6 @@ bool PartMoverRuntime::ItemSettled(const rs::legacy_pi::StaticCustomizer& item,
 
 void PartMoverRuntime::Build(const rs::legacy_pi::ModelPart& part) {
     groups_.clear();
-    groupGates_.clear();
     trackingMoves_.clear();
     trackingRotations_.clear();
     active_.clear();
@@ -88,7 +87,6 @@ void PartMoverRuntime::Build(const rs::legacy_pi::ModelPart& part) {
     itemEases_.clear();
     pendingItems_.clear();
     localDirty_ = true;
-    cachedGeneration_ = ~uint64_t(0); // 再Build後は必ず再評価させる
     // 下の早期returnで抜ける場合(グループ0件)もここを通る。前回Build時の
     // false が残ると、0グループの runtime は Update() を呼ばれないまま
     // Settled() が永久に false を返し、呼び出し側のスキップが働かなくなる。
@@ -123,8 +121,6 @@ void PartMoverRuntime::Build(const rs::legacy_pi::ModelPart& part) {
     }
 
     active_.assign(groups_.size(), false);
-    groupGates_.assign(groups_.size(), rs::legacy_pi::SwitchDependencyGate{});
-    for (size_t i = 0; i < groups_.size(); ++i) groupGates_[i].AddTrigger(groups_[i].trig);
     itemStates_.assign(groups_.size(), {});
     itemEases_.assign(groups_.size(), {});
     for (size_t i = 0; i < groups_.size(); ++i) {
@@ -185,8 +181,7 @@ bool PartMoverRuntime::HasTimeDrivenItems() const {
 
 void PartMoverRuntime::SetGroupActive(size_t groupIdx, bool active) {
     if (groupIdx >= groups_.size()) return;
-    // 外から目標状態を変えたグループは、次に世代が進んだとき、参照する値が同じでも判定し直す。
-    groupGates_[groupIdx].Invalidate();
+    // 外から変えた状態は、次の UpdateActivation で発動条件の結果と見比べて戻る。
     ApplyGroupActive(groupIdx, active);
 }
 
@@ -211,19 +206,9 @@ void PartMoverRuntime::ApplyGroupActive(size_t groupIdx, bool active) {
     localDirty_ = true;
 }
 
-void PartMoverRuntime::UpdateActivation(const rs::legacy_pi::SwitchResolver& resolve,
-                                        uint64_t generation) {
-    // スイッチ値が前回から変わっていなければ(generation不変)、active_[]は
-    // 前回判定のままで正しいため判定自体を丸ごとスキップする。
-    if (generation == cachedGeneration_) return;
-    cachedGeneration_ = generation;
-
-    // active 判定は共有関数 IsTriggerActive に一本化（chain の全ステップを
-    // AND評価。SwitchCase の Default は TriggerStep::declaredCaseValues
-    // 単体で完結するため、他グループを横断スキャンする2段階判定は不要）。
+void PartMoverRuntime::UpdateActivation(const rs::legacy_pi::ActiveTriggers& activeTriggers) {
     for (size_t i = 0; i < groups_.size(); ++i) {
-        if (!groupGates_[i].Changed(resolve)) continue;
-        bool active = rs::legacy_pi::IsTriggerActive(groups_[i].trig, resolve);
+        bool active = activeTriggers(groups_[i].trig);
         // エッジトリガ: 実際に状態が変化したときのみ SetGroupActive を呼ぶ。
         // 毎フレーム呼ぶと delayRemaining が preDelay に戻り続けて遅延が
         // 永久に消化されず（phase が進まず）可動部が動かなくなるため。

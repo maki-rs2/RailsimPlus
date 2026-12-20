@@ -2,7 +2,7 @@
 // MaterialRuntime.h - ChangeTexture/ChangeMaterial の実行時反映
 //
 // 描画非依存。ModelPart の ChangeTexture / changeMaterials（パース済み・条件
-// 付き含む全候補）を発動文脈ごとに保持し、毎フレーム SwitchResolver で active
+// 付き含む全候補）を発動文脈ごとに保持し、発動条件の集合から番号で active
 // 判定→宣言順に「最後に active だったもの勝ち(last active wins)」で
 // マテリアルへ上書きする。非active時はベース状態（Build時に渡された .x 素の
 // マテリアル値）へ戻す。
@@ -13,9 +13,12 @@
 //
 #pragma once
 
+#include "../../schema/SwitchProgram.h"
+
 #include <array>
 #include <cstdint>
 #include <set>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -30,11 +33,30 @@ struct ModelPart;
 
 namespace rs::legacy_plugin {
 
+class PartAnimationRuntime;
+
+// 実行時に評価し直すため、焼き込まない ChangeTexture の範囲。システムスイッチを参照する指定は
+// いつも対象で、それに加えて次を対象にする。
+struct RuntimeTextureSwitches {
+    // 対象にするスイッチ名(運行情報のラベルなど)。
+    std::vector<std::string> labels;
+    // 真なら、スイッチ・変数を1つでも参照する指定を全部対象にする。ダイヤの手順は任意の名前の値を
+    // 上書きするので、宣言したスイッチ名だけでは取りこぼす。
+    bool anySwitch = false;
+
+    bool Covers(const rs::legacy_pi::TriggerSwitchRefs& refs) const {
+        return anySwitch ? refs.ReferencesAny() : refs.ReferencesAnyOf(labels);
+    }
+};
+
 // 1件の ChangeTexture 候補（テクスチャ側）
 struct MaterialTexEntry {
     int materialId = 0;
     std::string base, normal, pbr;
     rs::legacy_pi::TriggerInfo trig;
+    // trig が参照するスイッチ名と、システムスイッチを参照するか(Build で1回だけ求める)。
+    rs::legacy_pi::TriggerSwitchRefs refs;
+    bool referencesSystemSwitch = false;
 };
 
 // 1件の ChangeMaterial 候補（色/材質側）
@@ -108,49 +130,31 @@ public:
 
     bool HasDynamicMaterialChanges() const { return !Empty(); }
 
-    // resolver で各エントリの active を判定し、宣言順「最後の active 勝ち」で
-    // 全マテリアルの適用結果を返す（非 active なマテリアルはベース値のまま）。
-    // active 判定は rs::legacy_pi::IsTriggerActive（trig.chain の全ステップを
-    // AND評価。ネストした If/ApplySwitch にも対応）を使う。
-    // generation は PluginSession::switchGeneration(スイッチ値が変化した
-    // フレームだけ進む世代カウンタ)。前回呼び出しと同じ generation なら
-    // customizer 全件の再評価をスキップしキャッシュ済み結果をそのまま返す
-    // (スイッチが変わっていないのに毎フレーム全 ChangeTexture/ChangeMaterial/
-    // ChangeAlpha を評価し直すコストを無くす。ChangeTextureが数百件あるプラグインでは
-    // 毎フレームの評価が重さの一因になる)。
-    std::vector<MaterialApplyResult> Apply(const rs::legacy_pi::SwitchResolver& resolve,
-                                           uint64_t generation, float dayAlpha = 1.0f) const;
-    // Apply と同じ結果を、コピーせずにキャッシュの参照で返す。参照は、このランタイムの次の Apply・ApplyCached・
-    // Build・Rebase の呼び出しまで有効。
-    const std::vector<MaterialApplyResult>& ApplyCached(const rs::legacy_pi::SwitchResolver& resolve,
+    // 成立した条件を番号で引き、宣言順で最後の指定を適用する。
+    std::vector<MaterialApplyResult> Apply(const rs::legacy_pi::ActiveTriggers& activeTriggers, float dayAlpha = 1.0f) const;
+    // 動いている個体用。generation(スイッチ値か昼夜の度合いが変わったときだけ進む世代)が前回と同じなら、
+    // 計算し直さずに前回の結果を返す。ChangeTexture が数百件あるプラグインでは、結果の配列を毎フレーム
+    // 作り直すのが重いため。仮の値で評価する側(焼き込みなど)は Apply を使う。参照は、このランタイムの次の
+    // ApplyCached・Build・Rebase の呼び出しまで有効。
+    const std::vector<MaterialApplyResult>& ApplyCached(const rs::legacy_pi::ActiveTriggers& activeTriggers,
                                                         uint64_t generation, float dayAlpha = 1.0f) const;
-
     // Apply() と同じ「最後の active 勝ち」で、テクスチャの上書きだけを材質ごとに返す。
-    // ただし発動条件(trig)が excludedSwitches のどれかを参照する ChangeTexture は、
+    // ただし発動条件(trig)がシステムスイッチか、runtimeSwitches の対象のスイッチを参照する ChangeTexture は、
     // 候補に含めない(実行時に値が変わるスイッチへ依存する指定を、読込時の値で確定させないため)。
     // 除外した結果どれも active でない材質は hasTextureOverride が偽(上書きなし)。
     // 戻り値は材質数と同じ長さで、color はベース値のまま(色は Apply() の結果を使う)。
-    // Apply() の世代キャッシュは使わず、書き換えもしない。
     std::vector<MaterialApplyResult> ResolveTextureOverridesExcludingSwitches(
-        const rs::legacy_pi::SwitchResolver& resolve,
-        const std::vector<std::string>& excludedSwitches) const;
+        const rs::legacy_pi::ActiveTriggers& activeTriggers,
+        const RuntimeTextureSwitches& runtimeSwitches) const;
 
-    // resolve の下で active な ChangeTexture エントリの解決済みパス
+    // activeTriggers の下で active な ChangeTexture エントリの解決済みパス
     // (base/normal/pbr の3つ組)を out へ追加する(重複除去は呼び出し側の責務)。
     // 事前ロード用。Apply()と違い勝者選定を行わず、activeな候補を全て挙げる
     // (実行時にどれが勝つかはスイッチ値次第なので、先読みは候補全部が要る)。
-    // キャッシュ(cachedGeneration_)は使わない: 呼び出し側が仮定のスイッチ値を
-    // 差し込んだresolveで複数回評価するため。
     void CollectTextureCandidatesForResolver(
-        const rs::legacy_pi::SwitchResolver& resolve,
-        std::vector<std::array<std::string, 3>>& out) const;
+        const rs::legacy_pi::ActiveTriggers& activeTriggers,
+        std::vector<std::array<std::string, 3>>& out, bool allCandidates = false) const;
 
-    // candidates のうち、ChangeTexture の発動条件(trig.chain)が参照しているスイッチ名を
-    // referenced へ追加する。ChangeModel専用・色専用のスイッチは含めない
-    // (テクスチャ先読みの仮定値の軸を増やしすぎないため)。ChangeTextureの
-    // 対象外のエントリ(baseが空)は見ない。
-    void CollectTextureTriggerSwitches(const std::vector<std::string>& candidates,
-                                       std::set<std::string>& referenced) const;
 
 private:
     // texEntries_ の base/normal/pbr を入れる(Build と Rebase で共通)。resolvedTexPaths の
@@ -158,10 +162,11 @@ private:
     void AssignTexPaths(const rs::legacy_pi::ModelPart& part,
                         const std::vector<std::array<std::string, 3>>& resolvedTexPaths);
 
-    // 宣言順に active な ChangeTexture を out の材質へ書く(最後の active 勝ち)。excludedSwitches が
-    // nullptr でなければ、それを参照する条件のエントリは飛ばす。Apply と除外つきの解決で共通。
-    void ApplyTextureEntries(const rs::legacy_pi::SwitchResolver& resolve,
-                             const std::vector<std::string>* excludedSwitches,
+    // 宣言順に active な ChangeTexture を out の材質へ書く(最後の active 勝ち)。runtimeSwitches が
+    // nullptr でなければ、システムスイッチか対象のスイッチを参照する条件のエントリは飛ばす。
+    // Apply と除外つきの解決で共通。
+    void ApplyTextureEntries(const rs::legacy_pi::ActiveTriggers& activeTriggers,
+                             const RuntimeTextureSwitches* runtimeSwitches,
                              std::vector<MaterialApplyResult>& out) const;
 
     std::vector<MaterialTexEntry>   texEntries_;
@@ -178,9 +183,15 @@ private:
     bool partCastShadow_ = true; // パーツの CastShadow(no なら全材質が影を落とさない)
     bool hasConditionalFlags_ = false; // 上の指定に発動条件つきが1件でもあるか
     std::vector<rs::render::Material> baseMaterials_;
-
     mutable std::vector<MaterialApplyResult> cachedResults_;
     mutable uint64_t cachedGeneration_ = ~uint64_t(0);
+
 };
+
+// 焼き込みと定義単位の評価で、同じ材質反映規則を使う。
+void ResolvePartMaterials(const PartMaterialRuntime& material, const PartAnimationRuntime& animation,
+                         const rs::legacy_pi::ActiveTriggers& active, float dayAlpha,
+                         bool runtimeEvaluated, const RuntimeTextureSwitches& runtimeTextureSwitches,
+                         std::span<rs::render::Material> materials);
 
 } // namespace rs::legacy_plugin

@@ -6,6 +6,7 @@
 #include "OverlayLineTuning.h"
 #include "ViewportOverlayGeometry.h"
 #include "../../editor/tool/Editor.h"
+#include "../../world/alignment/TrackTraversal.h"
 #include "../workspace/DiaCardCandidates.h"
 
 namespace rs::app {
@@ -27,7 +28,8 @@ void DrawEdgeList(const EditorViewportContext& ctx, const std::vector<rs::world:
         std::vector<rs::core::Vec3> points;
         points.reserve(edge.spline.size());
         // 区間の強調と同じく、レール頭の高さへ持ち上げて描く。
-        for (const rs::world::TrackNodeSample& sample : edge.spline) points.push_back(sample.pos + sample.up * edge.railTopLift);
+        for (const rs::world::TrackNodeSample& sample : edge.spline)
+            points.push_back(rs::world::CurrentPosePoint(edge, sample.pos + sample.up * edge.railTopLift));
         ctx.app.DebugDrawList().AddPolyline(points.data(), points.size(), false, style);
     }
 }

@@ -97,8 +97,15 @@ LinkSelection SelectNextRealLink(const TrackGraph& graph, const TrackNode& node,
     return selection;
 }
 
+rs::core::Vec3 CurrentPosePoint(const TrackEdge& edge, const rs::core::Vec3& restPoint) {
+    if (!IsParentDrivenEdge(edge) || edge.parentDelta.IsIdentity()) return restPoint;
+    const rs::core::DVec3 point = ApplyToPoint(edge.parentDelta, {restPoint.x, restPoint.y, restPoint.z});
+    return rs::core::Vec3(static_cast<float>(point.x), static_cast<float>(point.y), static_cast<float>(point.z));
+}
+
 TrackFrame EvaluateAt(const TrackEdge& edge, double s, int direction) {
     TrackFrame frame = EvaluateAtRest(edge, s, direction);
+    frame.pos = CurrentPosePoint(edge, frame.pos);
     // 親に追従するedgeだけ、休止姿勢のフレームへ剛体差分を掛ける(弧長 s は変わらない)。
     if (IsParentDrivenEdge(edge) && !edge.parentDelta.IsIdentity()) {
         const auto toVec3 = [](const rs::core::DVec3& v) {
@@ -107,7 +114,6 @@ TrackFrame EvaluateAt(const TrackEdge& edge, double s, int direction) {
         const auto toD = [](const rs::core::Vec3& v) {
             return rs::core::DVec3{v.x, v.y, v.z};
         };
-        frame.pos = toVec3(ApplyToPoint(edge.parentDelta, toD(frame.pos)));
         frame.tangent = toVec3(ApplyToDirection(edge.parentDelta, toD(frame.tangent)));
         frame.up = toVec3(ApplyToDirection(edge.parentDelta, toD(frame.up)));
     }

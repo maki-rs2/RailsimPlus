@@ -61,7 +61,15 @@ std::shared_ptr<GeometryResource> GeometryManager::Acquire(
     std::lock_guard<std::mutex> lock(mutex_);
 
     std::shared_ptr<GeometryResource> resident = cache_.Find(basePath);
-    if (resident) return resident;
+    if (resident) {
+        if ((resident->vertexCount != mesh.vertices.size() || resident->indexCount != mesh.indices.size()) &&
+            sizeWarnings_.insert(basePath).second) {
+            spdlog::warn("[geometry] 共有ジオメトリの大きさが異なります: key={} requestedVertices={} residentVertices={} requestedIndices={} residentIndices={}",
+                         basePath, mesh.vertices.size(), resident->vertexCount,
+                         mesh.indices.size(), resident->indexCount);
+        }
+        return resident;
+    }
 
     if (mesh.vertices.empty() || mesh.indices.empty()) return nullptr;
 

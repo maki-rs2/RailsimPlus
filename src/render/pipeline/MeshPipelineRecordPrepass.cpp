@@ -9,17 +9,19 @@
 namespace rs::render {
 
 ShadowCasterKind MeshPipeline::DepthOnlyKindOf(const SubMesh& submesh, DepthOnlyPass pass,
-                                               bool includeThin) const {
+                                               bool includeThin, bool useGroupClassification) const {
     if (pass != DepthOnlyPass::Shadow) return ClassifyPrepass(submesh);
     const ShadowCasterKind kind = ClassifyShadowCaster(submesh);
-    if (kind == ShadowCasterKind::None || !MaterialCastsShadow(submesh)) return ShadowCasterKind::None;
+    // まとまりの影指定は、そのまとまりの材質で分類済み。アップロード時の材質で上書きしない。
+    if (kind == ShadowCasterKind::None || (!useGroupClassification && !MaterialCastsShadow(submesh)))
+        return ShadowCasterKind::None;
     if (!includeThin && submesh.thinShadow) return ShadowCasterKind::None;
     return kind;
 }
 
 void MeshPipeline::RecordDepthOnlyDraws(const rs::rhi::CommandList& commandList, MeshConstants& base, UINT f,
                                         DepthOnlyPass pass, bool includeThin, UINT instanceCount,
-                                        UINT& cbIndex) {
+                                        UINT& cbIndex, std::span<const SubMesh> submeshes) {
     ID3D12GraphicsCommandList* cmdList = commandList.Native();
     const bool shadow = pass == DepthOnlyPass::Shadow;
     // 使う PSO の組。影は影用(MeshPipelineSharedState の ShadowSolid/ShadowAlphaTest)、プリパスはプリパス用。
@@ -34,8 +36,8 @@ void MeshPipeline::RecordDepthOnlyDraws(const rs::rhi::CommandList& commandList,
     setPso(false);
     SubMesh run;
     bool hasRun = false;
-    for (const SubMesh& submesh : geometry_.Submeshes()) {
-        if (DepthOnlyKindOf(submesh, pass, includeThin) != ShadowCasterKind::Solid) continue;
+    for (const SubMesh& submesh : submeshes) {
+        if (DepthOnlyKindOf(submesh, pass, includeThin, base.useInstanceList != 0) != ShadowCasterKind::Solid) continue;
         if (hasRun && run.indexOffset + run.indexCount == submesh.indexOffset) {
             run.indexCount += submesh.indexCount;
             continue;
@@ -48,8 +50,8 @@ void MeshPipeline::RecordDepthOnlyDraws(const rs::rhi::CommandList& commandList,
     if (hasRun) DrawInstancedSubmesh(cmdList, base, f, run, instanceCount, cbIndex, shadowConstantBuffer_);
 
     bool alphaTestPsoSet = false;
-    for (const SubMesh& submesh : geometry_.Submeshes()) {
-        if (DepthOnlyKindOf(submesh, pass, includeThin) != ShadowCasterKind::AlphaTest) continue;
+    for (const SubMesh& submesh : submeshes) {
+        if (DepthOnlyKindOf(submesh, pass, includeThin, base.useInstanceList != 0) != ShadowCasterKind::AlphaTest) continue;
         if (!alphaTestPsoSet) {
             setPso(true);
             alphaTestPsoSet = true;
@@ -60,21 +62,26 @@ void MeshPipeline::RecordDepthOnlyDraws(const rs::rhi::CommandList& commandList,
 
 void MeshPipeline::RecordPrepassInstancedMultiPart(const rs::rhi::CommandList& commandList,
                                                    const MeshConstants& constants, UINT frameIndex,
-                                                   UINT instanceCount, UINT partsPerInstance) {
+                                                   UINT instanceCount, UINT partsPerInstance, std::span<const MeshDrawGroup> groups) {
     if (geometry_.IndexCount() == 0 || instanceCount == 0 || partsPerInstance == 0) return;
-    const UINT drawCount = CountPrepassDraws(geometry_.Submeshes());
-    if (drawCount == 0) return;
     const UINT f = frameIndex % kFrames;
+    if (!PrepareDrawGroups(f, groups)) return;
+    const DrawGroupCounts kCounts = CountDrawGroups(groups);
+    const UINT drawCount = kCounts.prepass;
+    if (drawCount == 0) return;
     // 影パスと同じ定数バッファを使うが、スロットは影のカスケードぶんの後ろから取る。本編の
     // 定数バッファは同じフレームの後続の描画が書き換えるので、共有するとプリパスが後から書かれた値を読む。
     // 速度パスのスロット(プリパスの後ろ。RecordVelocityInstancedMultiPart)も、ここで一緒に確保する。
-    const UINT firstSlot = CountShadowCasters(geometry_.Submeshes()) * static_cast<UINT>(kMaxShadowCascades);
+    const UINT firstSlot = kCounts.shadow * static_cast<UINT>(kMaxShadowCascades);
     if (!EnsureShadowConstantBuffer(f, firstSlot + 2 * drawCount + kReservedTailSlots)) return;
 
     ID3D12GraphicsCommandList* cmdList = commandList.Native();
     MeshConstants base = BindInstancedMultiPart(cmdList, constants, f, partsPerInstance);
     UINT cbIndex = firstSlot;
-    RecordDepthOnlyDraws(commandList, base, f, DepthOnlyPass::MainPrepass, true, instanceCount, cbIndex);
+    ForEachMeshDrawGroup(groups, instanceCount, geometry_.Submeshes(), base,
+        [&](std::span<const SubMesh> submeshes, UINT count) {
+            RecordDepthOnlyDraws(commandList, base, f, DepthOnlyPass::MainPrepass, true, count, cbIndex, submeshes);
+        });
 }
 
 } // namespace rs::render

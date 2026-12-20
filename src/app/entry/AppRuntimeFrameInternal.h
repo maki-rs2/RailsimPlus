@@ -14,6 +14,7 @@
 
 #include "AppRuntime.h"
 #include "FrameClock.h"
+#include "../action/GameSettingsAction.h"
 #include "../action/PlacementHeightAction.h"
 #include "../action/SceneryYawAction.h"
 #include "../camera/PhotoAutoIso.h"
@@ -177,6 +178,11 @@ struct FrameScratch {
 };
 
 // --- AppRuntimeFrameUi.cpp ---
+
+// ゲーム設定の操作の対象。ゲーム設定の画面とキー操作が同じものを使う。
+GameSettingsRefs MakeGameSettingsRefs(AppRuntimeGlobals& globals, AppRuntimeState& state);
+// 表示のキー操作(UIを隠す・全画面の切り替え)。毎フレーム呼ぶ。
+void HandleDisplayHotkeys(FrameLoopState& loopState);
 
 // 操作の効果音を流す(描画の後に呼ぶ)。
 void RunUiSound(FrameLoopState& loopState);

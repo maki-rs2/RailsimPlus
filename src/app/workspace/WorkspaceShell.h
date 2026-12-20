@@ -54,11 +54,10 @@ enum class OverlayKind {
 };
 inline constexpr std::size_t kOverlayKindCount = magic_enum::enum_count<OverlayKind>();
 
-// Back()(Esc相当)の結果。呼び出し側はDeferredToToolのときだけ編集ツールの
-// 取消を自分で行う(WorkspaceShellはツール状態を持たないため、可否の判断だけを
-// 引数(toolOperationPending)で受け取り、結果を返すだけ)。
+// Back()(Esc相当)の結果。ツール操作と選択の状態は外にあるため、
+// 可否を引数で受け取り、呼び出し側に取り消しや選択解除を委ねる。
 // LeaveCabinViewは、運転台視点をやめる要求。視点の状態はWorkspaceShellの外にあるので、呼び出し側が実際にやめる。
-enum class BackResult { ClosedOverlay, DeferredToTool, LeaveCabinView, ReturnedToSpectate, OpenedMenu, None };
+enum class BackResult { ClosedOverlay, DeferredToTool, DeferredToSelection, LeaveCabinView, ReturnedToSpectate, OpenedMenu, None };
 
 // 左右タブの中身。Panelはモード固有の一覧・設定、PluginBrowserは
 // プラグインブラウザ。開閉・大きさ・重なり順は中身によらず共通。
@@ -176,7 +175,7 @@ public:
     // (OverlayCatalogのclosableByEsc)で、(層, 開いた順)が最大のもの。
     // toolOperationPendingはWorkspaceShellの外(編集ツール)が判断した「取り消せる
     // 操作の途中か」をそのまま渡す。
-    BackResult Back(bool toolOperationPending);
+    BackResult Back(bool toolOperationPending, bool selectionPending = false);
     void SetUiHidden(bool hidden) { uiHidden_ = hidden; }
 
     // 運転台視点中かを知らせる(視点の状態の正典はCabinViewCamera)。毎フレーム呼んでよい。

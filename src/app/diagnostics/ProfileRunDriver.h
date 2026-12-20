@@ -7,6 +7,7 @@
 //
 #pragma once
 
+#include <chrono>
 #include <functional>
 #include <optional>
 #include <string>
@@ -53,6 +54,8 @@ private:
     bool started_ = false;
     // 読み込みを始めてから数えたフレーム数(読込ジョブは次のフレームから動き出すため、直後は待つ)。
     int framesSinceLoad_ = 0;
+    // 読み込みを始めた時刻(読込が落ち着くまでの時間を、ログへ1行出すために使う)。
+    std::chrono::steady_clock::time_point loadStart_;
     // 読込が落ち着いてから数えた助走のフレーム数。
     int warmupFrames_ = 0;
     // 区間に入れたフレーム数(読込から記録するときは、読込が終わってからの分だけ数える)。

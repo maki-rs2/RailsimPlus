@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 
@@ -20,6 +21,12 @@ struct TrainRunInfo {
     Guid lastDepartureStation = NilGuid();
     // 表示専用の停車駅リスト。分岐制御には使用しない。
     std::vector<Guid> stopStations;
+    bool operator==(const TrainRunInfo&) const = default;
+
+    // スイッチの割り当て(BuildRunInfoSwitchAssignment の引数の type 以降)に使う項目。
+    // 割り当てに使う項目を足すときは、ここと BuildRunInfoSwitchAssignment の引数をそろえる。
+    // 比べる側(TrainRunInfoSwitchCache)と割り当てを作る側が、この並びを使う。
+    auto AssignmentFields() const { return std::tie(type, destination, lineName, trainNumber, dutyNumber); }
 };
 
 class TrainRunInfoRegistry {

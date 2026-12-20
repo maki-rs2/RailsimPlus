@@ -37,7 +37,7 @@ namespace rs::legacy_plugin {
 
 std::vector<rs::core::Mat4> UpdatePartMoverLocals(
     const rs::legacy_pi::PluginDefinition& def, std::vector<PartMoverRuntime>& moverRuntimes,
-    const rs::legacy_pi::SwitchResolver& resolve, uint64_t switchGeneration, float dt,
+    const rs::legacy_pi::ActiveTriggers& activeTriggers, float dt,
     float dynamicRotateSpeedScale, double clockSecondsOfDay, bool deferTracking) {
     const std::vector<rs::legacy_pi::ModelPart>& parts = def.parts;
     std::vector<rs::core::Mat4> moverLocals(parts.size(), rs::core::Mat4::Identity());
@@ -50,7 +50,7 @@ std::vector<rs::core::Mat4> UpdatePartMoverLocals(
         // （例: 車体が横倒しに見える。resolveJoint3D の hasUnresolvedJointRef 参照）。
         if (parts[partIndex].hasUnresolvedJointRef) continue;
         PartMoverRuntime& mover = moverRuntimes[partIndex];
-        mover.UpdateActivation(resolve, switchGeneration);
+        mover.UpdateActivation(activeTriggers);
         if (!mover.Settled()) mover.Update(dt, dynamicRotateSpeedScale, clockSecondsOfDay);
         if (deferTracking && mover.HasTrackingMoves()) continue;
         float local[16];
@@ -67,7 +67,7 @@ namespace rs::app {
 std::vector<Mat4> ResolveDynamicPartWorlds(
     const rs::legacy_pi::PluginDefinition& def,
     std::vector<rs::legacy_plugin::PartMoverRuntime>& moverRuntimes,
-    const rs::legacy_pi::SwitchResolver& resolve, uint64_t switchGeneration, float dt,
+    const rs::legacy_pi::ActiveTriggers& activeTriggers, float dt,
     float dynamicRotateSpeedScale, double clockSecondsOfDay,
     const rs::legacy_plugin::TrackingMoveContext* tracking,
     const SystemJointFrames* systemFrames,
@@ -84,7 +84,7 @@ std::vector<Mat4> ResolveDynamicPartWorlds(
     //    関わらず全パーツ対象(非表示アンカーの mover も他パーツへ伝播する
     //    必要があるため)。
     const std::vector<Mat4> animLocal = rs::legacy_plugin::UpdatePartMoverLocals(
-        def, moverRuntimes, resolve, switchGeneration, dt, dynamicRotateSpeedScale, clockSecondsOfDay, true);
+        def, moverRuntimes, activeTriggers, dt, dynamicRotateSpeedScale, clockSecondsOfDay, true);
     const auto composeWorld = [&](size_t index, const Mat4& base) {
         Mat4 local = animLocal[index];
         if (!parts[index].hasUnresolvedJointRef && index < moverRuntimes.size() &&
@@ -170,7 +170,7 @@ std::vector<Mat4> ResolveDynamicPartWorlds(
 std::vector<Mat4> ResolveSettledPartWorlds(
     const rs::legacy_pi::PluginDefinition& def,
     std::vector<rs::legacy_plugin::PartMoverRuntime>& moverRuntimes,
-    const rs::legacy_pi::SwitchResolver& resolve, uint64_t switchGeneration) {
+    const rs::legacy_pi::ActiveTriggers& activeTriggers) {
     // 1ステップで進める時間。Pre/ReverseDelayと位相の所要時間(AnimationTime等)を
     // 1回のUpdateで消化し切れる大きさにする(位相は目標値で打ち止めになる)。
     constexpr float kSettleStepSeconds = 1.0e6f;
@@ -183,7 +183,7 @@ std::vector<Mat4> ResolveSettledPartWorlds(
 
     std::vector<Mat4> world;
     for (int step = 0; step < kMaxSettleSteps; ++step) {
-        world = ResolveDynamicPartWorlds(def, moverRuntimes, resolve, switchGeneration,
+        world = ResolveDynamicPartWorlds(def, moverRuntimes, activeTriggers,
                                          kSettleStepSeconds, 0.0f, 0.0);
         bool allSettled = true;
         for (size_t i = 0; i < partCount && i < moverRuntimes.size(); ++i) {

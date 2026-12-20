@@ -17,6 +17,7 @@
 #include "../../core/LayoutWarning.h"
 
 #include <cstdint>
+#include <memory>
 #include <set>
 #include <string>
 #include <vector>
@@ -36,6 +37,9 @@
 #include "SwitchDef.h"
 
 namespace rs::legacy_pi {
+
+struct SwitchProgram;
+class ActiveTriggers;
 
 // 1 モデル部品（Axle/Body/Object3D/Struct の Main 等）
 struct ModelPart {
@@ -163,18 +167,20 @@ struct ChangeModelResolveResult {
 };
 
 // changeModels を宣言順に走査し、有効な1件（modelFile/modelScale の組）を
-// 解決する。IsTriggerActive で各候補の trig を評価し、**最初にactiveだったもの**を
+// 解決する。発動条件の集合から各候補を引き、最初に成立したものを
 // 採用する（先勝ち。RailSim II の CCustomizerSwitchEntry::GetMesh /
 // CCustomizerSwitchApplier::GetMeshCustomizer が候補を宣言順に見て
 // `if(*asc>=0.0f) return tm;` と即returnする挙動に合わせる。ChangeModel は
 // スケール引数必須＝activeなら必ず asc>=0 になるため、後続候補は評価されない)。
 // これにより `If SW==0 { ChangeModel="",1.0; }` で消してから後続の ApplySwitch で
 // 実モデルを指定する記法が、RailSim II と同様に「消える」側に確定する。
-// resolve に「常に0を返す」関数を渡すと resolveChangeModel()（ロード時、
-// 全スイッチ初期値0）と同じ結果になる（ロード時/実行時のロジック不一致による
-// チラつきを防ぐため、両者はこの関数を共有する）。
+// 読込時も実行時も、同じ集合の引き当て規則を使う。
 ChangeModelResolveResult ResolveChangeModel(const ModelPart& part,
-                                            const SwitchResolver& resolve);
+                                            const ActiveTriggers& active);
+
+// 候補が選ばれたときの ModelScale。候補ごとに1つに決まる(-1=基本モデルは baseModelScale、
+// i>=0 は第2引数があればその値、無ければ baseModelScale)。読込時の焼き込みと ResolveChangeModel が共有する。
+float ChangeModelCandidateScale(const ModelPart& part, int variantIndex);
 
 // Joint3D のシステム予約名かどうか。パース時の基準姿勢と未知参照の判定に使う。
 bool IsSystemJointTargetName(const std::string& name);
@@ -288,6 +294,7 @@ struct PlatformDef {
 };
 
 struct PluginDefinition {
+    std::shared_ptr<const SwitchProgram> switchProgram;
     PluginHeader           header;
     std::vector<SwitchDef> switches;
     std::vector<ModelPart> parts; // 表示対象モデル部品（全種別共通）

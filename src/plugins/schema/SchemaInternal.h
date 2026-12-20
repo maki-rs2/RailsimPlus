@@ -24,8 +24,8 @@ PlatformDef ParsePlatformDef(const PiBlock& node);
 
 // PrimaryAssembly やトップレベル container からパーツを収集し out へ追記する。
 // 各パーツで walkPart（モデル参照/カスタマイザ）+ extractPlacement（配置情報）を行う。
-// effectorLabels: エフェクタ(SoundEffect/Headlight/Particle)のAttachObjectが指すラベルの一覧
-// (collectEffectorsで集めたものから呼び出し側が作って渡す)。モデル無しの位置アンカー
+// effectorLabels: エフェクタ(SoundEffect/Headlight/Particle)のAttachObjectと、StretchZYの
+// JointZYXが指すラベルの一覧(呼び出し側が作って渡す)。モデル無しの位置アンカー
 // （Joint3D同様、参照されているダミー)を誤って捨てないための参照集合に使う。
 void CollectParts(const PiBlock& container, const std::vector<std::string>& effectorLabels,
                    std::vector<rs::core::LayoutWarning>& warnings,

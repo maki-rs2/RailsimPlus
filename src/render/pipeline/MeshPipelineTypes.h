@@ -8,10 +8,14 @@
 //
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstring>
 #include <cstdint>
 #include <memory>
+#include <set>
+#include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -196,6 +200,22 @@ struct PreloadedTexInfo {
 // MeshTexturePool の枠確保と、事前ロード対象の予算計算(PreloadTextureSet)が同じ値を使う。
 inline uint32_t TextureSlotCost(const std::string& normalPath, const std::string& pbrPath) {
     return (normalPath.empty() && pbrPath.empty()) ? 1u : 3u;
+}
+
+// バッチが使うテクスチャ枠数。先頭3枠のダミー表と、(base, normal, orm)の組ごとの枠
+// (MeshTexturePool::GetOrCreateTexGroupと同じ数え方)の合計。材質の画像と、先読みする組を数える。
+inline uint32_t CountTextureSlots(const std::vector<Material>& materials,
+                                  std::span<const std::array<std::string, 3>> preloadGroups = {}) {
+    constexpr uint32_t kDummyTableSlots = 3;
+    std::set<std::array<std::string, 3>> groups;
+    uint32_t slots = kDummyTableSlots;
+    const auto add = [&](const std::array<std::string, 3>& group) {
+        if (group[0].empty() || !groups.insert(group).second) return;
+        slots += TextureSlotCost(group[1], group[2]);
+    };
+    for (const Material& material : materials) add({material.texturePath, material.normalPath, material.ormPath});
+    for (const std::array<std::string, 3>& group : preloadGroups) add(group);
+    return slots;
 }
 
 } // namespace rs::render

@@ -6,15 +6,38 @@
 namespace rs::app {
 
 void SceneSlotPool::InvalidatePlugins() {
-    for (Slot& slot : slots_) {
-        const uint64_t generation = slot.residency.generation + 1;
-        slot = Slot{};
-        slot.residency.generation = generation;
-    }
+    for (Slot& slot : slots_) ResetSlotKeepingGeneration(slot);
     failedEntities_.clear();
     lastKnownCarTemplates_.clear();
     parkedByKey_.clear();
     parkedByFolder_.clear();
+}
+
+void SceneSlotPool::ResetSlotKeepingGeneration(Slot& slot) {
+    const uint64_t generation = slot.residency.generation + 1;
+    slot = Slot{};
+    slot.residency.generation = generation;
+}
+
+void SceneSlotPool::ResetSlotForNewEntity(Slot& slot) {
+    slot.carSnapshot.carVisible = true;
+    // 保管前の姿勢のまま描かない(車両は提出側、情景は描く段が、姿勢が無い個体を隠す)。
+    slot.carSnapshot.carSnapshotValid = false;
+    slot.sceneryPick.hasLatestPose = false;
+    slot.sceneryPick.latestDynamicWorlds.clear();
+    slot.sceneryPick.sceneryPickAabbCached = false;
+    slot.sceneryPick.sceneryPickHasAabb = false;
+    slot.sceneryDraw.pushedPoseRevision = UINT64_MAX;
+    slot.sceneryDraw.drawnBySlot = false;
+    // Tick() の不変スキップを避け、保管前のパーツ配置を引きずらない。
+    slot.partWorldsDirty = true;
+    slot.cachedEntityWorld = rs::core::Mat4::Identity();
+    slot.cachedPlacementRevision = UINT64_MAX;
+    slot.cachedGraphRevision = UINT64_MAX;
+    // 音源・灯具・粒子の位置も保管前のものなので、次の Tick で求め直すまで出さない。
+    slot.session.soundEffectStates.assign(slot.session.soundEffectAttachments.size(), SoundEffectRuntimeState{});
+    slot.session.headlightStates.assign(slot.session.headlightAttachments.size(), HeadlightRuntimeState{});
+    slot.session.particleStates.assign(slot.session.particleAttachments.size(), ParticleRuntimeState{});
 }
 
 std::string SceneSlotPool::MakeParkedIndexKey(rs::world::SceneEntityCategory category,

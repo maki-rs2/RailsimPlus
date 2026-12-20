@@ -41,7 +41,8 @@ void DrawEdge(const EditorViewportContext& ctx, const rs::world::Guid& id, uint3
 
     std::vector<rs::core::Vec3> points;
     points.reserve(it->second.spline.size());
-    for (const rs::world::TrackNodeSample& sample : it->second.spline) points.push_back(sample.pos);
+    for (const rs::world::TrackNodeSample& sample : it->second.spline)
+        points.push_back(rs::world::CurrentPosePoint(it->second, sample.pos));
     const rs::core::DebugStyle style = BlockOverlayStyle(color, thickness);
     ctx.app.DebugDrawList().AddPolyline(points.data(), points.size(), false, style);
 }

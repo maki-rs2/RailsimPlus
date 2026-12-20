@@ -10,6 +10,8 @@
 //
 #pragma once
 
+#include "../../schema/SwitchProgram.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -18,7 +20,6 @@
 
 #include "EaseTable.h"
 #include "TrackingMoveSolve.h"
-#include "../../schema/SwitchDependencyGate.h"
 #include "../../schema/SwitchExpr.h"
 #include "../../../core/Math.h"
 #include "../../schema/PartCustomizerSchema.h"
@@ -88,17 +89,7 @@ public:
     // 継続（途中反転）を許すため無害。
     void SetGroupActive(size_t groupIdx, bool active);
 
-    // 全グループの発動判定を行い SetGroupActive へ反映する（判定は
-    // rs::legacy_pi::IsTriggerActive で trig.chain の全ステップをAND評価する。
-    // ネストした If/ApplySwitch にも対応。エッジトリガ: 実際に状態が変化した
-    // 時だけ SetGroupActive を呼ぶ、詳細は .cpp 参照）。
-    // generation は PluginSession::switchGeneration。前回呼び出しと同じ
-    // generationの間はスイッチ値が変わっていないため判定自体を丸ごとスキップする
-    // (active_[]は前回の判定結果のまま=変化していないので何もしなくて正しい。
-    // Moverが数百グループあるプラグインでは、毎フレームの再評価が
-    // 重さの一因になる)。世代が進んでも、グループごとに条件が参照するスイッチの値が前回と
-    // 同じなら、そのグループは判定し直さない(SwitchDependencyGate)。
-    void UpdateActivation(const rs::legacy_pi::SwitchResolver& resolve, uint64_t generation);
+    void UpdateActivation(const rs::legacy_pi::ActiveTriggers& activeTriggers);
 
     // 全グループ・全 item が「これ以上状態が変化しない」静止状態かを返す。
     // 位相で動く項目は phase==target かつ delayRemaining<=0、架線追従はさらに phase==0、
@@ -163,9 +154,6 @@ private:
     std::vector<bool>              active_;   // グループごとの目標状態
     std::vector<std::vector<MoverItemState>> itemStates_; // groups_[g].items と1:1
     std::vector<std::vector<MoverItemEase>> itemEases_;   // groups_[g].items と1:1
-    uint64_t cachedGeneration_ = ~uint64_t(0);
-    // groups_ と1:1。参照するスイッチの値が変わっていないグループは、世代が進んでも判定し直さない。
-    std::vector<rs::legacy_pi::SwitchDependencyGate> groupGates_;
 
     // 静止していない item の一覧。定義に数千の Case を持つプラグインでも、1回の発動で
     // 動く item はごく一部なので、全 item を毎回走査しない。載っていない item は

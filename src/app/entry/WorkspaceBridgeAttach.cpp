@@ -177,7 +177,7 @@ void AttachFormationViews(rmlui::RmlUiWorkspaceView* const view,
                              services.trainPlacementUi, services.layoutDocument, services.cabinCamera, services.camera, services.localization});
     view->TrainTab().AttachBrowser(services.pluginBrowser);
     view->TrainInfoCard().Attach({services.pluginSelector, services.sceneRegistry, services.sceneRenderer,
-                                  services.trainPlacementUi, services.layoutDocument, services.cabinCamera, services.camera, services.localization});
+                                  services.trainPlacementUi, services.layoutDocument, services.cabinCamera, services.camera, services.localization}, view->Toasts());
     view->CabinHud().Attach({services.pluginSelector, services.sceneRegistry, services.sceneRenderer,
                              services.trainPlacementUi, services.layoutDocument, services.cabinCamera, services.camera, services.localization});
 }

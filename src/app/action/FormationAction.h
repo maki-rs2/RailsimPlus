@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -31,6 +32,8 @@ struct FormationCarViewModel {
     std::string displayName;
     std::string folderUtf8;
     bool reversed = false;
+    // 編成の定義に持たせたスイッチ値。車両の画像の選択に使う。
+    std::vector<int32_t> switchOptions;
 };
 
 struct TrainTagViewModel {
@@ -159,9 +162,10 @@ public:
     void SetGroupTargetSpeedKmh(rs::world::TrainId trainId, float targetKmh);
     // 速度ボタン(後退・停止・前進)の目標速度にする。後退・前進は、その列車の最高速(編成内の車両の最大値)。
     // 最高速が分からない列車(車両が未読込など)は、後退・前進では何も変えない。
-    void SetGroupSpeedPreset(rs::world::TrainId trainId, const workspace::SpeedPreset& preset);
+    // 見つからない車両のため操作できないときだけfalseを返す。停止は常に受け付ける。
+    bool SetGroupSpeedPreset(rs::world::TrainId trainId, const workspace::SpeedPreset& preset);
     // 目標速度を、微調整ボタンのsteps回ぶん(符号つき)動かす。刻みは workspace::StepTargetSpeedKmh、範囲はその列車の最高速。最高速が分からない列車は何もしない。
-    void StepGroupTargetSpeedKmh(rs::world::TrainId trainId, int steps);
+    bool StepGroupTargetSpeedKmh(rs::world::TrainId trainId, int steps);
     void SetGroupStopDistance(rs::world::TrainId trainId, float distanceM);
     void ClearGroupStopTarget(rs::world::TrainId trainId);
     void ForceStopGroup(rs::world::TrainId trainId);

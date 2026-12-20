@@ -42,17 +42,6 @@ public:
     const GpuTexture* BaseTextureAt(uint32_t materialIndex) const {
         return materialIndex < baseTextures_.size() ? &baseTextures_[materialIndex] : nullptr;
     }
-    // UploadMesh 直後のスナップショット(RevertMaterialTexture の戻り先)のうち、
-    // 1マテリアルのテクスチャの割当だけを書き換える。
-    void SetBaseTextureAssignment(uint32_t materialIndex, bool valid, uint32_t texSlotOffset,
-                                  bool hasNormal, bool hasOrm) {
-        if (materialIndex >= baseTextures_.size()) return;
-        GpuTexture& base = baseTextures_[materialIndex];
-        base.valid = valid;
-        base.hasNormal = valid && hasNormal;
-        base.hasOrm = valid && hasOrm;
-        base.texSlotOffset = valid ? texSlotOffset : 0;
-    }
 
 private:
     std::vector<Material> materials_;

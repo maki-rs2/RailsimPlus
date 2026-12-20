@@ -8,6 +8,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 
 #include "PluginLoader.h"
@@ -37,6 +38,8 @@ struct LoadProfile {
     // [profile] ChangeModel全候補を常駐させた場合の上限見積り用。
     // パス(重複排除済み)ごとの頂点数/インデックス数。
     std::map<std::string, std::pair<std::size_t, std::size_t>> variantPathStats;
+    // 全候補が使うテクスチャの組(base/normal/pbr)。重複排除済み。
+    std::set<std::tuple<std::string, std::string, std::string>> variantTextureTriples;
     double animPathMs = 0.0; // アニメ用テクスチャパス解決
     double assemblyMs = 0.0; // 全パーツ合成メッシュの構築
     double appendMs = 0.0;   // レール断面/Interval/Pier の追加読込
@@ -49,6 +52,15 @@ struct LoadProfile {
 
 // [profile] フェーズ別内訳を出力(計測専用。環境変数 RS_PROFILE_LOAD 指定時のみ)。
 void LogLoadProfile(LoadedPlugin& lp, const LoadProfile& prof, double totalMs);
+
+struct CandidateLayoutChecks {
+    size_t checks = 0;
+    size_t mismatches = 0;
+    bool orderDiffers = false;
+};
+
+// 全候補メッシュの選択範囲を、実行時の組立結果とパーツごとに照合する。
+CandidateLayoutChecks CheckCandidateLayout(const LoadedPlugin& plugin);
 
 // 各パーツのモデルを読み PBR を適用
 void LoadPartModels(LoadedPlugin& lp, const std::wstring& baseDir, LoadProfile& prof);

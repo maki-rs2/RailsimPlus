@@ -3,6 +3,8 @@
 namespace rs::world {
 
 struct EditorGeometryTuning {
+    double edgePickHalfWidthM = 0.0; // レール外側まで拾うワールド半幅[m]
+    float edgePickMinRadiusPx = 0.0f; // 遠方でも確保する画面上の半径[px]
     float minArcRadiusMeters = 5.0f; // 円弧敷設を受理する最小半径[m]
     float maxTurnAngleRadians = 3.0543261909900763f; // 受理する最大偏角[rad](175度)
     float minAcceptableLengthMeters = 0.5f; // 敷設curveを受理する最小全長[m]

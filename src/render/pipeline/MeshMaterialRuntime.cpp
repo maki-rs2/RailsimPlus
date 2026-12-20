@@ -58,14 +58,6 @@ void MeshPipeline::RevertMaterialTexture(uint32_t materialIndex) {
                          base->hasOrm);
 }
 
-void MeshPipeline::RebindMaterialBaseTexture(uint32_t materialIndex, bool hasTexture,
-                                             uint32_t texSlotOffset, bool hasNormal,
-                                             bool hasOrm) {
-    materialSet_.SetBaseTextureAssignment(materialIndex, hasTexture, texSlotOffset, hasNormal,
-                                          hasOrm);
-    UpdateMaterialTexture(materialIndex, hasTexture, texSlotOffset, hasNormal, hasOrm);
-}
-
 void MeshPipeline::UpdateMaterialTexture(uint32_t materialIndex, bool hasTexture,
                                          uint32_t texSlotOffset, bool hasNormal,
                                          bool hasOrm) {

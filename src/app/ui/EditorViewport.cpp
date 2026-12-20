@@ -1,13 +1,16 @@
 #include "EditorViewport.h"
 
 #include <cmath>
-#include <iterator>
+
+#include <spdlog/spdlog.h>
 
 #include "../../editor/tool/Editor.h"
+#include "../../platform/EnvironmentVariable.h"
 #include "../../world/scene/SceneRegistry.h"
 #include "../action/EditToolScope.h"
 #include "../action/EdgePropertyAction.h"
 #include "../action/TrackLayingAction.h"
+#include "../action/SwitchEditService.h"
 #include "../gpu/CameraMath.h"
 #include "../plugin_session/PluginSelector.h"
 #include "../plugin_session/RailTieHeights.h"
@@ -85,13 +88,15 @@ void RebuildViewportMeshes(const EditorViewportContext& ctx) {
     if (railDirty) {
         signalModels.Rebuild(gEditor.graph, signalSources);
     } else {
-        signalModels.UpdateAspects(signalSources);
+        const SwitchEditService edits({.registry = &ctx.sceneRegistry, .signalModels = &signalModels});
+        signalModels.UpdateAspects(signalSources,
+            [&edits](const rs::world::Guid& target, std::size_t index, std::int32_t value) {
+                edits.Set(target, SwitchLayer::RunOverride, index, value);
+            });
     }
-    std::vector<rs::world::SceneRegistry::SwitchChange> signalChanges =
-        signalModels.TakePendingSwitchChanges();
     // 前のフレームで止まった離散配置のバッチ登録は、ほかに変更が無ければ集め直さずに続きをやり、
     // 全部載ったフレームで配置を反映する。
-    const bool placementDirty = railDirty || sceneDirty || !signalChanges.empty();
+    const bool placementDirty = railDirty || sceneDirty || ctx.sceneRegistry.HasPendingSwitchChanges();
     if (!placementDirty && ctx.state.placementRebuildPending && !ctx.state.placementUploadSpent) {
         ctx.state.placementUploadSpent = true;
         if (ContinuePlacementUpload(ctx)) {
@@ -111,12 +116,15 @@ void RebuildViewportMeshes(const EditorViewportContext& ctx) {
             ctx.sceneRegistry.TakePendingSwitchChanges();
         const std::vector<rs::world::SceneRegistry::PlacementChange> placementChanges =
             ctx.sceneRegistry.TakePendingPlacementChanges();
-        switchChanges.insert(switchChanges.end(), std::make_move_iterator(signalChanges.begin()),
-                             std::make_move_iterator(signalChanges.end()));
         ctx.lastSceneRegistryRevision = curSceneRegistryRevision;
         ctx.lastSceneStructureRevision = curStructureRevision;
-        if (structureChanged || !ApplySwitchChangesToSceneryInstances(ctx, switchChanges) ||
-            !ApplyPlacementChangesToSceneryInstances(ctx, placementChanges)) {
+        const char* fallbackReason = structureChanged                                                 ? "structure"
+                                     : !ApplySwitchChangesToSceneryInstances(ctx, switchChanges)      ? "switchDiff"
+                                     : !ApplyPlacementChangesToSceneryInstances(ctx, placementChanges) ? "placementDiff"
+                                                                                                      : nullptr;
+        if (fallbackReason != nullptr) {
+            const bool kProfileSwitch = rs::platform::LoadProfileEnabled();
+            if (kProfileSwitch) spdlog::info("[switchprof] fullRebuild reason={}", fallbackReason);
             ctx.state.placementUploadSpent = true;
             ctx.state.placementRebuildPending = !RebuildDiscretePlacementInstances(ctx);
         } else {

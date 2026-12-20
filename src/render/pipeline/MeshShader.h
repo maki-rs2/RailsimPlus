@@ -78,6 +78,8 @@ cbuffer Constants : register(b0) {
     float4 gLocalLightGrid;         // xy=格子の原点(XZ) z=マスの大きさ[m] w=一辺のマス数
     uint4 gLocalLightOcclusion;     // x=深度プリパスの深度のSRV絶対番号(0=遮蔽なし) y=深度の大きさ(幅 | 高さ<<16) z=歩数 | 光源数の上限<<8 w=歩の始まりをずらす種(0=ずらさない)
     float4 gLocalLightOcclusionParams;  // x=たどる距離の上限[m] y=厚み[m] zw=深度の線形化の係数(A, B)
+    uint gInstanceListOffset;
+    uint gUseInstanceList;
 };
 SamplerState gSmp : register(s0);
 SamplerState gSmpPoint : register(s3);
@@ -93,10 +95,24 @@ float4 SampleMaterialTex(Texture2D<float4> tex, float2 uv, bool pointSample) {
 // 1パーツ分のワールド変換。C++ 側 PartXform と float4x4 単位でレイアウト一致。
 struct PartXform { row_major float4x4 world; row_major float4x4 normalMat; };
 StructuredBuffer<PartXform> gPartWorld : register(t0, space3);
+StructuredBuffer<uint> gInstanceList : register(t1, space3);
+// 個体ごとの材質の行番号(gInstanceMatOverrides の「行 × 動的材質」の表の行)。個体番号(解決後)で引く。
+StructuredBuffer<uint> gInstanceRow : register(t2, space3);
+
+uint ResolveInstanceId(uint instanceId) {
+    if (gUseInstanceList != 0u) return gInstanceList[gInstanceListOffset + instanceId];
+    return instanceId;
+}
 
 struct VSIn  { float3 pos : POSITION; float3 nrm : NORMAL; float2 uv : TEXCOORD; uint partIndex : BLENDINDICES; float4 color : COLOR; };
 // color は頂点色(sRGB の値のまま補間する。断面のメッシュだけが白以外を持つ)。
-struct PSIn  { float4 pos : SV_POSITION; float3 wpos : POSITION0; float3 nrm : NORMAL; float2 uv : TEXCOORD; nointerpolation uint instanceId : TEXCOORD1; float4 color : COLOR; };
+// overrideRow は、gInstanceMatOverrides の表で個体が使う行(上書きを使わない描画では個体番号のまま)。
+struct PSIn  { float4 pos : SV_POSITION; float3 wpos : POSITION0; float3 nrm : NORMAL; float2 uv : TEXCOORD; nointerpolation uint overrideRow : TEXCOORD1; float4 color : COLOR; };
+
+// 個体の材質の行。上書きの表を引く描画だけが gInstanceRow を読む(動的材質が無いバッチは表も行番号も持たない)。
+uint ResolveOverrideRow(uint instanceId) {
+    return gUseInstanceMatOverride != 0u ? gInstanceRow[instanceId] : instanceId;
+}
 
 // クリップ空間の位置。深度プリパスと速度パスの深度を一致させるため、両方の頂点シェーダがこの1つの関数を通す。
 float4 ProjectToClip(float4 wpos4) {
@@ -106,13 +122,14 @@ float4 ProjectToClip(float4 wpos4) {
 
 PSIn VSMainInstancedMultiPart(VSIn v, uint instanceId : SV_InstanceID) {
     PSIn o;
+    instanceId = ResolveInstanceId(instanceId);
     PartXform px = gPartWorld[instanceId * gPartsPerInstance + v.partIndex];
     float4 wpos4 = mul(float4(v.pos, 1.0), px.world);
     o.pos = ProjectToClip(wpos4);
     o.wpos = wpos4.xyz;
     o.nrm = normalize(mul(float4(v.nrm, 0.0), px.normalMat).xyz);
     o.uv = v.uv;
-    o.instanceId = instanceId;
+    o.overrideRow = ResolveOverrideRow(instanceId);
     o.color = v.color;
     return o;
 }
@@ -125,11 +142,12 @@ struct VelPSIn {
     float4 prevClipOld : TEXCOORD0;
     float4 prevClipNew : TEXCOORD1;
     float2 uv : TEXCOORD2;
-    nointerpolation uint instanceId : TEXCOORD3;
+    nointerpolation uint overrideRow : TEXCOORD3;
 };
 
 VelPSIn VSMainVelocity(VSIn v, uint instanceId : SV_InstanceID) {
     VelPSIn o;
+    instanceId = ResolveInstanceId(instanceId);
     uint index = instanceId * gPartsPerInstance + v.partIndex;
     PartXform px = gPartWorld[index];
     PartXform pv = gPartWorld[index + gIblFlags.w];
@@ -138,7 +156,7 @@ VelPSIn VSMainVelocity(VSIn v, uint instanceId : SV_InstanceID) {
     o.prevClipNew = mul(wpos4, gPrevViewProj);
     o.prevClipOld = mul(mul(float4(v.pos, 1.0), pv.world), gPrevViewProj);
     o.uv = v.uv;
-    o.instanceId = instanceId;
+    o.overrideRow = ResolveOverrideRow(instanceId);
     bool moving = any(px.world[0] != pv.world[0]) || any(px.world[1] != pv.world[1]) ||
                   any(px.world[2] != pv.world[2]) || any(px.world[3] != pv.world[3]);
     if (!moving) o.pos = float4(0.0, 0.0, 0.0, 0.0);
@@ -221,7 +239,7 @@ float4 PSMain(PSIn i) : SV_TARGET {
     if (useOverride) {
         uint slot = gMaterialToDynamicSlot[gMaterialIndex];
         useOverride = slot != 0xffffffffu;
-        if (useOverride) overrideMat = gInstanceMatOverrides[i.instanceId * gDynamicSlotCount + slot];
+        if (useOverride) overrideMat = gInstanceMatOverrides[i.overrideRow * gDynamicSlotCount + slot];
     }
     float4 diffuse = useOverride ? overrideMat.diffuse : gDiffuse;
     float4 ambient = useOverride ? overrideMat.ambient : gAmbient;
@@ -295,13 +313,13 @@ float4 PSMain(PSIn i) : SV_TARGET {
 
 // cutoutの深度専用パス。カラーRTのWriteMaskはPSO側で0にしているため、
 // SV_TARGETを出力せず、深度を書き込むtexelだけを残す。
-float CutoutDepthMargin(float2 uv, uint instanceId) {
+float CutoutDepthMargin(float2 uv, uint overrideRow) {
     MatData overrideMat;
     bool useOverride = gUseInstanceMatOverride != 0u;
     if (useOverride) {
         uint slot = gMaterialToDynamicSlot[gMaterialIndex];
         useOverride = slot != 0xffffffffu;
-        if (useOverride) overrideMat = gInstanceMatOverrides[instanceId * gDynamicSlotCount + slot];
+        if (useOverride) overrideMat = gInstanceMatOverrides[overrideRow * gDynamicSlotCount + slot];
     }
     float4 diffuse = useOverride ? overrideMat.diffuse : gDiffuse;
     float4 uv0 = useOverride ? overrideMat.uvTransform0 : gUvTransform0;
@@ -319,12 +337,12 @@ float CutoutDepthMargin(float2 uv, uint instanceId) {
 }
 
 void PSMainCutoutDepthOnly(PSIn i) {
-    clip(CutoutDepthMargin(i.uv, i.instanceId));
+    clip(CutoutDepthMargin(i.uv, i.overrideRow));
 }
 
 // 速度パスの穴あき用。深度プリパスと同じ判定で、穴の画素には速度を書かない。
 float2 PSVelocityAlphaTest(VelPSIn i) : SV_Target {
-    clip(CutoutDepthMargin(i.uv, i.instanceId));
+    clip(CutoutDepthMargin(i.uv, i.overrideRow));
     return PSVelocity(i);
 }
 
@@ -351,9 +369,32 @@ StructuredBuffer<uint>    gTriMat : register(t0, space1);
 // 全マテリアル分の定数
 StructuredBuffer<MatData> gMats   : register(t1, space1);
 
+MatData ResolveTransparentMaterial(uint primId, uint overrideRow, bool useOverrides) {
+    uint matIdx = gMaterialIndex;
+    MatData m;
+    if (gUseInstanceList != 0u) {
+        m.diffuse = gDiffuse;
+        m.ambient = gAmbient;
+        m.emissive = gEmissive;
+        m.flags = float4(gUseTexture.yz, gMaterial.y, gUseTexture.w);
+        m.tex = uint4(gTexIndex.x, gUseTexture.x > 0.5, 0, 0);
+        m.specular = gSpecular;
+        m.uvTransform0 = gUvTransform0;
+        m.uvTransform1 = gUvTransform1;
+    } else {
+        matIdx = gTriMat[primId];
+        m = gMats[matIdx];
+    }
+    if (useOverrides && gUseInstanceMatOverride != 0u) {
+        uint slot = gMaterialToDynamicSlot[matIdx];
+        if (slot != 0xffffffffu) m = gInstanceMatOverrides[overrideRow * gDynamicSlotCount + slot];
+    }
+    return m;
+}
+
+
 float4 PSMainTrans(PSIn i, uint primId : SV_PrimitiveID) : SV_TARGET {
-    uint matIdx = gTriMat[primId];
-    MatData m = gMats[matIdx];
+    MatData m = ResolveTransparentMaterial(primId, i.overrideRow, gUseInstanceList != 0u);
 
     uint base = m.tex.x;
     bool useBase   = m.tex.y != 0u;
@@ -415,23 +456,15 @@ float4 PSMainTrans(PSIn i, uint primId : SV_PrimitiveID) : SV_TARGET {
 struct PSOutWBOIT { float4 accum : SV_Target0; float reveal : SV_Target1; };
 
 PSOutWBOIT PSMainTransWBOIT(PSIn i, uint primId : SV_PrimitiveID) {
-    uint matIdx = gTriMat[primId];
-    MatData m = gMats[matIdx];
-    MatData overrideMat;
-    bool useOverride = gUseInstanceMatOverride != 0u;
-    if (useOverride) {
-        uint slot = gMaterialToDynamicSlot[matIdx];
-        useOverride = slot != 0xffffffffu;
-        if (useOverride) overrideMat = gInstanceMatOverrides[i.instanceId * gDynamicSlotCount + slot];
-    }
-    float4 diffuse = useOverride ? overrideMat.diffuse : m.diffuse;
-    float4 ambient = useOverride ? overrideMat.ambient : m.ambient;
-    float4 emissive = useOverride ? overrideMat.emissive : m.emissive;
-    float4 specular = useOverride ? overrideMat.specular : m.specular;
-    float4 uv0 = useOverride ? overrideMat.uvTransform0 : m.uvTransform0;
-    float4 uv1 = useOverride ? overrideMat.uvTransform1 : m.uvTransform1;
-    float4 flags = useOverride ? overrideMat.flags : m.flags;
-    uint4 tex = useOverride ? overrideMat.tex : m.tex;
+    MatData m = ResolveTransparentMaterial(primId, i.overrideRow, true);
+    float4 diffuse = m.diffuse;
+    float4 ambient = m.ambient;
+    float4 emissive = m.emissive;
+    float4 specular = m.specular;
+    float4 uv0 = m.uvTransform0;
+    float4 uv1 = m.uvTransform1;
+    float4 flags = m.flags;
+    uint4 tex = m.tex;
     uint base = tex.x;
     bool useBase = tex.y != 0u;
     bool useNormal = flags.x > 0.5;
@@ -507,7 +540,7 @@ float4 PSMainSolidFade(PSIn i) : SV_TARGET {
     if (useOverride) {
         uint slot = gMaterialToDynamicSlot[gMaterialIndex];
         useOverride = slot != 0xffffffffu;
-        if (useOverride) overrideMat = gInstanceMatOverrides[i.instanceId * gDynamicSlotCount + slot];
+        if (useOverride) overrideMat = gInstanceMatOverrides[i.overrideRow * gDynamicSlotCount + slot];
     }
     float4 diffuse = useOverride ? overrideMat.diffuse : gDiffuse;
     float4 ambient = useOverride ? overrideMat.ambient : gAmbient;

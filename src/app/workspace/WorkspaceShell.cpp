@@ -129,7 +129,7 @@ std::vector<OverlayKind> WorkspaceShell::OpenOverlaysBackToFront() const {
     return open;
 }
 
-BackResult WorkspaceShell::Back(bool toolOperationPending) {
+BackResult WorkspaceShell::Back(bool toolOperationPending, bool selectionPending) {
     BackResult result = BackResult::None;
     input::EscapeHandlers handlers{};
     handlers[EnumIndex(input::EscapeTarget::Overlay)] = [&] {
@@ -145,6 +145,11 @@ BackResult WorkspaceShell::Back(bool toolOperationPending) {
     handlers[EnumIndex(input::EscapeTarget::Tool)] = [&] {
         if (!toolOperationPending) return false;
         result = BackResult::DeferredToTool;
+        return true;
+    };
+    handlers[EnumIndex(input::EscapeTarget::Selection)] = [&] {
+        if (!selectionPending) return false;
+        result = BackResult::DeferredToSelection;
         return true;
     };
     handlers[EnumIndex(input::EscapeTarget::LeaveCabinView)] = [&] {

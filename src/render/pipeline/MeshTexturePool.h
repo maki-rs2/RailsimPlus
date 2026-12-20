@@ -15,6 +15,7 @@
 
 
 #include <cstdint>
+#include <array>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -87,6 +88,10 @@ public:
 
     void ApplyInstanceMaterialTexture(InstanceMatOverride& value, bool hasTexture,
                                       const PreloadedTexInfo& info) const;
+    TextureAlphaStats TextureAlphaFor(const std::string& basePath) const;
+    // 常駐している3つ組の数。登録が進んだかを、安く比べるのに使う。
+    size_t ResidentGroupCount() const { return texPool_.size(); }
+    std::array<std::string, 3> TexturePaths(const MatData& value) const;
 
     // この3つ組がこのパイプラインのテクスチャ枠(maxTextures_)超過で登録できないと
     // 判明済みかどうか。
@@ -125,6 +130,7 @@ public:
     // VRAM を有界化するために明示破棄する。
     void DiscardTexturePool() {
         texPool_.clear();
+        resourceByBase_.clear();
         texBudgetFailed_.clear();
         nextTexSlot_ = 0;
         dummy_.reset();
@@ -144,6 +150,9 @@ private:
     std::shared_ptr<TextureResource> dummy_;
 
     std::unordered_map<TextureCacheKey, PooledTexGroup, TextureCacheKeyHash> texPool_;
+    // ベースのパス → texPool_ の画像(同じパスの3つ組が複数あるときは、先に登録したもの)。TextureAlphaFor が
+    // 全部を比べずに引くための表。texPool_ へ足す・消すときは同じに更新する。
+    std::unordered_map<std::string, std::shared_ptr<TextureResource>> resourceByBase_;
     // maxTextures_ の枠切れで登録できなかった3つ組。nextTexSlot_ は
     // DiscardTexturePool() まで減らないため、一度枠切れしたパスはこのパイプラインでは
     // ずっと登録できない。記録しておかないと、毎フレームの実行時切替が

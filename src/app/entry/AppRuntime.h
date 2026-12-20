@@ -192,8 +192,8 @@ struct AppRuntimeState {
     HeadlightCollector                  headlightCollector;
     rs::sim::ParticleSystem              particleSystem;
     TextureSlotRegistry                 particleTextureSlots{rs::render::kMaxParticleTextures};
-    // render_tuning.json の保存を見つける監視器。Debugビルド(RS_TUNING_HOT_RELOAD)のフレームループが
-    // 最初のフレームで作る。Releaseでは作らない。
+    // render_tuning.json の保存を見つける監視器。即時反映が有効なとき(IsTuningHotReloadEnabled)だけ、
+    // フレームループが最初のフレームで作る。
     std::optional<rs::platform_file::StableFileWatcher> renderTuningWatcher;
 
     explicit AppRuntimeState(std::string forceDefFile) : forceDefFile(std::move(forceDefFile)) {}

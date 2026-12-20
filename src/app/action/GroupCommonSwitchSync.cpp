@@ -19,7 +19,7 @@ void PropagateGroupCommonSwitch(rs::world::SceneRegistry& registry,
 
     const rs::world::TrainId trainId = source->trainId;
 
-    // 反映先を先に確定させてからSetSwitchOptionを呼ぶ(走査中のvector参照を
+    // 反映先を先に確定させてから書き込む(走査中のvector参照を
     // 書き換えの副作用から独立させるため)。
     std::vector<rs::world::Guid> carIds;
     for (const rs::world::SceneEntity& entity : registry.Entities()) {

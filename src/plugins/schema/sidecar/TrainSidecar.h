@@ -24,4 +24,7 @@ struct TrainSidecar {
 // pluginFolder直下のtrain.jsonを読む。ファイルが無い場合は診断を残さない。
 TrainSidecar LoadTrainSidecar(const std::wstring& pluginFolder);
 
+// 運行情報の対応表が書き込むラベル。テクスチャを焼き込まず実行時に評価するために使う。
+std::vector<std::string> CollectTrainRunInfoSwitchLabels(const TrainSidecar& sidecar);
+
 } // namespace rs::legacy_pi::sidecar

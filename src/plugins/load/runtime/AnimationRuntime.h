@@ -23,6 +23,8 @@
 //
 #pragma once
 
+#include "../../schema/SwitchProgram.h"
+
 #include <set>
 #include <string>
 #include <vector>
@@ -141,14 +143,7 @@ public:
     // 現在位相から表示される(RailSim IIのグローバルタイマ挙動に合わせた仕様)。
     // 宣言順に1回たどって材質ごとの勝者を決める(アルゴリズムはUpdateの実装コメント)。
     // 結果は Results() で取得する。
-    // generation は PluginSession::switchGeneration。前回呼び出しと同じ
-    // generationの間は「どのエントリがactiveか」の判定(IsTriggerActive呼び出し)
-    // 自体をスキップし、直前に判定した active/非active をそのまま使い回す
-    // (時間経過に伴うUVフレーム送り=EvalEntryは毎フレーム必要なため、こちらは
-    // 毎フレーム行う。SetAnimation・TextureTransformが数百件ある
-    // プラグインでは、発動判定が重さの一因になる)。
-    void Update(double clockSeconds, const rs::legacy_pi::SwitchResolver& resolve,
-               uint64_t generation);
+    void Update(double clockSeconds, const rs::legacy_pi::ActiveTriggers& activeTriggers);
 
     // materialId ごとの適用結果(宣言順で最初に登場した materialId の順)。
     // 同じ材質では、あとに宣言されたものが勝つ。UVとテクスチャは別々に勝者を持つ:
@@ -164,23 +159,12 @@ public:
     // 1プラグインのDefineAnimationが持つ全フレーム画像は数百〜千枚規模になりうる
     // 一方、スイッチ確定後にactiveになるエントリはごく一部なので、全件を先読みすると
     // テクスチャ枠・VRAM・読込時間のいずれももたなくなる。
-    // 発動判定のキャッシュはUpdate()と共有する(同じgenerationなら再判定しない)。
-    void CollectActiveTimedTextures(const rs::legacy_pi::SwitchResolver& resolve,
-                                    uint64_t generation, std::vector<std::string>& out);
+    void CollectActiveTimedTextures(const rs::legacy_pi::ActiveTriggers& activeTriggers, std::vector<std::string>& out);
 
-    // CollectActiveTimedTexturesの「発動判定キャッシュを使わない」版。呼び出し側が
-    // 実際のスイッチ値とは異なる仮定値(システムスイッチの取りうる値)を差し込んだ
-    // resolveで複数回評価し、その和集合を事前ロード対象にするために使う。
-    // generationキャッシュを共有すると仮定値での判定結果が実フレーム側へ漏れる
-    // ため、こちらは毎回IsTriggerActiveを評価する(読込時のみの経路)。
-    void CollectTimedTexturesForResolver(const rs::legacy_pi::SwitchResolver& resolve,
-                                         std::vector<std::string>& out) const;
+    // 仮定値で評価した発動条件の集合から、先読み用の画像を集める。
+    void CollectTimedTexturesForResolver(const rs::legacy_pi::ActiveTriggers& activeTriggers,
+                                          std::vector<std::string>& out, bool allCandidates = false) const;
 
-    // candidates のうち、テクスチャを選ぶSetAnimation(resolvedTexが非空のエントリ)の
-    // 発動条件が参照しているスイッチ名を referenced へ追加する。UV変換だけのエントリと
-    // texture-transformerは見ない(先読み対象のテクスチャを変えないため)。
-    void CollectTextureTriggerSwitches(const std::vector<std::string>& candidates,
-                                       std::set<std::string>& referenced) const;
 
     // texture-transformer(時間非依存)の active な UV変換だけを materialId
     // ごとに列挙する(同一materialIdは宣言順で最後にactiveなものが勝ち)。
@@ -191,8 +175,8 @@ public:
         int materialId = 0;
         UvTransform uv;
     };
-    void CollectStaticUv(const rs::legacy_pi::SwitchResolver& resolve, uint64_t generation,
-                         std::vector<StaticUvResult>& out);
+    void CollectStaticUv(const rs::legacy_pi::ActiveTriggers& activeTriggers,
+                         std::vector<StaticUvResult>& out) const;
 
 private:
     // 宣言順の1歩。index は kind に応じて staticEntries_ / entries_ / markers_ の添字。
@@ -208,10 +192,6 @@ private:
                            const std::vector<std::vector<std::string>>& resolvedAnimTex,
                            bool haveResolved);
 
-    // staticEntries_/entries_ の発動判定結果を generation 単位でキャッシュする
-    // (Update()とCollectActiveTimedTextures()の共通処理)。
-    void EnsureActiveCache(const rs::legacy_pi::SwitchResolver& resolve, uint64_t generation);
-
     // durationFrames→秒の換算に使う基準フレームレート(Build時に確定)。
     float frameRateFps_ = 30.0f;
     std::vector<AnimationEntry> entries_;
@@ -220,11 +200,6 @@ private:
     std::vector<StepRef> steps_;                // 宣言順
     std::vector<AnimationApplyResult> results_;
 
-    // generation単位でキャッシュする発動判定結果(staticEntries_/entries_と同じ並び)。
-    std::vector<bool> cachedStaticActive_;
-    std::vector<bool> cachedAnimActive_;
-    std::vector<bool> cachedMarkerActive_;
-    uint64_t          cachedActiveGeneration_ = ~uint64_t(0);
 };
 
 } // namespace rs::legacy_plugin

@@ -19,7 +19,7 @@ std::vector<std::array<float, 3>> ResolveSessionEmissive(const SessionMaterialSt
         const rs::legacy_plugin::PartMaterialRuntime& material = runtimes[static_cast<std::size_t>(placement.partDefIndex)];
         if (material.Empty()) continue;
         for (const rs::legacy_plugin::MaterialApplyResult& result :
-             material.ApplyCached(state.resolve, state.switchGeneration, state.dayAlpha)) {
+             material.ApplyCached(*state.activeTriggers, state.switchGeneration, state.dayAlpha)) {
             if (result.materialId < 0) continue;
             const std::size_t index = placement.matBase + static_cast<std::size_t>(result.materialId);
             if (index >= emissive.size()) continue;
@@ -27,6 +27,51 @@ std::vector<std::array<float, 3>> ResolveSessionEmissive(const SessionMaterialSt
         }
     }
     return emissive;
+}
+
+std::vector<std::array<float, 3>> RowEmissiveOfMaterials(const rs::legacy_plugin::PluginRenderDefinition& definition,
+                                                         const rs::legacy_plugin::PluginRenderRow& row) {
+    std::vector<std::array<float, 3>> emissive(definition.mesh.materials.size(), std::array<float, 3>{});
+    for (const rs::legacy_plugin::PluginRenderRow::Part& part : row.parts) {
+        for (std::size_t i = 0; i < part.materials.size() && part.materialFirst + i < emissive.size(); ++i)
+            emissive[part.materialFirst + i] = LitEmissive(part.materials[i]);
+    }
+    return emissive;
+}
+
+void AppendRowEmissiveSources(const rs::legacy_plugin::PluginRenderDefinition& definition,
+                              const rs::legacy_plugin::PluginRenderRow& row,
+                              const std::vector<rs::render::EmissiveCluster>& clusters,
+                              std::span<const rs::core::Mat4> defPartWorlds,
+                              const std::vector<std::uint8_t>* nearClusters, std::vector<EmissiveSource>& out) {
+    AppendEmissiveSources(clusters, RowEmissiveOfMaterials(definition, row),
+                          [&](std::size_t clusterIndex, const rs::render::EmissiveCluster& cluster) -> const rs::core::Mat4* {
+                              if (nearClusters != nullptr && (*nearClusters)[clusterIndex] == 0) return nullptr;
+                              return cluster.partIndex < defPartWorlds.size() ? &defPartWorlds[cluster.partIndex] : nullptr;
+                          },
+                          out);
+}
+
+namespace {
+
+std::array<float, 15> EmissiveSourceKey(const EmissiveSource& source) {
+    return {source.position.x, source.position.y, source.position.z, source.normal.x, source.normal.y,
+            source.normal.z, source.halfU.x, source.halfU.y, source.halfU.z, source.halfV.x, source.halfV.y,
+            source.halfV.z, source.radiance[0], source.radiance[1], source.radiance[2]};
+}
+
+} // namespace
+
+bool SameEmissiveSources(std::vector<EmissiveSource> a, std::vector<EmissiveSource> b) {
+    if (a.size() != b.size()) return false;
+    const auto less = [](const EmissiveSource& x, const EmissiveSource& y) {
+        return EmissiveSourceKey(x) < EmissiveSourceKey(y);
+    };
+    std::sort(a.begin(), a.end(), less);
+    std::sort(b.begin(), b.end(), less);
+    for (std::size_t i = 0; i < a.size(); ++i)
+        if (EmissiveSourceKey(a[i]) != EmissiveSourceKey(b[i])) return false;
+    return true;
 }
 
 EmissiveSource MakeClusterEmissiveSource(const rs::render::EmissiveCluster& cluster, std::uint32_t clusterIndex,

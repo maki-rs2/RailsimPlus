@@ -19,7 +19,6 @@
 
 #include "../../plugins/schema/sidecar/StationSidecar.h"
 #include "../../world/scene/SceneEntity.h"
-#include "../../world/scene/SceneRegistry.h"
 #include "../../world/alignment/Guid.h"
 #include "../../world/alignment/PlatformRoutine.h"
 #include "../../world/alignment/SpeedSignal.h"
@@ -55,16 +54,15 @@ public:
     // 信号モデルの個体のguidは、信号のguidそのもの(再構築しても変わらない)。
 
     // graphのspeedSignalsのうち、pluginFolderUtf8が空でない信号ごとにエンティティを作り直す。
-    // switchOptionsは現示(sources.displayStage)で決めた値で、溜まっているSwitchChangeは捨てる
-    // (呼び出し側は直後に全再構築する前提)。
+    // switchOptionsは現示(sources.displayStage)で決める(呼び出し側は直後に全再構築する前提)。
     void Rebuild(const rs::world::TrackGraph& graph, const SignalModelSources& sources);
 
-    // 現示が前回から変わった信号のswitchOptionsを更新し、SwitchChangeを溜める。
+    // 現示が前回から変わった信号について、値が変わる添字ごとにwriteを呼ぶ(書き込みは窓口が行う)。
     // 表示段が前回と同じ信号は何も計算しない。変わった信号が1つでもあればtrueを返す。
-    bool UpdateAspects(const SignalModelSources& sources);
-
-    // 溜まっているスイッチ変更を取り出して空にする(SceneRegistry::TakePendingSwitchChangesと同じ形)。
-    std::vector<rs::world::SceneRegistry::SwitchChange> TakePendingSwitchChanges();
+    using RunOverrideWriter = std::function<void(const rs::world::Guid&, std::size_t, std::int32_t)>;
+    bool UpdateAspects(const SignalModelSources& sources, const RunOverrideWriter& write);
+    // 書き込み窓口が変更前の値を記録してから呼ぶ。末尾の0は個体の正規化に合わせて落とす。
+    void SetRunOverride(const rs::world::Guid& id, std::size_t index, std::int32_t value);
 
     const std::vector<rs::world::SceneEntity>& Entities() const { return entities_; }
     const rs::world::SceneEntity* FindEntity(const rs::world::Guid& id) const;
@@ -83,7 +81,6 @@ private:
     std::vector<rs::world::SpeedSignal> signals_;
     std::vector<std::optional<int>> lastStages_;
     std::unordered_map<rs::world::Guid, size_t, rs::world::GuidHash> idToIndex_;  // guid -> entities_の添字
-    std::vector<rs::world::SceneRegistry::SwitchChange> pendingChanges_;
 };
 
 } // namespace rs::app

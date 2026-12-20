@@ -122,7 +122,7 @@ public:
     };
     // ピッキング半径の既定値[px]（PickNode/PickEdge/PickEdgeSの既定引数）。
     static constexpr float kDefaultNodePickRadiusPx = 8.0f;
-    static constexpr float kDefaultEdgePickRadiusPx = 8.0f;
+    static float DefaultEdgePickRadiusPx();
     // 敷設のedge上スナップ・Alt+クリック分割とそのマーカーの半径[px]。選択より広めにして、
     // edgeの近くまで寄せれば吸着するようにする。
     static constexpr float kEdgeSnapRadiusPx = 20.0f;
@@ -364,7 +364,7 @@ public:
     // skipCenterlineOnly=trueのとき複線中心線edgeを除外する(実レールと重なるため、実レールだけを選びたい用途で渡す)。
     rs::world::Guid PickEdge(const rs::core::Ray& ray, float screenX, float screenY, const rs::core::Mat4& viewProj,
                              uint32_t width, uint32_t height,
-                             float pxRadius = kDefaultEdgePickRadiusPx,
+                             float pxRadius = DefaultEdgePickRadiusPx(),
                              bool skipCenterlineOnly = false) const;
 
     // スクリーン上の矩形(対角の2点)にかかる実体のレール(複線中心線を除く)のguid。矩形選択用。
@@ -379,7 +379,7 @@ public:
     // 対象にしたい用途ではtrueを渡す。
     rs::world::Guid PickEdgeS(const rs::core::Ray& ray, float screenX, float screenY, const rs::core::Mat4& viewProj,
                               uint32_t width, uint32_t height, double& outS,
-                              float pxRadius = kDefaultEdgePickRadiusPx,
+                              float pxRadius = DefaultEdgePickRadiusPx(),
                               bool skipCenterlineOnly = false) const;
 
     // 指定edge1本の spline のうち、レイに最も近い点のsを返す(半径制限なし、

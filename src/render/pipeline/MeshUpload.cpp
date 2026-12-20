@@ -110,7 +110,7 @@ void MeshPipeline::UploadMaterialTextures(ID3D12Device* device,
     profTexMsOut = std::chrono::duration<double, std::milli>(profEnd - profTex0).count();
     // 並列デコード(prefetch)とGPUテクスチャ生成ループの比率。打ち手が分かれるため
     // 内訳を出す(計測専用、RS_PROFILE_LOAD指定時のみ)。
-    if (rs::platform::ReadEnvironmentVariable("RS_PROFILE_LOAD") != nullptr && texRefCount > 0) {
+    if (rs::platform::LoadProfileEnabled() && texRefCount > 0) {
         spdlog::info("[profile] meshTex prefetch(並列デコード)={:.0f}ms(x{}) "
                      "gpuTexLoop={:.0f}ms(refs={} new={})",
                      std::chrono::duration<double, std::milli>(profLoop0 - profTex0).count(),
@@ -244,7 +244,7 @@ bool MeshPipeline::UploadMesh(
     // RevertMaterialTexture() でここへ明示的に戻すためのスナップショットを取る。
     materialSet_.SnapshotBase();
 
-    ClassifySubmeshTransparency();
+    ClassifySubmeshTransparency(mesh);
 
     // submesh定数バッファ(cbUpload_)は実際に必要な枠数(submesh数+cutout submesh数+2、
     // cutout submeshは深度専用パス分としてさらに1枠を使い、末尾2枠は
@@ -292,7 +292,7 @@ bool MeshPipeline::UploadMesh(
         : static_cast<double>(geometry_.Submeshes().size()) / static_cast<double>(materialSet_.Count());
     spdlog::debug("[mesh] upload rawSubmeshes={} materials={} materialAggregationRatio={:.2f}",
                  geometry_.Submeshes().size(), materialSet_.Count(), submeshesPerMaterial);
-    if (rs::platform::ReadEnvironmentVariable("RS_PROFILE_LOAD") != nullptr) {
+    if (rs::platform::LoadProfileEnabled()) {
         double totalMs = std::chrono::duration<double, std::milli>(
                              ProfClock::now() - profT0).count();
         spdlog::info("[profile] uploadMeshの記録: total={:.2f}ms tex={:.2f}ms "

@@ -1,24 +1,21 @@
 #include "SwitchDependencyGate.h"
 
-#include "PartCustomizerSchema.h"
+#include <utility>
 
 namespace rs::legacy_pi {
 
-void SwitchDependencyGate::AddTrigger(const TriggerInfo& trig) {
-    if (!CollectTriggerSwitchRefs(trig, names_)) alwaysChanged_ = true;
+void SwitchDependencyGate::SetIndices(std::vector<int> indices) {
+    indices_ = std::move(indices);
+    values_.assign(indices_.size(), 0);
     valid_ = false;
 }
 
-bool SwitchDependencyGate::Changed(const SwitchResolver& resolve) {
-    if (alwaysChanged_) return true;
-    bool changed = !valid_ || values_.size() != names_.size();
-    values_.resize(names_.size());
-    for (size_t i = 0; i < names_.size(); ++i) {
-        const int32_t value = resolve ? resolve(names_[i]) : 0;
-        if (values_[i] != value) {
-            values_[i] = value;
-            changed = true;
-        }
+bool SwitchDependencyGate::Changed(std::span<const int32_t> values) {
+    bool changed = !valid_;
+    for (size_t i = 0; i < indices_.size(); ++i) {
+        const int32_t value = values[static_cast<size_t>(indices_[i])];
+        changed = changed || values_[i] != value;
+        values_[i] = value;
     }
     valid_ = true;
     return changed;

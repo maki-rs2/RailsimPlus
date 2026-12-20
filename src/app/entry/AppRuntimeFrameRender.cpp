@@ -12,6 +12,7 @@
 #include "../diagnostics/SceneInstanceSmokeTest.h"
 #include "../diagnostics/SceneResidencySmokeTest.h"
 #include "../diagnostics/TrainInstanceSmokeTest.h"
+#include "../diagnostics/TrainRowProfile.h"
 #include "../action/EditToolScope.h"
 #include "../action/FormationAction.h"
 #include "../camera/CabinViewCamera.h"
@@ -148,10 +149,11 @@ void UpdateCamera(FrameLoopState& loopState, FrameScratch& scratch) {
         // 地面判定は行わない(target.yはWASDでは変化しない。地面貫通OK)。
         if (arrowInput) globals.camera.ApplyLayingPointerDelta(loopState.input);
         globals.camera.UpdateWasd(loopState.deltaSeconds, GetForegroundWindow() == state.mainWindow.Handle(), loopState.input);
-        if (rmlui::RmlUiWorkspaceView* const view = state.rmlUiIntegration.WorkspaceView();
-            view != nullptr && workspace::GetScreenLayout(view->Snapshot().screen).hasCameraScreen) {
-            globals.camera.UpdateRoll(loopState.deltaSeconds, GetForegroundWindow() == state.mainWindow.Handle(), loopState.input);
-        }
+        const bool foreground = GetForegroundWindow() == state.mainWindow.Handle();
+        const rmlui::RmlUiWorkspaceView* const view = state.rmlUiIntegration.WorkspaceView();
+        const bool cameraScreen = view != nullptr && workspace::GetScreenLayout(view->Snapshot().screen).hasCameraScreen;
+        if (cameraScreen) globals.camera.UpdateRoll(loopState.deltaSeconds, foreground, loopState.input);
+        globals.camera.UpdateOrbitKeys(loopState.deltaSeconds, foreground, cameraScreen, loopState.input);
 
         if (!state.cli.cameraOverride.empty()) {
             ApplyCameraOverride(state.cli.cameraOverride, globals.camera.fly, loopState.cameraOverride);
@@ -249,6 +251,10 @@ void UpdateEditor(FrameLoopState& loopState, FrameScratch& scratch) {
     viewportState.placementUploadAfterLoad =
         jobActive || (loading && viewportState.placementRebuildPending && !state.viewerMode);
     state.sceneRenderer.SetLoadPlacementUploadPending(viewportState.placementUploadAfterLoad);
+    // バンド・共有状態・スイッチ・リビルドで個体の一覧が変わった定義のバッチを、描画の前に積み直す。
+    // 全再構築が途中で捨てられて、登録待ちの印だけが残ることがないようにする。
+    if (!viewportState.placementRebuildPending) state.sceneRenderer.StaticDefinitions().FinishFullRebuild();
+    state.sceneRenderer.FlushStaticDefinitionBatches(globals.app);
     state.mainWindow.SyncLayingPointer();
 }
 
@@ -340,6 +346,7 @@ void CaptureFrame(FrameLoopState& loopState, const FrameCaptureState& capture) {
 }
 
 void WriteSmokeArtifacts(AppRuntimeGlobals& globals, AppRuntimeState& state) {
+    WriteTrainRowProfile();
     if (!state.cli.saveLayoutPath.empty()) {
         const LayoutActionResult result = state.LayoutAction().SaveRsl(state.cli.saveLayoutPath);
         if (result.Ok()) {

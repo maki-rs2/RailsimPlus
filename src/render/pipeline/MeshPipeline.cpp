@@ -75,9 +75,8 @@ void MeshPipeline::ConfigureDynamicMaterialSlots(const std::vector<uint32_t>& ma
     dynamicBuffers_.ConfigureDynamicMaterialSlots(materialIndices, materialSet_.Count());
 }
 
-bool MeshPipeline::EnsurePartWorldCapacity(ID3D12Device* device, UINT requiredParts,
-                                           UINT frameIndex) {
-    return dynamicBuffers_.EnsurePartWorldCapacity(device, requiredParts, frameIndex);
+bool MeshPipeline::EnsurePartWorldCapacity(UINT requiredParts, UINT frameIndex) {
+    return dynamicBuffers_.EnsurePartWorldCapacity(requiredParts, frameIndex);
 }
 
 void MeshPipeline::BeginInFlightSwap(UINT currentFrame) {

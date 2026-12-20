@@ -1,7 +1,7 @@
 //
 // RenderTuningHotReload.h - render_tuning.json の保存を見つけて、調整値を読み直す。
 //
-// 呼ぶのはDebugビルドの起動時とフレームループだけ(main.cpp・AppRuntime.cpp の RS_TUNING_HOT_RELOAD)。
+// 呼ぶのは即時反映が有効なときの起動時とフレームループだけ(IsTuningHotReloadEnabled)。
 // この関数群自体はビルド種別によらず使える。
 //
 #pragma once

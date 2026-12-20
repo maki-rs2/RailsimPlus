@@ -2,8 +2,47 @@
 
 #include "EnvFlag.h"
 #include "../resource/RenderTuning.h"
+#include <algorithm>
 
 namespace rs::render {
+
+void AppendClassifiedSubmesh(const SubMesh& submesh, const Material* material,
+                             const TextureAlphaStats& texture, bool kBuildMode,
+                             std::vector<SubMesh>& output) {
+    const bool kMatAlpha = material && material->diffuse[3] < 1.0f;
+    const bool kAlphaOverride = material && material->hasAlphaOverride;
+    const bool kForceTransparent = material && material->forceTransparent;
+    const bool kForceCut = material && AlphaZeroForcesCut(material->forceAlphaTest, kBuildMode);
+    const bool kSwappable = material && material->swappableTexture;
+    const bool kTexHole = texture.valid && texture.hasZeroAlpha;
+    const bool kDeclaredCutWithHole = material && material->forceAlphaTest && kTexHole;
+    const bool kChangeAlphaOnly = kAlphaOverride && !kForceCut && !kMatAlpha && !kDeclaredCutWithHole;
+    const AlphaClassInputs kInputs = {kMatAlpha, kAlphaOverride, kForceTransparent, kForceCut,
+                                      kSwappable, texture.valid, kTexHole, texture.valid && texture.hasAlpha,
+                                      kMatAlpha || submesh.vertexAlpha, kChangeAlphaOnly};
+    SubMesh classified = submesh;
+    classified.alphaClass = ClassifyAlphaClass(kInputs);
+    classified.castShadow = material ? material->castShadow : true;
+    classified.alphaTestClip = (kTexHole || kForceCut || kSwappable) &&
+                               !classified.IsBlended() && !classified.IsBlendedInPlace();
+    classified.alphaSplit = AlphaSplit::None;
+    if (kTexHole && NeedsSemiAlphaSplit(classified.alphaClass, kForceCut, kSwappable,
+                                       texture.semiAlphaFraction)) {
+        classified.alphaSplit = AlphaSplit::OpaquePart;
+        output.push_back(classified);
+        classified.alphaClass = SubmeshAlphaClass::Blended;
+        classified.alphaSplit = AlphaSplit::SemiPart;
+        classified.castShadow = false;
+    }
+    output.push_back(classified);
+}
+
+void SortSubmeshesByMaterialAlpha(std::span<SubMesh> submeshes, const MaterialAlphaLookup& alphaAt) {
+    // RailSim II の材質色アルファ降順を保ち、同じアルファでは元の順を保つ。
+    std::stable_sort(submeshes.begin(), submeshes.end(), [&](const SubMesh& left, const SubMesh& right) {
+        return alphaAt(left.materialIndex) > alphaAt(right.materialIndex);
+    });
+}
 
 bool ParseAlphaZeroKBuild(const char* envValue) { return ParseEnvFlag(envValue, true); }
 

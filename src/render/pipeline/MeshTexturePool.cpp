@@ -99,6 +99,7 @@ MeshTexturePool::PooledTexGroup* MeshTexturePool::GetOrCreateTexGroup(
 
     PooledTexGroup group;
     group.resource = std::move(resource);
+    resourceByBase_.emplace(basePath, group.resource);
     group.texSlotOffset = nextTexSlot_; // ダミーは0、実テクスチャは3以降(相対スロット添字)
     // フラグは「このパイプラインで実際にSRVを書いたか」で決める。resource側の
     // hasNormal/hasOrm をそのまま使ってはならない: TextureManager のキャッシュも
@@ -155,6 +156,24 @@ void MeshTexturePool::ApplyInstanceMaterialTexture(InstanceMatOverride& value, b
     value.flags[1] = hasTexture && info.hasOrm ? 1.0f : 0.0f;
     value.tex[0] = AbsoluteTexIndex(hasTexture ? info.texSlotOffset : 0);
     value.tex[1] = hasTexture ? 1u : 0u;
+}
+
+TextureAlphaStats MeshTexturePool::TextureAlphaFor(const std::string& basePath) const {
+    const std::unordered_map<std::string, std::shared_ptr<TextureResource>>::const_iterator it =
+        resourceByBase_.find(basePath);
+    if (it == resourceByBase_.end()) return {};
+    const TextureResource& texture = *it->second;
+    return {true, texture.hasZeroAlpha, texture.hasAlpha, texture.semiAlphaFraction};
+}
+
+std::array<std::string, 3> MeshTexturePool::TexturePaths(const MatData& value) const {
+    if (!value.tex[1]) return {};
+    for (const auto& [paths, group] : texPool_) {
+        if (AbsoluteTexIndex(group.texSlotOffset) != value.tex[0]) continue;
+        return {std::get<0>(paths), value.flags[0] != 0.0f ? std::get<1>(paths) : std::string(),
+                value.flags[1] != 0.0f ? std::get<2>(paths) : std::string()};
+    }
+    return {};
 }
 
 } // namespace rs::render

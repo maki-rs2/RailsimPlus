@@ -187,4 +187,28 @@ void HandleSceneHotkeys(FrameLoopState& loopState) {
     HandleSceneRestoreHotkey(loopState);
 }
 
+GameSettingsRefs MakeGameSettingsRefs(AppRuntimeGlobals& globals, AppRuntimeState& state) {
+    return {globals.app,
+            globals.camera,
+            {globals.gameClock, globals.solarOverrides},
+            state.localization,
+            state.userSettings,
+            state.audioEngine,
+            state.layoutDocument,
+            &state.updateChecker,
+            [&state](bool enabled) { state.mainWindow.SetFullscreen(enabled); },
+            &state.input,
+            &state.updateDownloader,
+            &state.requestRestartForUpdate};
+}
+
+void HandleDisplayHotkeys(FrameLoopState& loopState) {
+    AppRuntimeState& state = loopState.state;
+    if (state.input.Triggered(input::InputAction::ToggleUi)) state.rmlUiIntegration.ToggleUiHidden();
+    if (state.input.Triggered(input::InputAction::ToggleFullscreen)) {
+        state.mainWindow.ExitLayingArrowMode(); // カーソルを閉じ込める範囲は窓の大きさで決まるため、解除してから変える
+        GameSettingsAction(MakeGameSettingsRefs(loopState.globals, state)).SetFullscreen(!state.userSettings.fullscreen);
+    }
+}
+
 } // namespace rs::app

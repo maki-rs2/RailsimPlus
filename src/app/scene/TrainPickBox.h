@@ -5,19 +5,16 @@
 #include <vector>
 
 #include "../../core/Math.h"
+#include "../../plugins/load/PluginRenderDefinition.h"
 #include "../../render/mesh/Mesh.h"
 
 namespace rs::app {
 
 //パーツ1つぶんのローカルAABB。頂点が無いパーツはvalid=false
-struct PartLocalBounds {
-    float min[3] = {0.0f, 0.0f, 0.0f};
-    float max[3] = {0.0f, 0.0f, 0.0f};
-    bool valid = false;
-};
+using PartLocalBounds = rs::legacy_plugin::PluginPartBounds;
 
 //合成メッシュの頂点をpartIndexで振り分けて、パーツごとのローカルAABBを求める
-//partCount以上のpartIndexを持つ頂点は無視する
+//partCount以上のpartIndexを持つ頂点は無視する(定義と行から求められない組(StretchZY)だけが使う)
 std::vector<PartLocalBounds> ComputePartLocalBounds(
     const std::vector<rs::render::MeshVertex>& vertices, size_t partCount);
 

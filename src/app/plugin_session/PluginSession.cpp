@@ -44,6 +44,7 @@ const rs::render::Mesh& PluginSession::SceneUploadMesh() {
     }
     // 材質の焼き込みはジオメトリを作り直さずに変わる。
     sceneUploadMesh_->materials = plugin.assemblyMesh.materials;
+    sceneUploadMesh_->sortAlpha = plugin.assemblyMesh.sortAlpha;
     return *sceneUploadMesh_;
 }
 
@@ -56,7 +57,13 @@ void PluginSession::LoadFromParsed(const rs::legacy_plugin::LoadedPlugin& parsed
 }
 
 void PluginSession::BuildRuntimes() {
+    materialBakeMode_ = BakeMode::Full;
+    runtimeTextureSwitches_ = {};
+    // 材質の控えは読み込んだプラグインのもの。別のプラグインを読み直したとき、前のプラグインの材質へ戻さない。
+    pristineAssemblyMaterials_.clear();
+    hasPristineAssemblyMaterials_ = false;
     sceneUploadMesh_.reset();
+    switchEvaluator_ = {};
     // 可動部ランタイムを各パーツ分ビルド
     moverRuntimes.clear();
     moverRuntimes.resize(plugin.def.parts.size());
@@ -72,6 +79,8 @@ void PluginSession::BuildRuntimes() {
         }
     }
 
+    hasUnresolvedJointPart = std::any_of(plugin.def.parts.begin(), plugin.def.parts.end(),
+        [](const rs::legacy_pi::ModelPart& part) { return part.hasUnresolvedJointRef; });
     referencesCameraFrame = rs::legacy_pi::DefinitionReferencesJointFrame(plugin.def, "_CAMERA");
     referencesLightFrame = rs::legacy_pi::DefinitionReferencesJointFrame(plugin.def, "_LIGHT");
     referencesViewFrame = referencesCameraFrame || referencesLightFrame;
@@ -90,12 +99,6 @@ void PluginSession::BuildRuntimes() {
     particleAttachments.clear();
     rs::app::BuildParticleAttachments(plugin.def, loadedFolderUtf8, particleAttachments);
     particleStates.assign(particleAttachments.size(), rs::app::ParticleRuntimeState{});
-
-    changeModelGates_.assign(plugin.def.parts.size(), rs::legacy_pi::SwitchDependencyGate{});
-    for (size_t i = 0; i < plugin.def.parts.size(); ++i) {
-        for (const rs::legacy_pi::ChangeModelRef& cm : plugin.def.parts[i].changeModels)
-            changeModelGates_[i].AddTrigger(cm.trig);
-    }
 
     materialRuntimes.clear();
     materialRuntimes.resize(plugin.def.parts.size());
@@ -215,8 +218,11 @@ void PluginSession::ApplySwitchEvaluation(const SwitchEvaluationInput& input) {
     RefreshSwitchGeneration();
 }
 
-void PluginSession::BakeSwitchMaterials(const SwitchEvaluationInput& input, BakeMode mode) {
-    const rs::legacy_pi::SwitchResolver resolve = input.Resolver();
+void PluginSession::BakeSwitchMaterials(const SwitchEvaluationInput& input, BakeMode mode,
+                                      const rs::legacy_plugin::RuntimeTextureSwitches& runtimeTextureSwitches) {
+    materialBakeMode_ = mode;
+    runtimeTextureSwitches_ = runtimeTextureSwitches;
+    const rs::legacy_pi::ActiveTriggers resolve = rs::legacy_pi::Evaluate(*plugin.def.switchProgram, input.Resolver());
 
     // ChangeModel(ジオメトリ差替)を先に解決する。assemblyMesh/assemblyPlacements/
     // materialRuntimesがここで作り直される(PluginModelVariant.cpp RebuildAssembly)。
@@ -247,88 +253,45 @@ void PluginSession::BakeSwitchMaterials(const SwitchEvaluationInput& input, Bake
         pristineAssemblyMaterials_ = plugin.assemblyMesh.materials;
     }
 
-    // ChangeTexture/ChangeMaterial/ChangeAlphaを1回だけ解決し、GPU常駐バッファでは
-    // なくassemblyMesh.materialsへ直接焼き込む(静的シーナリー用。呼び出し側は毎フレーム
-    // 再解決しない前提)。PartMaterialRuntime::Apply()のcolorはbaseMaterials_の
-    // コピーに色/アルファ項目だけ上書きしたものなので、非activeなテクスチャは
-    // 何もせず(=既存のassemblyMesh.materials、つまり.x素の値のまま)、activeな
-    // 場合のみtexturePath等を上書きする。宣言順で最後に発動した値を使う。
-    for (const rs::legacy_plugin::LoadedPlugin::PartPlacement& pl : plugin.assemblyPlacements) {
-        if (pl.partDefIndex < 0 || static_cast<size_t>(pl.partDefIndex) >= materialRuntimes.size())
-            continue;
-        rs::legacy_plugin::PartMaterialRuntime& rt = materialRuntimes[static_cast<size_t>(pl.partDefIndex)];
-        if (rt.Empty()) continue;
-        std::vector<rs::legacy_plugin::MaterialApplyResult> results =
-            rt.Apply(resolve, SwitchGeneration(), DayAlpha());
-        // 実行時評価のセッションでは、テクスチャだけシステムスイッチ依存の指定を除いて決める。
-        std::vector<rs::legacy_plugin::MaterialApplyResult> textureResults;
-        if (mode == BakeMode::RuntimeEvaluated)
-            textureResults = rt.ResolveTextureOverridesExcludingSwitches(
-                resolve, rs::legacy_pi::AllSystemSwitchNames());
-        for (const rs::legacy_plugin::MaterialApplyResult& r : results) {
-            const size_t matIdx = static_cast<size_t>(pl.matBase) + static_cast<size_t>(r.materialId);
-            if (matIdx >= plugin.assemblyMesh.materials.size()) continue;
-            rs::render::Material& mat = plugin.assemblyMesh.materials[matIdx];
-            const rs::legacy_plugin::MaterialApplyResult& tex =
-                (mode == BakeMode::RuntimeEvaluated && static_cast<size_t>(r.materialId) < textureResults.size())
-                    ? textureResults[static_cast<size_t>(r.materialId)]
-                    : r;
-            if (tex.hasTextureOverride) {
-                // 法線/ORMはEnvMap/BumpMap指定が成り立つ材質だけ使う(実行時の経路と同じ規則)。
-                mat.texturePath = tex.base;
-                mat.normalPath = r.AllowsNormal() ? tex.normal : std::string();
-                mat.ormPath = r.AllowsOrm() ? tex.pbr : std::string();
-            }
-            mat.useEnvMap = r.color.useEnvMap;
-            mat.useBumpMap = r.color.useBumpMap;
-            mat.forceAlphaTest = r.color.forceAlphaTest;
-            mat.castShadow = r.color.castShadow;
-            mat.receiveShadow = r.color.receiveShadow;
-            mat.diffuse[0] = r.color.diffuse[0]; mat.diffuse[1] = r.color.diffuse[1];
-            mat.diffuse[2] = r.color.diffuse[2]; mat.diffuse[3] = r.color.diffuse[3];
-            mat.specular[0] = r.color.specular[0]; mat.specular[1] = r.color.specular[1];
-            mat.specular[2] = r.color.specular[2];
-            mat.power = r.color.power;
-            mat.emissive[0] = r.color.emissive[0]; mat.emissive[1] = r.color.emissive[1];
-            mat.emissive[2] = r.color.emissive[2];
-        }
-    }
+    // 描く順は素の材質のアルファで決める。焼き込みでアルファが変わっても並べ替えない。
+    plugin.assemblyMesh.sortAlpha.clear();
+    for (const rs::render::Material& material : pristineAssemblyMaterials_)
+        plugin.assemblyMesh.sortAlpha.push_back(material.diffuse[3]);
 
-    // texture-transformer(ShiftTexture/ScaleTexture/RotateTexture/TransformTexture、
-    // 時間非依存)は読込時に1回だけ焼き込む。時間駆動のSetAnimation(UV系)は
-    // 毎フレーム側(PluginRuntimeApplier)が担当するため、ここではCollectStaticUv()
-    // で時間非依存のUV変換だけを取り出してassemblyMesh.materialsへ書く。
-    std::vector<rs::legacy_plugin::PartAnimationRuntime::StaticUvResult> staticUvResults;
-    for (const rs::legacy_plugin::LoadedPlugin::PartPlacement& pl : plugin.assemblyPlacements) {
-        if (pl.partDefIndex < 0 || static_cast<size_t>(pl.partDefIndex) >= animationRuntimes.size())
-            continue;
-        rs::legacy_plugin::PartAnimationRuntime& art = animationRuntimes[static_cast<size_t>(pl.partDefIndex)];
-        art.CollectStaticUv(resolve, SwitchGeneration(), staticUvResults);
-        for (const rs::legacy_plugin::PartAnimationRuntime::StaticUvResult& r : staticUvResults) {
-            const size_t matIdx = static_cast<size_t>(pl.matBase) + static_cast<size_t>(r.materialId);
-            if (matIdx >= plugin.assemblyMesh.materials.size()) continue;
-            rs::render::Material& mat = plugin.assemblyMesh.materials[matIdx];
-            mat.uvTransform[0] = r.uv.a; mat.uvTransform[1] = r.uv.b;
-            mat.uvTransform[2] = r.uv.c; mat.uvTransform[3] = r.uv.d;
-            mat.uvTransform[4] = r.uv.tx; mat.uvTransform[5] = r.uv.ty;
-        }
+    ResolveAssemblyMaterials(resolve, plugin.assemblyMesh.materials);
+}
+
+void PluginSession::ResolveAssemblyMaterials(const rs::legacy_pi::ActiveTriggers& active,
+                                             std::span<rs::render::Material> materials) const {
+    for (size_t i = 0; i < plugin.assemblyPlacements.size(); ++i) {
+        const rs::legacy_plugin::LoadedPlugin::PartPlacement& placement = plugin.assemblyPlacements[i];
+        if (placement.partDefIndex < 0) continue;
+        const size_t partIndex = static_cast<size_t>(placement.partDefIndex);
+        if (partIndex >= materialRuntimes.size() || partIndex >= animationRuntimes.size()) continue;
+        const size_t end = i + 1 < plugin.assemblyPlacements.size()
+            ? plugin.assemblyPlacements[i + 1].matBase : materials.size();
+        if (placement.matBase > end || end > materials.size()) continue;
+        rs::legacy_plugin::ResolvePartMaterials(materialRuntimes[partIndex], animationRuntimes[partIndex],
+            active, DayAlpha(), materialBakeMode_ == BakeMode::RuntimeEvaluated, runtimeTextureSwitches_,
+            materials.subspan(placement.matBase, end - placement.matBase));
     }
 }
 
-bool PluginSession::UpdateDynamicModels(const rs::legacy_pi::SwitchResolver& resolve) {
-    if (lastDynamicModelSwitchGeneration_ == SwitchGeneration()) return false;
-    lastDynamicModelSwitchGeneration_ = SwitchGeneration();
+const rs::legacy_pi::ActiveTriggers& PluginSession::ActiveSwitchTriggers() const {
+    return switchEvaluator_.Evaluate(plugin.def.switchProgram, SwitchGeneration(),
+        [this](const std::string& name) { return ResolveSwitch(name); });
+}
+
+bool PluginSession::UpdateDynamicModels(const rs::legacy_pi::ActiveTriggers& resolve) {
 
     bool changed = false;
     for (size_t i = 0; i < plugin.def.parts.size(); ++i) {
         const rs::legacy_pi::ModelPart& part = plugin.def.parts[i];
         if (part.changeModels.empty()) continue;
-        if (i < changeModelGates_.size() && !changeModelGates_[i].Changed(resolve)) continue;
 
         rs::legacy_pi::ChangeModelResolveResult r =
             rs::legacy_pi::ResolveChangeModel(part, resolve);
-        if (!rs::legacy_plugin::SetModelVariantWithoutRebuild(plugin, static_cast<int>(i), r.variantIndex,
-                                                              r.modelScale))
+        if (!rs::legacy_plugin::SetModelVariantWithoutRebuild(plugin, static_cast<int>(i), r.variantIndex))
             continue;
         changed = true;
 

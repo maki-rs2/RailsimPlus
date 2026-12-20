@@ -117,7 +117,7 @@ void HandleTrainPlacementInput(const EditorViewportContext& ctx,
     double s = 0.0;
     const rs::world::Guid picked =
         gEditor.PickEdgeS(ray, mouse.x, mouse.y, vpr.viewProj, ctx.width, ctx.height, s,
-                          rs::editor::Editor::kDefaultEdgePickRadiusPx,
+                          rs::editor::Editor::DefaultEdgePickRadiusPx(),
                           /*skipCenterlineOnly=*/true);
     if (picked == rs::world::NilGuid()) return;
     gEditor.hoveredEdge = picked;

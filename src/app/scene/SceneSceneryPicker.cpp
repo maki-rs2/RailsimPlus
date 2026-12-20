@@ -1,33 +1,36 @@
 #include "SceneSceneryPicker.h"
+#include "SlotBatchRow.h"
+#include "../plugin_session/SessionFrameStep.h"
 #include "StaticMeshCache.h"
 #include "SurfaceBoundsTracker.h"
 #include "../../world/scene/ScenePlacement.h"
 #include "../../plugins/load/ModelMeshHelpers.h"
 #include "../../world/alignment/GuidJson.h"
 #include <spdlog/spdlog.h>
+#include <algorithm>
 #include <cstring>
 #include <functional>
 #include "../../world/alignment/TrackGraph.h"
 namespace rs::app {
 namespace {
-ScenePickItem BuildItem(const rs::world::SceneEntity& entity, const rs::world::TrackGraph& graph, StaticMeshCache& staticMeshCache, std::vector<SceneSlotPool::Slot>& slots, const std::function<int(const rs::world::Guid&)>& findSlotByEntityId) {
+ScenePickItem BuildItem(const rs::world::SceneEntity& entity, const std::vector<int32_t>& switchOptions, const rs::world::TrackGraph& graph, StaticMeshCache& staticMeshCache, std::vector<SceneSlotPool::Slot>& slots, const std::function<int(const rs::world::Guid&)>& findSlotByEntityId) {
     ScenePickItem item;
     item.entityId = entity.guid;
     item.folderUtf8 = entity.folderUtf8;
-    item.switchOptions = entity.switchOptions;
+    item.switchOptions = switchOptions;
     item.definitionFile = entity.definitionFile;
     item.signalModel = entity.isSignalModel;
     item.candidate.worldMatrix = rs::world::ResolveWorldMatrix(entity.placement, graph);
 
-    const rs::render::Mesh* instancedMesh = nullptr;
-    if (rs::world::MayUseStaticInstancing(entity) && staticMeshCache.TryGetStaticInstanceMesh(entity.folderUtf8, entity.switchOptions, &instancedMesh,
+    rs::legacy_plugin::PluginRenderRowBounds instancedBounds;
+    if (rs::world::MayUseStaticInstancing(entity) && staticMeshCache.TryGetStaticInstanceBounds(entity.folderUtf8, switchOptions, &instancedBounds,
                                                  entity.isSignalModel, entity.definitionFile) &&
-        instancedMesh && !instancedMesh->vertices.empty()) {
+        !instancedBounds.drawsNothing) {
         item.isStaticInstanced = true;
         item.candidate.hasAabb = true;
-        std::memcpy(item.candidate.aabbMin, instancedMesh->aabbMin,
+        std::memcpy(item.candidate.aabbMin, instancedBounds.aabbMin,
                    sizeof(item.candidate.aabbMin));
-        std::memcpy(item.candidate.aabbMax, instancedMesh->aabbMax,
+        std::memcpy(item.candidate.aabbMax, instancedBounds.aabbMax,
                    sizeof(item.candidate.aabbMax));
     } else {
         // 静的インスタンス化対象から外れたScenery(可動部/時間経過アニメ持ち、
@@ -82,16 +85,37 @@ void RefreshRuntimeState(std::vector<ScenePickItem>& items, const rs::world::Sce
 ScenePickItem BuildSignalItem(const rs::world::SceneEntity& entity, const rs::world::TrackGraph& graph,
                               StaticMeshCache& staticMeshCache) {
     std::vector<SceneSlotPool::Slot> noSlots;
-    return BuildItem(entity, graph, staticMeshCache, noSlots, [](const rs::world::Guid&) { return -1; });
+    return BuildItem(entity, entity.switchOptions, graph, staticMeshCache, noSlots, [](const rs::world::Guid&) { return -1; });
 }
 
 } // namespace
 
 // 最後のtickのパーツ行列を焼き込んだメッシュから、ピッキング用のAABBを作る。
+// 定義を持つ組は、定義と行(行が選んだ候補の頂点)から求める。組み立てが要る組は、組み立てのメッシュから求める。
+// 箱はどちらも配置の行列を掛ける前の座標。
 void EnsureSceneryPickAabb(SceneSlotPool::Slot& slot) {
-    if (slot.sceneryPick.sceneryPickAabbCached || !slot.sceneryPick.hasLatestPose) return;
-    const std::vector<rs::core::Mat4>& dynamicWorlds = slot.sceneryPick.latestDynamicWorlds;
+    if (!slot.sceneryPick.hasLatestPose) return;
     PluginSession& session = slot.session;
+    // 行はスイッチの世代で解き直されるので、キャッシュの判定より先に引き、通し番号の変化(候補の変化)も見る。
+    const rs::legacy_plugin::PluginRenderRow* row = EnsureSlotRow(slot);
+    const bool byRow = !SlotNeedsAssembly(slot, row);
+    const uint64_t rowSerial = byRow ? slot.rowCache.serial : 0;
+    if (slot.sceneryPick.sceneryPickAabbCached && slot.sceneryPick.pickRowSerial == rowSerial) return;
+    slot.sceneryPick.pickRowSerial = rowSerial;
+    const std::vector<rs::core::Mat4>& dynamicWorlds = slot.sceneryPick.latestDynamicWorlds;
+    if (byRow) {
+        std::vector<rs::core::Mat4> definitionWorlds;
+        definitionWorlds.reserve(session.plugin.def.parts.size());
+        for (size_t i = 0; i < session.plugin.def.parts.size(); ++i)
+            definitionWorlds.push_back(DefinitionPartWorld(i, dynamicWorlds, rs::core::Mat4::Identity()));
+        const rs::legacy_plugin::PluginRenderRowBounds bounds =
+            rs::legacy_plugin::ComputeRowBounds(*session.plugin.renderDefinition, *row, definitionWorlds);
+        std::copy(std::begin(bounds.aabbMin), std::end(bounds.aabbMin), slot.sceneryPick.sceneryPickAabbMin);
+        std::copy(std::begin(bounds.aabbMax), std::end(bounds.aabbMax), slot.sceneryPick.sceneryPickAabbMax);
+        slot.sceneryPick.sceneryPickHasAabb = !bounds.drawsNothing;
+        slot.sceneryPick.sceneryPickAabbCached = true;
+        return;
+    }
     const rs::render::Mesh& assemblyMesh = session.plugin.assemblyMesh;
     const std::vector<rs::core::Mat4> assemblyPartWorlds =
         rs::legacy_plugin::GatherAssemblyPartWorlds(session.plugin, dynamicWorlds);
@@ -139,7 +163,7 @@ void SceneSceneryPicker::EnsureCache(const rs::world::SceneRegistry& registry, c
         if (!rs::world::IsUserPlacement(entity)) continue;
         // 地形(Surface)は配置・選択の対象にしない(下の信号機や踏切のホバーを奪わない)。
         if (IsSurfacePluginFolder(entity.folderUtf8)) continue;
-        cachedItems_.push_back(BuildItem(entity, graph, staticMeshCache, slots, findSlotByEntityId));
+        cachedItems_.push_back(BuildItem(entity, registry.DisplaySwitchOptions(entity), graph, staticMeshCache, slots, findSlotByEntityId));
     }
 }
 

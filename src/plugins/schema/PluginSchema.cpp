@@ -1,4 +1,5 @@
 #include "PluginSchema.h"
+#include "SwitchProgram.h"
 #include "PluginTypeTraits.h"
 
 #include <cstdlib>
@@ -107,9 +108,13 @@ schema_detail::EffectorCollection CollectContainerEffectors(const PiBlock& conta
 }
 
 void CollectContainerParts(const PiBlock& container, const schema_detail::EffectorCollection& effectors,
-                            PluginDefinition& def) {
-    schema_detail::CollectParts(container, schema_detail::CollectEffectorLabels(effectors),
-                                def.joint3dWarnings, def.parts);
+                            const std::vector<StretchZyDef>& stretchZys, PluginDefinition& def) {
+    // StretchZY の取り付け先も、モデルを持たないダミーの車軸・物体であることが多い。
+    // 位置アンカーとしてエフェクタの取り付け先と同じく残す。
+    std::vector<std::string> anchorLabels = schema_detail::CollectEffectorLabels(effectors);
+    for (const StretchZyDef& stretch : stretchZys)
+        for (int i = 0; i < stretch.jointCount; ++i) anchorLabels.push_back(stretch.joints[i].target);
+    schema_detail::CollectParts(container, anchorLabels, def.joint3dWarnings, def.parts);
 }
 
 void AppendContainerEffectors(schema_detail::EffectorCollection& effectors, PluginDefinition& def) {
@@ -122,10 +127,12 @@ void AppendContainerEffectors(schema_detail::EffectorCollection& effectors, Plug
 // コンテナ直下のパーツ・エフェクタ・旗とストレッチの指定を def へ集める。
 void CollectContainerContents(const PiBlock& container, PluginDefinition& def) {
     schema_detail::EffectorCollection effectors = CollectContainerEffectors(container);
-    CollectContainerParts(container, effectors, def);
+    std::vector<StretchZyDef> stretchZys;
+    schema_detail::CollectStretchZys(container, stretchZys);
+    CollectContainerParts(container, effectors, stretchZys, def);
     AppendContainerEffectors(effectors, def);
     schema_detail::CollectFlagZys(container, def.flagZys);
-    schema_detail::CollectStretchZys(container, def.stretchZys);
+    for (StretchZyDef& stretch : stretchZys) def.stretchZys.push_back(std::move(stretch));
 }
 
 } // namespace
@@ -205,6 +212,14 @@ PluginDefinition BuildPluginDefinition(PiDocument doc) {
     // CastShadow を書かなかったパーツは種別の既定に従う(Surface だけ影を落とさない)。
     for (ModelPart& part : def.parts) {
         if (!part.castShadowSpecified) part.castShadow = GetPluginTypeTraits(def.header.type).defaultCastShadow;
+    }
+
+    def.switchProgram = CompileSwitchProgram(def);
+    const ActiveTriggers initial = EvaluateAllZero(*def.switchProgram);
+    for (ModelPart& part : def.parts) {
+        const ChangeModelResolveResult selected = ResolveChangeModel(part, initial);
+        if (selected.variantIndex >= 0) part.modelFile = part.changeModels[static_cast<size_t>(selected.variantIndex)].modelFile;
+        part.modelScale = selected.modelScale;
     }
 
     // PrimaryAssembly の組立座標（offsetZ/offsetY/turn）を解決する。

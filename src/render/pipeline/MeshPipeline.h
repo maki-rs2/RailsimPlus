@@ -25,6 +25,7 @@
 #include "../resource/TextureManager.h"
 #include "../resource/TextureResource.h"
 #include "MeshConstantBuffer.h"
+#include "MeshDrawGroup.h"
 #include "MeshDynamicBuffers.h"
 #include "MeshGeometry.h"
 #include "MeshMaterialSet.h"
@@ -40,6 +41,18 @@ enum class ShadowCasterKind; // SubmeshAlphaClassify.h
 
 class MeshPipeline {
 public:
+    TextureAlphaStats TextureAlphaAt(uint32_t materialIndex) const;
+    TextureAlphaStats TextureAlphaFor(const std::string& basePath) const { return texturePool_.TextureAlphaFor(basePath); }
+    size_t ResidentTextureCount() const { return texturePool_.ResidentGroupCount(); }
+    std::array<std::string, 3> TexturePaths(const MatData& value) const { return texturePool_.TexturePaths(value); }
+    const Material* MaterialAt(uint32_t materialIndex) const { return materialSet_.MaterialAt(materialIndex); }
+    std::span<const SubMesh> Submeshes() const { return geometry_.Submeshes(); }
+    bool UpdateInstanceList(std::span<const uint32_t> indices, UINT frameIndex) {
+        return dynamicBuffers_.UpdateInstanceList(indices, frameIndex);
+    }
+    bool UpdateInstanceRows(std::span<const uint32_t> rows, UINT frameIndex) {
+        return dynamicBuffers_.UpdateInstanceRows(rows, frameIndex);
+    }
     // srvHeap は shader-visible。textureHeapStart 以降の descriptor をテクスチャに使う。
     // shared は呼び出し側(FrameRenderer)が1回だけ Init 済みの root signature/PSO一式
     // (全MeshPipelineインスタンス間で共有し、per-slot/per-batchの重複生成を避ける。
@@ -101,13 +114,13 @@ public:
     // 全半透明三角形をDrawIndexedInstanced 1回で描く。半透明三角形が無ければ何もしない。
     void RecordInstancedMultiPart(rs::rhi::GpuCommandList* cmdList,
                                   const MeshConstants& baseConstants, UINT frameIndex,
-                                  UINT instanceCount, UINT partsPerInstance);
+                                  UINT instanceCount, UINT partsPerInstance, std::span<const MeshDrawGroup> groups = {});
     // Blended(材質色Diffuse.a<1の窓ガラスなど)submeshを、submesh順に1パスで描く。フレーム内の
     // 全パイプラインのRecordInstancedMultiPartを積んだ後、LateOpaqueより前に呼ぶ。
     // 同フレームで本パイプラインのRecordInstancedMultiPartを呼んでいなければ何もしない。
     void RecordBlendedInstancedMultiPart(rs::rhi::GpuCommandList* cmdList,
                                          const MeshConstants& baseConstants,
-                                         UINT frameIndex, UINT instanceCount, UINT partsPerInstance);
+                                         UINT frameIndex, UINT instanceCount, UINT partsPerInstance, std::span<const MeshDrawGroup> groups = {});
     // LateOpaque(PI`Transparent`指定)submeshを深度専用→カラーの2段で描く。フレーム内の
     // 全パイプラインのRecordInstancedMultiPartを積んだ後に呼ぶ(RailSim II の全物体描画後の
     // まとめ描きに相当)。同フレームで本パイプラインのRecordInstancedMultiPartを
@@ -115,15 +128,15 @@ public:
     void RecordLateOpaqueInstancedMultiPart(rs::rhi::GpuCommandList* cmdList,
                                             const MeshConstants& baseConstants,
                                             UINT frameIndex, UINT instanceCount,
-                                            UINT partsPerInstance);
+                                            UINT partsPerInstance, std::span<const MeshDrawGroup> groups = {});
     void RecordTransparentInstancedMultiPart(rs::rhi::GpuCommandList* cmdList,
                                              const MeshConstants& baseConstants,
                                              UINT frameIndex, UINT instanceCount,
-                                             UINT partsPerInstance, bool wboit);
+                                             UINT partsPerInstance, bool wboit, std::span<const MeshDrawGroup> groups = {});
     void RecordFadeInstancedMultiPart(rs::rhi::GpuCommandList* cmdList,
                                       const MeshConstants& baseConstants,
                                       UINT frameIndex, UINT instanceCount,
-                                      UINT partsPerInstance);
+                                      UINT partsPerInstance, std::span<const MeshDrawGroup> groups = {});
 
     // Scenery選択ハイライト用: このメッシュ(gPartWorld[0]
     // へ事前にUpdatePartWorlds({worldMatrix})済みであること)を、tintColor
@@ -135,7 +148,7 @@ public:
     // は対象外。indexCount_==0なら何もしない。
     void RecordHighlightInstanced(rs::rhi::GpuCommandList* cmdList,
                                   const MeshConstants& baseConstants, UINT frameIndex,
-                                  const float tintColor[4]);
+                                  const float tintColor[4], std::span<const MeshDrawGroup> groups = {});
 
     // 非静的Scenery(SceneRenderer::slots_側、可動部/Joint追従アニメ持ち)選択
     // ハイライト用。instanceCount=1で
@@ -157,20 +170,20 @@ public:
     // 枚ごとに定数バッファの別のスロットを使う(同じフレームで枚数ぶん呼ぶので、共有すると最後の枚の行列で上書きされる)。
     void RecordShadowInstancedMultiPart(const rs::rhi::CommandList& commandList,
                                         const MeshConstants& lightConstants, UINT frameIndex,
-                                        UINT shadowSlice, UINT instanceCount, UINT partsPerInstance, bool includeThin = true);
+                                        UINT shadowSlice, UINT instanceCount, UINT partsPerInstance, bool includeThin = true, std::span<const MeshDrawGroup> groups = {});
 
     // 主視点の深度プリパス: 本編で深度を書く不透明系の submesh(窓ガラス・半透明は除く)を、深度だけの
     // PSO で描く。constants は本編と同じ視点の定数。呼び出し側が深度専用の出力先(色なし)を張ってから呼ぶ。
     // 定数バッファは影パスと同じものの、影のカスケードぶんの後ろのスロットを使う(本編の定数バッファは触らない)。
     void RecordPrepassInstancedMultiPart(const rs::rhi::CommandList& commandList, const MeshConstants& constants,
-                                         UINT frameIndex, UINT instanceCount, UINT partsPerInstance);
+                                         UINT frameIndex, UINT instanceCount, UINT partsPerInstance, std::span<const MeshDrawGroup> groups = {});
 
     // 速度パス: 動いているパーツの「前フレームの位置から今の位置への動き」を、速度の RT へ書く。
     // 呼び出し側が、速度の RT とプリパスの深度(読み取り専用)を出力先に張ってから呼ぶ。プリパスと同じ submesh を、
     // プリパスと同じ深度の面にだけ描く。前フレーム分の行列が無い(動いていない)ときは何も描かない。
     // 定数バッファは影パスと同じものの、プリパスのスロットの後ろを使う。
     void RecordVelocityInstancedMultiPart(const rs::rhi::CommandList& commandList, const MeshConstants& constants,
-                                          UINT frameIndex, UINT instanceCount, UINT partsPerInstance);
+                                          UINT frameIndex, UINT instanceCount, UINT partsPerInstance, std::span<const MeshDrawGroup> groups = {});
 
     // パーツ単位ワールド行列を gPartWorld へ書き込む。空なら恒等行列1個を
     // partIndex=0 として書く（単一メッシュ表示との後方互換）。
@@ -191,7 +204,7 @@ public:
     // フレーム開始後)が前提。UpdatePartWorlds の直前に呼ぶこと。
     // インスタンス描画で配置数が初期容量を超えても取りこぼさないためのもので、
     // 逆に初期容量を小さく取れるので大量バッチ時のUPLOADヒープ消費も下がる。
-    bool EnsurePartWorldCapacity(rs::rhi::GpuDevice* device, UINT requiredParts, UINT frameIndex);
+    bool EnsurePartWorldCapacity(UINT requiredParts, UINT frameIndex);
 
     // --- ChangeTexture/ChangeMaterial の実行時反映 ---
 
@@ -212,6 +225,12 @@ public:
 
     void ApplyInstanceMaterialTexture(InstanceMatOverride& value, bool hasTexture,
                                       const PreloadedTexInfo& info) const;
+
+    // この三つ組を PreloadTexture するときに画像のデコードが要るか(MeshTexturePool::NeedsImageDecode)。
+    bool NeedsImageDecode(const std::string& basePath, const std::string& normalPath,
+                          const std::string& pbrPath) const {
+        return texturePool_.NeedsImageDecode(basePath, normalPath, pbrPath);
+    }
 
     // basePath が読込失敗で「失敗が確定」と判定済みかどうか。呼び出し側
     // (毎フレームの実行時切替)はこれが true の間、RunUploadCommands を呼ばず
@@ -249,17 +268,6 @@ public:
     // (呼ばずに「触らない」でいると、直前に active だった Case のテクスチャに
     //  止まったまま戻らなくなる)
     void RevertMaterialTexture(uint32_t materialIndex);
-
-    // メッシュを上げ直さずに、materialIndex のテクスチャを「UploadMesh 時点から
-    // こうだった」ことにして差し替える。UpdateMaterialTexture に加えて
-    // RevertMaterialTexture の戻り先(UploadMesh 直後のスナップショット)も同じ割当へ
-    // 書き換える。UpdateMaterialTexture だけだと、次に ChangeTexture が非activeに
-    // なったとき RevertMaterialTexture が古いテクスチャへ巻き戻してしまう。
-    // 呼び出し側は、新しいテクスチャが FindPreloadedSlot でヒットすること、および
-    // 差し替えで透明分類が変わらないこと(hasAlpha/hasZeroAlpha/validが同じ)を
-    // 確認してから使う(分類は UploadMesh でしか行わない)。
-    void RebindMaterialBaseTexture(uint32_t materialIndex, bool hasTexture,
-                                   uint32_t texSlotOffset, bool hasNormal, bool hasOrm);
 
     // materialIndex の UV変換のみを書き換える(色/テクスチャ有無には触れない。
     // MaterialRuntime(ChangeMaterial/ChangeTexture)とAnimationRuntime(SetAnimation)
@@ -367,15 +375,25 @@ private:
 
     // シャドウパス用の定数バッファを、初回の使用時に作り、requiredSlots 枠まで育てる。失敗時 false。
     bool EnsureShadowConstantBuffer(UINT f, UINT requiredSlots);
+    struct DrawGroupCounts {
+        UINT color = 0;
+        UINT transparent = 0;
+        UINT shadow = 0;
+        UINT prepass = 0;
+    };
+    DrawGroupCounts CountDrawGroups(std::span<const MeshDrawGroup> groups) const;
+    bool PrepareDrawGroups(UINT f, std::span<const MeshDrawGroup> groups);
     // 影パスで描いてよい材質か(材質ストアの現在の castShadow。実行時に変わる)。
     bool MaterialCastsShadow(const SubMesh& submesh) const;
     // 深度の面に沿って描く3種類のパス。submesh の振り分けと使う PSO の組が違う(MeshPipelineRecordPrepass.cpp)。
     // Velocity は深度ではなく速度を書くが、描く submesh と描き方はプリパスと同じ。
     enum class DepthOnlyPass { Shadow, MainPrepass, Velocity };
-    ShadowCasterKind DepthOnlyKindOf(const SubMesh& submesh, DepthOnlyPass pass, bool includeThin) const;
+    ShadowCasterKind DepthOnlyKindOf(const SubMesh& submesh, DepthOnlyPass pass, bool includeThin,
+                                     bool useGroupClassification) const;
     // pass の分類で submesh を深度だけで描く(Solid → AlphaTest の順)。cbIndex から shadowConstantBuffer_ のスロットを使う。
     void RecordDepthOnlyDraws(const rs::rhi::CommandList& commandList, MeshConstants& base, UINT f, DepthOnlyPass pass,
-                              bool includeThin, UINT instanceCount, UINT& cbIndex);
+                              bool includeThin, UINT instanceCount, UINT& cbIndex,
+                              std::span<const SubMesh> submeshes);
     // DrawInstancedSubmesh が定数バッファの末尾に取っておく枠の数(通常の描画では半透明とハイライトの用)。
     static constexpr UINT kReservedTailSlots = 2;
 
@@ -414,8 +432,8 @@ private:
                                 double& profTexMsOut);
 
     // submeshes_の各サブメッシュへalphaClassとalphaTestClipを設定する
-    // (materialSet_を参照)。
-    void ClassifySubmeshTransparency();
+    // (materialSet_を参照)。並べ替えのアルファは mesh.SortAlphaAt から取る。
+    void ClassifySubmeshTransparency(const Mesh& mesh);
 
     // サブメッシュごとに中心を求めてから半透明三角形を収集する。
     void ComputeSubmeshCenter(const Mesh& mesh, SubMesh& sm);

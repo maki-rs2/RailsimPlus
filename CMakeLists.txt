@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.28)
 
-project(RailsimPlus VERSION 0.1.3 LANGUAGES CXX)
+project(RailsimPlus VERSION 0.1.4 LANGUAGES CXX)
 
 # アイコンなどのリソース(.rc)を使うのはWindowsだけ。Linuxには RC コンパイラが無く、project() に書くと構成で止まる。
 if(WIN32)
@@ -502,6 +502,9 @@ add_library(RailsimPlusCore STATIC
     src/plugins/schema/ZyLinkageSolve.cpp
     src/plugins/schema/CamDistBands.cpp
     src/plugins/schema/SwitchDependencyGate.cpp
+    src/plugins/schema/SwitchProgram.cpp
+    src/plugins/schema/SwitchProgramCompile.cpp
+    src/plugins/schema/SwitchProgramEvaluator.cpp
     src/plugins/schema/SwitchExpr.cpp
     src/plugins/schema/SwitchExprAst.cpp
     src/plugins/schema/SwitchExprLexer.cpp
@@ -870,6 +873,7 @@ add_library(RailsimPlusCore STATIC
     src/app/input/InputBindings.cpp
     src/app/input/InputBindingOverrides.cpp
     src/app/input/InputSource.cpp
+    src/app/input/RawMouseDelta.cpp
     src/app/entry/ScreenshotFileName.cpp
     src/app/workspace/TrainInfoCardTuning.cpp
     src/app/workspace/DiaCardCandidates.cpp
@@ -1015,10 +1019,12 @@ add_library(RailsimPlusCore STATIC
     src/app/action/SignalBlockSignalEdit.cpp
     src/app/action/SignalPluginRules.cpp
     src/app/action/GroupCommonSwitchSync.cpp
+    src/app/action/SwitchEditService.cpp
     src/app/plugin_session/PreloadTextureSet.cpp
     src/app/scene/ParsedPluginCache.cpp
     src/app/scene/SceneTrainGroupCollector.cpp
     src/app/scene/StationRunInfoDispatcher.cpp
+    src/app/scene/TrainRunInfoSwitchCache.cpp
     src/app/scene/SignalModelSet.cpp
     src/app/scene/TrainDoorSide.cpp
     src/app/scene/SceneStopConstraintPhase.cpp
@@ -1028,11 +1034,15 @@ add_library(RailsimPlusCore STATIC
     src/app/scene/SceneSceneryPicker.cpp
     src/app/scene/ParticleRequestCollector.cpp
     src/app/scene/SceneSlotPool.cpp
+    src/app/scene/SlotDrawReason.cpp
+    src/app/scene/SlotRowDecision.cpp
     src/app/scene/SurfaceBoundsTracker.cpp
     src/app/scene/StaticMeshCache.cpp
     src/app/scene/StaticMeshVariantSet.cpp
     src/app/scene/StaticHeadlightRoster.cpp
     src/app/scene/StaticMeshVariantBake.cpp
+    src/app/scene/StaticViewDependencyClassify.cpp
+    src/app/scene/SceneryTemplateMeshBuild.cpp
     src/app/scene/TrackLightSources.cpp
     src/app/scene/EmissiveSourceResolve.cpp
     src/app/scene/StaticInstanceKey.cpp
@@ -1238,6 +1248,7 @@ add_executable(RailsimPlus
     src/app/ui/ViewportWireEditOverlay.cpp
     src/app/ui/ViewportPlacementInstances.cpp
     src/app/ui/ViewportSceneryInstances.cpp
+    src/app/ui/ViewportSceneryInstanceDiff.cpp
     src/app/ui/ViewportPierBatchPlan.cpp
     src/app/entry/MainWindow.cpp
     src/app/entry/MainWindowDragCursor.cpp
@@ -1277,6 +1288,7 @@ add_executable(RailsimPlus
       src/app/scene/SceneSlotSynchronizerResolve.cpp
       src/app/scene/SceneSlotSynchronizerUpload.cpp
       src/app/scene/SceneSlotSynchronizerRebake.cpp
+      src/app/scene/SceneSlotSynchronizerPrepare.cpp
       src/app/scene/SceneTrainController.cpp
       src/app/scene/SceneTrainControllerGroupTick.cpp
       src/app/scene/SceneTrainControllerQueries.cpp
@@ -1285,6 +1297,10 @@ add_executable(RailsimPlus
       src/app/scene/SceneTrainRenderSubmit.cpp
       src/app/scene/SceneTrainWheelSound.cpp
       src/app/scene/SceneTrainBatching.cpp
+      src/app/scene/SlotBatchRow.cpp
+      src/app/scene/SceneSceneryBatching.cpp
+      src/app/scene/StaticDefinitionBatches.cpp
+      src/app/scene/StaticDefinitionRows.cpp
       src/app/scene/SceneSceneryRuntime.cpp
     src/app/scene/PlacedSoundRequestCollector.cpp
     src/app/scene/HeadlightCollector.cpp
@@ -1329,9 +1345,6 @@ add_custom_command(TARGET RailsimPlus POST_BUILD
         "$<TARGET_FILE_DIR:RailsimPlus>"
 )
 target_compile_definitions(RailsimPlus PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
-# Debugだけ、フレームループが render_tuning.json の保存を見て調整値を読み直す(src/app/entry/AppRuntime.cpp)。
-# RailsimPlusCore・テストには付けない(テストは埋め込みの値を前提にしている)。
-target_compile_definitions(RailsimPlus PRIVATE $<$<CONFIG:Debug>:RS_TUNING_HOT_RELOAD>)
 if(MSVC)
     target_compile_options(RailsimPlus PRIVATE /W4 /utf-8)
     # Releaseのみ起動時のコンソール窓を出さない(GUIサブシステム化)。エントリは
@@ -1374,13 +1387,18 @@ add_executable(RailsimPlusTests
     tests/RuntimeSettingOverridesTests.cpp
     tests/OverlayGeometryTests.cpp
     tests/ShaderCacheTests.cpp
+    tests/WorkerThreadTests.cpp
     tests/PluginCatalogTests.cpp
+    tests/PluginBrowserStateTests.cpp
+    tests/PluginImageStoreTests.cpp
+    tests/ThumbnailCameraTests.cpp
     tests/PiParserTests.cpp
     tests/PiCustomizerSchemaTests.cpp
     tests/ZyLinkageTests.cpp
     tests/MoverRuntimeTests.cpp
     tests/TrackingMoveSolveTests.cpp
     tests/SwitchExprTests.cpp
+    tests/SwitchProgramTests.cpp
     tests/RailMeshBuildTests.cpp
     tests/AlignmentTests.cpp
     tests/AlignmentTransitionTests.cpp
@@ -1388,6 +1406,13 @@ add_executable(RailsimPlusTests
     tests/StretchZyMeshBuilderTests.cpp
     tests/MeshAssemblerTests.cpp
     tests/EditorPickTests.cpp
+    tests/EditorLayingTests.cpp
+    tests/EditorMultiTrackTests.cpp
+    tests/EditorRemoveTests.cpp
+    tests/EditorPlacementTests.cpp
+    tests/EditorNodeDragTests.cpp
+    tests/EditorCenterlineTests.cpp
+    tests/EditorBranchTests.cpp
     tests/TrackTraversalTests.cpp
     tests/SplineSampleBracketTests.cpp
     tests/TrackQueryTests.cpp
@@ -1409,6 +1434,7 @@ add_executable(RailsimPlusTests
     tests/RouteReservationTests.cpp
     tests/SignalAspectTests.cpp
     tests/SignalModelTests.cpp
+    tests/SwitchEditServiceTests.cpp
     tests/WarpLinkAuthoringTests.cpp
     tests/TrackChainTests.cpp
     tests/CalendarUtilTests.cpp
@@ -1452,6 +1478,7 @@ add_executable(RailsimPlusTests
     tests/Rs2PlatformParentTests.cpp
     tests/Rs2SchemaTests.cpp
     tests/Rs2ImportTests.cpp
+    tests/Rs2CurveFitTests.cpp
     tests/Rs2LayoutSessionTests.cpp
     tests/Rs2SceneApplierTests.cpp
     tests/RailwayPluginSetSchemaTests.cpp
@@ -1470,16 +1497,22 @@ add_executable(RailsimPlusTests
     tests/CameraFollowRotationTests.cpp
     tests/PhotoCameraTests.cpp
     tests/StaticInstanceKeyTests.cpp
+    tests/PluginSwitchTableTests.cpp
     tests/PluginSessionBakeIdempotenceTests.cpp
+    tests/StaticMeshVariantTests.cpp
     tests/IntervalListTests.cpp
     tests/TrackGraphSerializeTests.cpp
     tests/ManualPlacementOverlaySerializeTests.cpp
     tests/SceneEntitySerializeTests.cpp
     tests/PlatformStopInfoSerializeTests.cpp
     tests/RslLayoutSerializeTests.cpp
+    tests/RslTrainSerializeTests.cpp
+    tests/RslLayoutFileTests.cpp
+    tests/RslPluginReferenceTests.cpp
     tests/EditorSectionEditTests.cpp
     tests/EdgeSelectionTests.cpp
-    tests/EdgeSplitMergeTests.cpp
+    tests/EdgeSplitTests.cpp
+    tests/EdgeMergeTests.cpp
     tests/RailLinkEditTests.cpp
     tests/CantControlPointTests.cpp
     tests/FrustumTests.cpp
@@ -1488,7 +1521,12 @@ add_executable(RailsimPlusTests
     tests/AtmosphereMathTests.cpp
     tests/PlatformEditTests.cpp
     tests/InputActionTests.cpp
+    tests/WorkspaceTrainCardTests.cpp
     tests/WorkspaceShellTests.cpp
+    tests/WorkspaceTemplateSaveTests.cpp
+    tests/WorkspaceBlockLabelTests.cpp
+    tests/WorkspaceDiagramTabTests.cpp
+    tests/WorkspaceCameraTests.cpp
     src/app/rmlui/RmlUiNumberParse.cpp
     tests/CompatReportTests.cpp
     tests/LayoutDocumentFlowTests.cpp
@@ -1499,7 +1537,8 @@ add_executable(RailsimPlusTests
 )
 target_link_libraries(RailsimPlusTests PRIVATE RailsimPlusCore Catch2::Catch2WithMain)
 target_sources(RailsimPlusTests PRIVATE src/app/rmlui/RmlUiFileInterface.cpp
-    src/app/rmlui/RmlUiSystemInterface.cpp src/app/rmlui/RmlUiLocalizedText.cpp src/platform/font/UiFont.cpp)
+    src/app/rmlui/RmlUiSystemInterface.cpp src/app/rmlui/RmlUiLocalizedText.cpp
+    src/app/rmlui/RmlUiFieldCommit.cpp src/platform/font/UiFont.cpp)
 target_include_directories(RailsimPlusTests PRIVATE ${RS_EMBEDDED_ASSET_DIR})
 target_link_libraries(RailsimPlusTests PRIVATE RmlUi::Core Freetype::Freetype imm32)
 rs_link_embedded_assets(RailsimPlusTests)

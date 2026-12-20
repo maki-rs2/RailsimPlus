@@ -30,6 +30,7 @@ class ElementDocument;
 
 namespace rs::app {
 struct FormationRefs;
+class ToastQueue;
 } // namespace rs::app
 
 namespace rs::app::rmlui {
@@ -46,7 +47,7 @@ public:
     RmlUiTrainInfoCardView& operator=(const RmlUiTrainInfoCardView&) = delete;
 
     // 編成の操作の対象を渡す(呼び出し側が所有し、このビューより長く生きること)。
-    void Attach(const FormationRefs& refs);
+    void Attach(const FormationRefs& refs, ToastQueue& queue);
 
     // 列車の削除の確認ダイアログを結ぶ(呼び出し側が所有し、このビューより長く生きること)。
     void RegisterPopups(RmlUiConfirmDialog& dialog);
@@ -79,10 +80,12 @@ private:
     // 押している微調整ボタンをドキュメントから引き、押している間の連続入力を進める。
     void AdvanceHeldStep(double deltaSeconds);
     void ApplySteps(const HeldStep& held, int steps);
+    void NotifySpeedResult(bool accepted);
     // 確認ダイアログを開く。確定したら列車を削除する。
     void RequestRemove(const std::string& cardId);
 
     std::unique_ptr<FormationRefs> refs_;
+    ToastQueue* queue_ = nullptr;
     Rml::DataModelHandle modelHandle_;
     std::unique_ptr<TrainInfoCardsModel> model_;
     std::vector<rs::world::Guid> trainIds_; // 内部の全カードと同じ並びの列車(TrainIdはGuid)

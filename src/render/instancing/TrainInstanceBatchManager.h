@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -15,6 +16,8 @@ namespace rs::render {
 
 class TrainInstanceBatchManager {
 public:
+    // バッチのキーが持ち主の範囲に入るか。同じマネージャを使う持ち主が、自分のバッチだけを空にし、捨てるのに使う。
+    using KeyScope = bool (*)(const std::string& key);
     bool Init(rs::rhi::GpuDevice* device, const MeshPipelineSharedState& shared, rs::rhi::GpuDescriptorHeap* srvHeap,
               UINT srvSize, UINT firstSrvIndex, UINT srvPoolCapacity, UINT batchMaxTextures,
               UINT batchInitialInstances);
@@ -36,12 +39,19 @@ public:
     void ClearInstances();
     // keys に含まれるバッチの配置だけを空にする。存在しないキーは無視する。
     void ClearInstances(const std::unordered_set<std::string>& keys);
+    // scope に入るバッチの配置だけを空にする(ほかの持ち主のバッチには触れない)。
+    void ClearInstancesIn(KeyScope scope);
     // liveKeys に含まれないバッチの unseenFrames を進め、graceFrames を超えたものだけを
     // 実際に破棄する(SRVレンジ返却込み)。liveKeys に含まれるバッチは unseenFrames を
     // 0へリセットする。戻り値は実際に破棄した件数(0なら何もしていない)。
+    // scope を渡すと、その範囲に入るバッチだけを数える・破棄する(範囲の外のバッチは unseenFrames も変えない)。
     // graceFrames は _CAMDIST の量子化ヒステリシス由来のキー往復を
     // 吸収するために大きめの値を渡すこと(呼び出し側のkBatchPruneGraceFrames参照)。
-    size_t PruneUnused(const std::unordered_set<std::string>& liveKeys, UINT graceFrames);
+    size_t PruneUnused(const std::unordered_set<std::string>& liveKeys, UINT graceFrames,
+                       KeyScope scope = nullptr);
+    // 真の間は PruneUnused が数えも破棄もしない。個体を積まないまま続くフレーム(読込中)に、
+    // 先に作ったバッチを捨てないようにする。
+    void HoldPruning(bool held) { pruningHeld_ = held; }
     // liveKeys に含まれないバッチを即座に破棄せず park する(GPUリソース・SRVレンジは
     // 保持したまま、ClearInstances()済みの前提で配置数0のまま次のRender()から自然に
     // スキップされる)。liveKeys に含まれるバッチは「最後にliveだった時刻」を内部の
@@ -67,7 +77,11 @@ public:
     void RecordPrepass(const rs::rhi::CommandList& commandList, const MeshConstants& base, UINT frameIndex);
     void RecordVelocity(const rs::rhi::CommandList& commandList, const MeshConstants& base, UINT frameIndex);
     size_t BatchCount() const { return batches_.size(); }
+    // これまでに新しく作ったバッチの数(計測用)。
+    uint64_t CreatedBatchCount() const { return createdBatchCount_; }
     uint64_t TotalInstanceCount() const;
+    // バッチのキーごとの配置数(1件以上のものだけ)。差分更新と全再構築の結果を見比べる診断用。
+    std::map<std::string, size_t> InstanceCountsByKey() const;
     bool HasBatch(const std::string& contentKey) const { return batches_.contains(contentKey); }
     // contentKey のバッチ。無ければ nullptr。1バッチへ続けて積む呼び出し側が、検索を1回で済ませる。
     TrainInstanceBatch* FindBatch(const std::string& contentKey) {
@@ -99,6 +113,8 @@ private:
     std::unordered_map<std::string, Entry> batches_;
     // PruneUnusedCapped()の呼び出しごとに+1する単調増加カウンタ(「時刻」代わり)。
     uint64_t liveTickCounter_ = 0;
+    uint64_t createdBatchCount_ = 0;
+    bool pruningHeld_ = false;
     void Retire(std::unordered_map<std::string, Entry>::iterator it);
 };
 

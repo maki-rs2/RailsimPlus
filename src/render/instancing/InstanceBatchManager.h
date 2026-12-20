@@ -121,7 +121,12 @@ public:
     // 全バッチを主視点の深度プリパスへ描く。
     void RecordPrepass(const rs::rhi::CommandList& commandList, const MeshConstants& base, UINT frameIndex);
 
+    // 定義単位のバッチ(パーツ数・動的材質を持つ)を作る・引く入口。メッシュの1個体1バッチ用の EnsureBatch とは別に、
+    // 呼び出し側が実体を直接扱う。キーは Prune の対象に入る。
+    TrainInstanceBatchManager& DefinitionBatches() { return impl_; }
+    const TrainInstanceBatchManager& DefinitionBatches() const { return impl_; }
     size_t BatchCount() const { return impl_.BatchCount(); }
+    uint64_t CreatedBatchCount() const { return impl_.CreatedBatchCount(); }
     uint64_t TotalInstanceCount() const;
 
 private:

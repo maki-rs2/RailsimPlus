@@ -15,6 +15,7 @@
 #include "../../plugins/schema/SystemSwitchAxes.h"
 #include "../../world/alignment/TrackForwardScan.h"
 #include "../../world/scene/ScenePlacement.h"
+#include "../../world/scene/SceneRegistry.h"
 #include "../../sim/SimTuning.h"
 #include "../../world/alignment/TrackGraph.h"
 
@@ -158,14 +159,14 @@ rs::sim::DiaTickResult SceneTrainController::TickGroupDia(
     if (targetChanged && diaInput.targetPlatform != rs::world::NilGuid()) {
         const rs::world::TrainRunInfo* runInfo = dia_.RunInfoRegistry().RunInfo(trainId);
         if (runInfo != nullptr) {
-            stationRunInfoDispatcher_.MarkPlatformLocked(diaInput.targetPlatform, *runInfo);
+            stationRunInfoDispatcher_.MarkPlatformLocked(trainId, diaInput.targetPlatform, *runInfo);
         }
     }
     lastKnownTargetPlatform_[trainId] = diaInput.targetPlatform;
     if (diaResult.runInfoJustApplied) {
         const rs::world::TrainRunInfo* runInfo = dia_.RunInfoRegistry().RunInfo(trainId);
         if (runInfo != nullptr) {
-            stationRunInfoDispatcher_.MarkPlatformArrived(diaInput.targetPlatform, *runInfo);
+            stationRunInfoDispatcher_.MarkPlatformArrived(trainId, diaInput.targetPlatform, *runInfo);
         }
     }
     if (diaResult.departNow) {
@@ -176,9 +177,7 @@ rs::sim::DiaTickResult SceneTrainController::TickGroupDia(
         if (diaResult.departAction == rs::world::DiaAction::Reverse) {
             runtime_.SetGroupTargetSpeed(trainId, -runtime_.GroupTargetSpeedKmh(trainId));
         }
-        if (diaInput.targetPlatform != rs::world::NilGuid()) {
-            stationRunInfoDispatcher_.MarkPlatformDeparted(diaInput.targetPlatform);
-        }
+        stationRunInfoDispatcher_.MarkPlatformDeparted(trainId);
         runtime_.ClearGroupStopTarget(trainId);
     }
     return diaResult;
@@ -290,12 +289,13 @@ SceneTrainController::GroupDoorBase SceneTrainController::ResolveGroupDoorBase(
 bool SceneTrainController::UpdateCarSlotSnapshot(
     SceneSlotPool::Slot& slot, const rs::world::SceneEntity* entity,
     const rs::legacy_plugin::CarPose& pose, size_t index, size_t carCount,
-    TrainId trainId, const rs::sim::DiaTickResult& diaResult,
-    const GroupDoorBase& doorBase, const rs::world::TrackGraph& activeGraph,
+    TrainId trainId, const CarSwitchInput& switches, const rs::world::TrackGraph& activeGraph,
     size_t activeSceneIndex,
     const std::function<const rs::world::TrackGraph*(size_t)>& constGraphForScene,
-    const rs::world::WarpLinkTable& warpTable, double dt, double dsMeters, bool groupMoving,
-    const std::optional<rs::world::Guid>& cabinLeadCarEntityId) {
+    const rs::world::WarpLinkTable& warpTable, double dt, double dsMeters, bool groupMoving) {
+    const rs::sim::DiaTickResult& diaResult = switches.diaResult;
+    const GroupDoorBase& doorBase = switches.doorBase;
+    const std::optional<rs::world::Guid>& cabinLeadCarEntityId = switches.cabinLeadCarEntityId;
     const bool reversed = entity && entity->reversed;
     UpdateTrainWarpFade(slot, pose.fadeAlpha, pose.spansScenes, dsMeters, groupMoving);
             // 描画可否: 車両headのいるSceneがアクティブで、かつ全車軸のchaseが
@@ -354,6 +354,10 @@ bool SceneTrainController::UpdateCarSlotSnapshot(
          entity->guid == *cabinLeadCarEntityId)
             ? 1
             : 0;
+    const std::vector<rs::legacy_pi::SwitchDef>& defs = slot.session.plugin.def.switches;
+    for (const auto& [switchIndex, value] : switches.registry.RuntimeSwitchOverrides(slot.entityId)) {
+        if (switchIndex < defs.size()) routineSwitchOverrides[defs[switchIndex].name] = value;
+    }
     for (const rs::world::SwitchChange& change : diaResult.activeSwitchChanges) {
         if (change.switchName != door1Name && change.switchName != door2Name) {
             routineSwitchOverrides[change.switchName] = change.value;

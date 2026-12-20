@@ -14,6 +14,14 @@ void MeshTransparency::Init(ID3D12DescriptorHeap* srvHeap, UINT srvSize,
     srvHeap_ = srvHeap;
     srvSize_ = srvSize;
     firstTransBufIndex_ = firstTransBufDescriptorIndex;
+    Microsoft::WRL::ComPtr<ID3D12Device> device;
+    if (FAILED(srvHeap_->GetDevice(IID_PPV_ARGS(&device)))) return;
+    for (UINT f = 0; f < kFrames; ++f) {
+        WriteStructuredBufferSrv(device.Get(), srvHeap_, srvSize_, nullptr, 1, sizeof(uint32_t),
+                                 firstTransBufIndex_ + f * 2);
+        WriteStructuredBufferSrv(device.Get(), srvHeap_, srvSize_, nullptr, 1, sizeof(MatData),
+                                 firstTransBufIndex_ + f * 2 + 1);
+    }
 }
 
 void MeshTransparency::MarkAllContentDirty() {

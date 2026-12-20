@@ -20,7 +20,12 @@ void SceneEntityCommand::ApplyState(rs::world::SceneRegistry& registry, bool aft
     });
     // 削除を先に済ませ、挿入先の添字を最終状態に対して解釈する。
     for (Change* change : ordered) {
-        if (!(after ? change->after : change->before)) registry.RemoveEntity(change->guid);
+        if ((after ? change->after : change->before)) continue;
+        // スイッチの編集はコマンドにならない。離れる側の控えへ今の値を写し、戻すときに古い値へ戻さないようにする。
+        std::optional<rs::world::SceneEntity>& leaving = after ? change->before : change->after;
+        const rs::world::SceneEntity* current = registry.FindEntity(change->guid);
+        if (leaving.has_value() && current != nullptr) leaving->switchOptions = current->switchOptions;
+        registry.RemoveEntity(change->guid);
     }
     for (Change* item : ordered) {
         Change& change = *item;

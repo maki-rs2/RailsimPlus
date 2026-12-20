@@ -34,7 +34,6 @@
 #include "../action/ErrorDetail.h"
 
 namespace rs::app {
-
 bool InitializeAppRuntime(AppRuntimeGlobals& globals, const AppCommandLine& cli, bool viewerMode,
                           const std::string& openPluginPath,
                           AppRuntimeState& state) {
@@ -198,11 +197,11 @@ void RunOneFrame(AppRuntimeGlobals& globals, AppRuntimeState& state, FrameLoopSt
     // ブロック時間も含む(断続的なvblank落ちの切り分け用、常時計測)。
     scratch.tCpuFrame0 = std::chrono::steady_clock::now();
 
-#ifdef RS_TUNING_HOT_RELOAD
     // 調整値の読み直しはフレーム先頭の1か所だけ(1フレームの途中で値が変わらないように)。
-    TickRenderTuningHotReload(state.renderTuningWatcher,
-                              std::chrono::duration<double>(scratch.tCpuFrame0.time_since_epoch()).count());
-#endif
+    if (IsTuningHotReloadEnabled(state.cli)) {
+        TickRenderTuningHotReload(state.renderTuningWatcher,
+                                  std::chrono::duration<double>(scratch.tCpuFrame0.time_since_epoch()).count());
+    }
 
     { SlowSectionLog slow("StartupLoadAndLayoutLoad"); RunDeferredStartupLoadIfDue(loopState); TickPendingLayoutLoad(loopState); }
     { SlowSectionLog slow("AudioTick"); TickAudio(loopState); }
@@ -216,7 +215,7 @@ void RunOneFrame(AppRuntimeGlobals& globals, AppRuntimeState& state, FrameLoopSt
         state.input.ConsumeTriggered(input::InputAction::WorkspaceBack);
         state.input.ConsumeTriggered(input::InputAction::EditorCancel);
     }
-    if (state.input.Triggered(rs::app::input::InputAction::ToggleUi)) state.rmlUiIntegration.ToggleUiHidden();
+    HandleDisplayHotkeys(loopState);
     // ワークスペース以外のRmlUi画面の読込中の幕。データモデルはNewFrameで反映されるので、その前に入れる。
     if (!state.cli.rmluiWorkspace) UpdateStandaloneLoadingDisplay(loopState);
     { SlowSectionLog slow("RmlUiNewFrame"); state.rmlUiIntegration.NewFrame(loopState.deltaSeconds); }
@@ -237,14 +236,7 @@ void RunOneFrame(AppRuntimeGlobals& globals, AppRuntimeState& state, FrameLoopSt
     // (EditorViewportContext::escapeHandledByWorkspace)。処理順は
     // WorkspaceEditorBridge::Tick参照(UpdateCameraAndEditorより前に終わらせる)。
     if (state.cli.rmluiWorkspace) {
-        const GameSettingsRefs gameSettingsRefs{globals.app,
-                                                globals.camera,
-                                                {globals.gameClock, globals.solarOverrides},
-                                                state.localization,
-                                                state.userSettings,
-                                                state.audioEngine,
-                                                state.layoutDocument,
-                                                &state.updateChecker, [&state](bool enabled) { state.mainWindow.SetFullscreen(enabled); }, &state.input, &state.updateDownloader, &state.requestRestartForUpdate};
+        const GameSettingsRefs gameSettingsRefs = MakeGameSettingsRefs(globals, state);
         const RenderSettingsRefs renderSettingsRefs{globals.app, globals.camera, state.userSettings, &state.startupRenderSettings};
         const WorkspaceBridgeServices bridgeServices{state.pluginSelector, state.userSettings,
                                                      *loopState.pluginBrowser,

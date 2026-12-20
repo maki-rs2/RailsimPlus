@@ -282,6 +282,7 @@ void RmlUiIntegration::OnResize(UINT width, UINT height) {
 
 void RmlUiIntegration::NewFrame(float /*deltaSeconds*/) {
     if (context_ == nullptr) return;
+    if (fieldCommit_ != nullptr) fieldCommit_->Update();
     {
         // この間に出たchangeは、データ結線による書き込みや要素の作り直しから来たもの(ユーザーの操作ではない)。
         const ContextUpdateScope updateScope;

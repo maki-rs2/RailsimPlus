@@ -27,20 +27,23 @@ void StaticBandedSceneryInstances::Reset() {
     inverses_.clear();
     facings_.clear();
     facingKeys_.clear();
-    facingMembers_.clear();
+    membersById_.clear();
+    groupByBaseKey_.clear();
     pendingFacingKeys_.clear();
+    pendingFixedKeys_.clear();
     appliedFrames_.reset();
 }
 
 size_t StaticBandedSceneryInstances::AddGroup(const std::string& baseKey,
                                               const StaticMeshVariantSet& variants) {
     const size_t group = assigner_.AddGroup(baseKey, variants.bandStarts, variants.variantOfBand,
-                                            variants.variants.size(), variants.sharedStateMask);
+                                            variants.VariantCount(), variants.sharedStateMask);
     facings_.resize(group + 1);
     facings_[group] = variants.facing;
+    groupByBaseKey_[baseKey] = group;
     if (variants.facing) {
-        for (size_t i = 0; i < variants.variants.size(); ++i) {
-            facingKeys_[MakeStaticVariantKey(baseKey, i, variants.variants.size())] = group;
+        for (size_t i = 0; i < variants.VariantCount(); ++i) {
+            facingKeys_[MakeStaticVariantKey(baseKey, i, variants.VariantCount())] = group;
         }
     }
     return group;
@@ -49,21 +52,44 @@ size_t StaticBandedSceneryInstances::AddGroup(const std::string& baseKey,
 void StaticBandedSceneryInstances::AddMember(size_t groupIndex, const float world[16],
                                              const rs::world::Guid& id) {
     const float position[3] = {world[12], world[13], world[14]};
+    // 抜いた枠を使い回すときは、番号が既存の範囲に入る。
     const size_t member = assigner_.AddMember(groupIndex, position);
-    worlds_.emplace_back();
-    inverses_.push_back(rs::core::Mat4::Identity());
-    groupOfMember_.push_back(groupIndex);
+    if (member >= worlds_.size()) {
+        worlds_.resize(member + 1);
+        inverses_.resize(member + 1, rs::core::Mat4::Identity());
+        groupOfMember_.resize(member + 1);
+    }
+    inverses_[member] = rs::core::Mat4::Identity();
+    groupOfMember_[member] = groupIndex;
     SetWorld(member, world);
-    if (facings_[groupIndex]) facingMembers_[id] = member;
+    if (!rs::world::GuidIsNil(id)) membersById_[id] = member;
 }
 
-bool StaticBandedSceneryInstances::MoveFacingMember(const rs::world::Guid& id, const float world[16]) {
-    const auto found = facingMembers_.find(id);
-    if (found == facingMembers_.end()) return false;
+std::optional<size_t> StaticBandedSceneryInstances::FindGroup(const std::string& baseKey) const {
+    const auto found = groupByBaseKey_.find(baseKey);
+    if (found == groupByBaseKey_.end()) return std::nullopt;
+    return found->second;
+}
+
+void StaticBandedSceneryInstances::MarkPending(const std::string& key) {
+    if (key.empty()) return;
+    (facingKeys_.contains(key) ? pendingFacingKeys_ : pendingFixedKeys_).insert(key);
+}
+
+bool StaticBandedSceneryInstances::MoveMember(const rs::world::Guid& id, const float world[16]) {
+    const auto found = membersById_.find(id);
+    if (found == membersById_.end()) return false;
     const float position[3] = {world[12], world[13], world[14]};
-    const std::string key = assigner_.MoveMember(found->second, position);
-    if (!key.empty()) pendingFacingKeys_.insert(key);
+    MarkPending(assigner_.MoveMember(found->second, position));
     SetWorld(found->second, world);
+    return true;
+}
+
+bool StaticBandedSceneryInstances::RemoveMember(const rs::world::Guid& id) {
+    const auto found = membersById_.find(id);
+    if (found == membersById_.end()) return false;
+    MarkPending(assigner_.RemoveMember(found->second));
+    membersById_.erase(found);
     return true;
 }
 
@@ -85,12 +111,14 @@ void StaticBandedSceneryInstances::SetView(const float eye[3], float viewerFovYR
 size_t StaticBandedSceneryInstances::ApplyPending(
     double nowSeconds, double intervalSeconds, const rs::world::SceneSharedSwitchValues& shared,
     const ClearKeysFn& clearKeys, const AddInstanceFn& addInstance) {
-    if (!hasView_ || assigner_.MemberCount() == 0) return 0;
-    if (!assigner_.DueForUpdate(nowSeconds, intervalSeconds, shared)) return 0;
-    const std::unordered_set<std::string> changedKeys =
-        assigner_.Update(eye_, fovYRadians_, nowSeconds, shared);
-    if (changedKeys.empty()) return 0;
-    std::unordered_set<std::string> fixedKeys;
+    if (!hasView_) return 0;
+    std::unordered_set<std::string> changedKeys;
+    if (assigner_.MemberCount() > 0 && assigner_.DueForUpdate(nowSeconds, intervalSeconds, shared))
+        changedKeys = assigner_.Update(eye_, fovYRadians_, nowSeconds, shared);
+    std::unordered_set<std::string> fixedKeys = std::move(pendingFixedKeys_);
+    pendingFixedKeys_.clear();
+    size_t count = changedKeys.size();
+    for (const std::string& key : fixedKeys) count += changedKeys.contains(key) ? 0 : 1;
     for (const std::string& key : changedKeys) {
         (facingKeys_.contains(key) ? pendingFacingKeys_ : fixedKeys).insert(key);
     }
@@ -100,7 +128,7 @@ size_t StaticBandedSceneryInstances::ApplyPending(
             addInstance(key, worlds_[member].data());
         }
     }
-    return changedKeys.size();
+    return count;
 }
 
 size_t StaticBandedSceneryInstances::ApplyViewFacing(const SystemJointFrames& world, const ReplaceFn& replace) {

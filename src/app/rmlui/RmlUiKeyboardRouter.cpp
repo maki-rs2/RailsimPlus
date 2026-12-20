@@ -26,10 +26,15 @@ constexpr wchar_t kFirstPrintableChar = 32;
 // WM_KEYDOWNのlParamのうち、押しっぱなしの繰り返しを示すビット(直前もキーが押されていた)。
 constexpr LPARAM kKeyRepeatFlag = static_cast<LPARAM>(1) << 30;
 
-// テキスト入力欄の基本操作(カーソル移動・削除・確定)に必要な最小限のキーのみ
-// 対応する(このプロトタイプのスコープ。Action層とのRmlUi統合時に拡張する)。
+// テキスト入力欄の基本操作(カーソル移動・削除・確定)と、RmlUiがCtrlと組み合わせて扱う
+// 全選択・コピー・切り取り・貼り付けのキーだけを渡す。文字そのものはWM_CHARで渡し、
+// Ctrl併用時のWM_CHARは制御文字になってHandleCharが捨てるので、二重には入らない。
 Rml::Input::KeyIdentifier ConvertKeyMinimal(WPARAM virtualKey) {
     switch (virtualKey) {
+        case 'A': return Rml::Input::KI_A;
+        case 'C': return Rml::Input::KI_C;
+        case 'V': return Rml::Input::KI_V;
+        case 'X': return Rml::Input::KI_X;
         case VK_BACK: return Rml::Input::KI_BACK;
         case VK_TAB: return Rml::Input::KI_TAB;
         case VK_RETURN: return Rml::Input::KI_RETURN;

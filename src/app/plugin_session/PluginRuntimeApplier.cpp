@@ -4,9 +4,13 @@
 #include "PluginRuntimeApplier.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <vector>
 
+#include <spdlog/spdlog.h>
+
+#include "../../platform/EnvironmentVariable.h"
 #include "../../plugins/schema/SwitchExpr.h"
 #include "../../plugins/load/runtime/MaterialRuntime.h"
 #include "../../plugins/load/runtime/AnimationRuntime.h"
@@ -18,6 +22,16 @@
 namespace rs::app {
 
 namespace {
+
+// 事前ロードに漏れて、描くときに画像を上げた回数。RS_PROFILE_LOAD のときだけ、1件ごとに累計をログへ出す
+// (ログが無ければ0件)。
+void CountPreloadMiss(const std::string& base) {
+    const bool kProfile = rs::platform::LoadProfileEnabled();
+    if (!kProfile) return;
+    static std::atomic<size_t> missCount{0};
+    spdlog::info("[preload_miss] 先読みに無く、描くときに画像を上げました: 累計{}件 {}",
+                 missCount.fetch_add(1, std::memory_order_relaxed) + 1, base);
+}
 
 void ApplyMaterialResult(App& app, rs::render::MeshPipeline& pipeline,
                           uint32_t matIdx, const rs::legacy_plugin::MaterialApplyResult& r) {
@@ -39,6 +53,7 @@ void ApplyMaterialResult(App& app, rs::render::MeshPipeline& pipeline,
                                                 r.pbr, info);
                 },
                 UploadCompletion::NoWait);
+            CountPreloadMiss(r.base);
         }
         if (ok) {
             // hasNormal/hasOrm はプール側(info)から導出する(読込に失敗した
@@ -78,6 +93,7 @@ void ApplyAnimationResult(App& app, rs::render::MeshPipeline& pipeline,
                                                 "", info);
                 },
                 UploadCompletion::NoWait);
+            CountPreloadMiss(r.texturePath);
         }
         // このアニメ経路は常に normal/pbr を渡さない(base のみ)ため、
         // hasNormal/hasOrm はプール側(info)由来でも常に false になる。
@@ -102,14 +118,15 @@ void ApplyAnimationResult(App& app, rs::render::MeshPipeline& pipeline,
 
 } // namespace
 
-SessionRuntimeSink CreateSceneRuntimeSink(App& app, rs::render::MeshPipeline& pipeline) {
+SessionRuntimeSink CreateSceneRuntimeSink(App& app, rs::render::MeshPipeline& pipeline,
+                                          const RowMaterialRoute* route) {
     SessionRuntimeSink sink;
-    sink.material = [&](uint32_t index, const rs::legacy_plugin::MaterialApplyResult& result) {
-        ApplyMaterialResult(app, pipeline, index, result);
+    sink.material = [&app, &pipeline, route](uint32_t index, const rs::legacy_plugin::MaterialApplyResult& result) {
+        if (MapRowMaterialIndex(route, index)) ApplyMaterialResult(app, pipeline, index, result);
     };
-    sink.animation = [&](uint32_t index, const rs::legacy_plugin::AnimationApplyResult& result,
-                          bool managed) {
-        ApplyAnimationResult(app, pipeline, index, result, managed);
+    sink.animation = [&app, &pipeline, route](uint32_t index, const rs::legacy_plugin::AnimationApplyResult& result,
+                                              bool managed) {
+        if (MapRowMaterialIndex(route, index)) ApplyAnimationResult(app, pipeline, index, result, managed);
     };
     sink.retainsAnimation = true;
     return sink;
@@ -117,11 +134,11 @@ SessionRuntimeSink CreateSceneRuntimeSink(App& app, rs::render::MeshPipeline& pi
 
 bool ApplySceneRuntime(App& app, rs::render::MeshPipeline& pipeline,
                         PluginSession& session, uint64_t& appliedGeneration, bool force,
-                        SessionRuntimeTimings* timings) {
-    const SessionRuntimeSink sink = CreateSceneRuntimeSink(app, pipeline);
+                        SessionRuntimeTimings* timings, const RowMaterialRoute* route) {
+    const SessionRuntimeSink sink = CreateSceneRuntimeSink(app, pipeline, route);
     SessionRuntimeEvaluation evaluation;
-    EvaluateSessionMaterial(session, appliedGeneration, sink, force, evaluation, timings);
-    return EvaluateSessionAnimation(session, appliedGeneration, sink, evaluation, timings);
+    EvaluateSessionMaterial(session, appliedGeneration, sink, force, evaluation, timings, route);
+    return EvaluateSessionAnimation(session, appliedGeneration, sink, evaluation, timings, route);
 }
 
 } // namespace rs::app

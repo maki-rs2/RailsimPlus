@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "PluginPaths.h"
+#include "PluginRenderDefinition.h"
 #include "../../platform/text/Encoding.h"
 #include "../../render/resource/TextureLoader.h"
 
@@ -231,29 +232,143 @@ void ComputeBakedAabb(const rs::render::Mesh& mesh, const std::vector<rs::core::
     if (outSkippedVertexCount) *outSkippedVertexCount = skipped;
 }
 
+// 頂点1つへパーツ行列 m を焼き込む(位置・法線を変換し、partIndex を0へそろえる)。
+static void BakePartWorldVertex(rs::render::MeshVertex& v, const rs::core::Mat4& m) {
+    float baked[3];
+    TransformBakedPosition(v.pos, m, baked);
+    v.pos[0] = baked[0]; v.pos[1] = baked[1]; v.pos[2] = baked[2];
+
+    const float nx = v.normal[0] * m.m[0] + v.normal[1] * m.m[4] + v.normal[2] * m.m[8];
+    const float ny = v.normal[0] * m.m[1] + v.normal[1] * m.m[5] + v.normal[2] * m.m[9];
+    const float nz = v.normal[0] * m.m[2] + v.normal[1] * m.m[6] + v.normal[2] * m.m[10];
+    v.normal[0] = nx; v.normal[1] = ny; v.normal[2] = nz;
+    rs::core::Normalize3(v.normal);
+    // パーツ行列は焼き込み済みなので、頂点を1パーツ(partIndex=0)にそろえる。
+    // GPUインスタンス描画は gPartWorld[instanceId * partsPerInstance + partIndex] を引くため、
+    // 添字が残るとパーツ数1のバッチでは別の配置の行列を引いて、そのパーツが消える・ずれる。
+    v.partIndex = 0;
+}
+
 void BakeStaticPartWorlds(rs::render::Mesh& mesh, const std::vector<rs::core::Mat4>& partWorlds,
                           size_t* outSkippedVertexCount) {
     size_t skipped = 0;
     for (rs::render::MeshVertex& v : mesh.vertices) {
         if (v.partIndex >= partWorlds.size()) { ++skipped; continue; }
-        const rs::core::Mat4& m = partWorlds[v.partIndex];
-
-        float baked[3];
-        TransformBakedPosition(v.pos, m, baked);
-        v.pos[0] = baked[0]; v.pos[1] = baked[1]; v.pos[2] = baked[2];
-
-        const float nx = v.normal[0] * m.m[0] + v.normal[1] * m.m[4] + v.normal[2] * m.m[8];
-        const float ny = v.normal[0] * m.m[1] + v.normal[1] * m.m[5] + v.normal[2] * m.m[9];
-        const float nz = v.normal[0] * m.m[2] + v.normal[1] * m.m[6] + v.normal[2] * m.m[10];
-        v.normal[0] = nx; v.normal[1] = ny; v.normal[2] = nz;
-        rs::core::Normalize3(v.normal);
-        // パーツ行列は焼き込み済みなので、頂点を1パーツ(partIndex=0)にそろえる。
-        // GPUインスタンス描画は gPartWorld[instanceId * partsPerInstance + partIndex] を引くため、
-        // 添字が残るとパーツ数1のバッチでは別の配置の行列を引いて、そのパーツが消える・ずれる。
-        v.partIndex = 0;
+        BakePartWorldVertex(v, partWorlds[v.partIndex]);
     }
     if (outSkippedVertexCount) *outSkippedVertexCount = skipped;
     mesh.ComputeAabb();
+}
+
+namespace {
+
+// 行のパーツ1つが選んだ候補の、結合メッシュの中の範囲。
+const CandidateLayoutRow& CandidateOf(const PluginRenderDefinition& definition, const PluginRenderRow::Part& part) {
+    return definition.layout->rows[part.candidateLayoutIndex];
+}
+
+// 行のパーツの姿勢。姿勢の列に無ければ nullptr(その頂点は動かさない)。
+const rs::core::Mat4* PoseOf(std::span<const rs::core::Mat4> partWorlds, const PluginRenderRow::Part& part) {
+    return part.partDefIndex >= 0 && static_cast<size_t>(part.partDefIndex) < partWorlds.size()
+        ? &partWorlds[static_cast<size_t>(part.partDefIndex)] : nullptr;
+}
+
+} // namespace
+
+void ForEachRowBakedPosition(const PluginRenderDefinition& definition, const PluginRenderRow& row,
+                             std::span<const rs::core::Mat4> partWorlds, const RowPositionVisitor& visitor) {
+    for (const PluginRenderRow::Part& part : row.parts) {
+        const CandidateLayoutRow& candidate = CandidateOf(definition, part);
+        const rs::core::Mat4* pose = PoseOf(partWorlds, part);
+        for (size_t i = candidate.vertices.first; i < candidate.vertices.first + candidate.vertices.count; ++i) {
+            const float* pos = definition.mesh.vertices[i].pos;
+            if (pose == nullptr) { visitor(pos); continue; }
+            float baked[3];
+            TransformBakedPosition(pos, *pose, baked);
+            visitor(baked);
+        }
+    }
+}
+
+bool RowDrawsNothing(const PluginRenderDefinition& definition, const PluginRenderRow& row) {
+    size_t vertexCount = 0, indexCount = 0;
+    for (const PluginRenderRow::Part& part : row.parts) {
+        const CandidateLayoutRow& candidate = CandidateOf(definition, part);
+        vertexCount += candidate.vertices.count;
+        indexCount += candidate.indices.count;
+    }
+    return vertexCount == 0 || indexCount == 0;
+}
+
+std::vector<PluginPartBounds> ComputeRowPartBounds(const PluginRenderDefinition& definition,
+                                                   const PluginRenderRow& row, size_t partCount) {
+    std::vector<PluginPartBounds> bounds(partCount);
+    for (const PluginRenderRow::Part& part : row.parts) {
+        if (part.partDefIndex < 0 || static_cast<size_t>(part.partDefIndex) >= partCount) continue;
+        PluginPartBounds& target = bounds[static_cast<size_t>(part.partDefIndex)];
+        const CandidateLayoutRow& candidate = CandidateOf(definition, part);
+        for (size_t i = candidate.vertices.first; i < candidate.vertices.first + candidate.vertices.count; ++i) {
+            const float* pos = definition.mesh.vertices[i].pos;
+            for (int axis = 0; axis < 3; ++axis) {
+                if (!target.valid || pos[axis] < target.min[axis]) target.min[axis] = pos[axis];
+                if (!target.valid || pos[axis] > target.max[axis]) target.max[axis] = pos[axis];
+            }
+            target.valid = true;
+        }
+    }
+    return bounds;
+}
+
+PluginRenderRowBounds ComputeRowBounds(const PluginRenderDefinition& definition, const PluginRenderRow& row,
+                                       std::span<const rs::core::Mat4> partWorlds) {
+    PluginRenderRowBounds bounds;
+    bounds.drawsNothing = RowDrawsNothing(definition, row);
+    bool first = true;
+    ForEachRowBakedPosition(definition, row, partWorlds, [&](const float position[3]) {
+        for (int axis = 0; axis < 3; ++axis) {
+            if (first || position[axis] < bounds.aabbMin[axis]) bounds.aabbMin[axis] = position[axis];
+            if (first || position[axis] > bounds.aabbMax[axis]) bounds.aabbMax[axis] = position[axis];
+        }
+        first = false;
+    });
+    return bounds;
+}
+
+rs::render::Mesh BuildRowMesh(const PluginRenderDefinition& definition, const PluginRenderRow& row,
+                              std::span<const rs::core::Mat4> partWorlds, std::vector<uint32_t>* materialMap) {
+    rs::render::Mesh mesh;
+    const rs::render::Mesh& source = definition.mesh;
+    if (materialMap != nullptr) materialMap->assign(source.materials.size(), kRowMaterialUnmapped);
+    for (const PluginRenderRow::Part& part : row.parts) {
+        const CandidateLayoutRow& candidate = CandidateOf(definition, part);
+        const uint32_t vertexBase = static_cast<uint32_t>(mesh.vertices.size());
+        const uint32_t materialBase = static_cast<uint32_t>(mesh.materials.size());
+        const rs::core::Mat4* pose = PoseOf(partWorlds, part);
+        for (size_t i = candidate.vertices.first; i < candidate.vertices.first + candidate.vertices.count; ++i) {
+            rs::render::MeshVertex& vertex = mesh.vertices.emplace_back(source.vertices[i]);
+            if (pose != nullptr) BakePartWorldVertex(vertex, *pose);
+        }
+        mesh.materials.insert(mesh.materials.end(), part.materials.begin(), part.materials.end());
+        // 描く順は定義の元の材質で決める。行の材質(ChangeAlpha などを適用済み)では並べ替えない。
+        for (size_t k = 0; k < part.materials.size(); ++k)
+            mesh.sortAlpha.push_back(source.SortAlphaAt(static_cast<uint32_t>(candidate.materials.first + k)));
+        if (materialMap != nullptr) {
+            for (size_t k = 0; k < part.materials.size() && part.materialFirst + k < materialMap->size(); ++k)
+                (*materialMap)[part.materialFirst + k] = materialBase + static_cast<uint32_t>(k);
+        }
+        for (size_t s = candidate.submeshes.first; s < candidate.submeshes.first + candidate.submeshes.count; ++s) {
+            rs::render::SubMesh submesh = source.submeshes[s];
+            submesh.materialIndex = submesh.materialIndex - static_cast<uint32_t>(candidate.materials.first) + materialBase;
+            const uint32_t sourceOffset = submesh.indexOffset;
+            submesh.indexOffset = static_cast<uint32_t>(mesh.indices.size());
+            for (uint32_t k = 0; k < submesh.indexCount; ++k)
+                mesh.indices.push_back(source.indices[sourceOffset + k] -
+                                       static_cast<uint32_t>(candidate.vertices.first) + vertexBase);
+            mesh.submeshes.push_back(submesh);
+        }
+    }
+    mesh.ComputeAabb();
+    return mesh;
 }
 
 } // namespace rs::legacy_plugin

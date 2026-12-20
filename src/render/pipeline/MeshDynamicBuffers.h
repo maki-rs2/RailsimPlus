@@ -1,8 +1,8 @@
 //
-// MeshDynamicBuffers.h - MeshPipelineのgPartWorld/InstanceMatOverride/
-// DynamicMaterialSlot(いずれもフレームごとのUPLOADバッファ)管理を切り出したクラス。
+// MeshDynamicBuffers.h - MeshPipelineのgPartWorld/gInstanceList/gInstanceRow/
+// InstanceMatOverride/DynamicMaterialSlot(いずれもフレームごとのUPLOADバッファ)管理を切り出したクラス。
 //
-// インスタンシング向けにMeshPipelineへ追加された3種のフレーム別
+// インスタンシング向けにMeshPipelineへ追加された5種のフレーム別
 // UPLOADバッファ群は、実体と容量拡張を一緒に管理する。
 // MeshPipelineRecord.cppからは読み取りアクセサでしか参照されない(定数バッファ
 // cbUpload_等と異なりRecord側の書き込みが無い)ため、この境界で管理する。
@@ -13,6 +13,7 @@
 #include <wrl/client.h>
 
 #include <cstdint>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -25,6 +26,13 @@ namespace rs::render {
 class MeshDynamicBuffers {
 public:
     static constexpr UINT kFrames = 2;
+    // 頂点シェーダ用テーブルはパーツ行列・個体番号一覧・個体ごとの行番号の3枚。
+    static constexpr UINT kPartWorldSrvStride = 3;
+    static constexpr UINT kPartWorldSrvCount = kFrames * kPartWorldSrvStride;
+    // 描画のまとまりの個体番号の一覧(gInstanceList)を書く。空なら何もしない。
+    bool UpdateInstanceList(std::span<const uint32_t> indices, UINT frameIndex);
+    // 個体ごとの材質の行番号(gInstanceRow)を書く。空なら何もしない(読むと0)。
+    bool UpdateInstanceRows(std::span<const uint32_t> rows, UINT frameIndex);
 
     // srvHeap は shader-visible。firstPartWorldDescriptorIndex/
     // firstInstanceMatOverrideDescriptorIndex 以降の descriptor をこのクラスが使う。
@@ -52,7 +60,7 @@ public:
     // フレーム開始後)が前提。UpdatePartWorlds の直前に呼ぶこと。
     // インスタンス描画で配置数が初期容量を超えても取りこぼさないためのもので、
     // 逆に初期容量を小さく取れるので大量バッチ時のUPLOADヒープ消費も下がる。
-    bool EnsurePartWorldCapacity(rs::rhi::GpuDevice* device, UINT requiredParts, UINT frameIndex);
+    bool EnsurePartWorldCapacity(UINT requiredParts, UINT frameIndex);
 
     void BindInstanceMatOverrideTable(rs::rhi::GpuCommandList* cmdList, UINT f) const;
 
@@ -63,7 +71,7 @@ public:
     // (動いているパーツが無い)。シェーダは「今の行列の、この要素数あと」を前フレームの行列として読む。
     // 前フレーム分は、動いているパーツがある回に書いた枠だけにある(初めて動いたとき、その枠だけ広げる)。
     UINT PrevPartWorldOffset(UINT f) const { return partWorldPrevOffset_[f % kFrames]; }
-    UINT FirstPartWorldIndex() const { return firstPartWorldIndex_; }
+    UINT PartWorldTableIndex(UINT f) const { return firstPartWorldIndex_ + f * kPartWorldSrvStride; }
     UINT FirstInstanceMatOverrideIndex() const { return firstInstanceMatOverrideIndex_; }
     // マテリアル番号→動的スロット番号のルックアップテーブル(要素数=メッシュの
     // 全マテリアル数M)。gMaterialToDynamicSlot[materialIndex]の添字範囲はこの
@@ -84,7 +92,7 @@ public:
 
 private:
     // フレーム f の gPartWorld バッファ(UPLOADヒープ)を parts 個ぶん作り直し、
-    // Map して SRV(firstPartWorldIndex_ + f)を張り替える。Init() と
+    // Map して SRV(PartWorldTableIndex(f))を張り替える。Init() と
     // EnsurePartWorldCapacity() の共通経路。
     // withPrev が真なら、前フレーム分の行列(今の行列と同じ要素数)を後ろに並べるぶん、バッファを2倍にする。
     bool CreatePartWorldBuffer(UINT f, UINT parts, bool withPrev = false);
@@ -107,6 +115,17 @@ private:
     bool                                   partWorldHasPrev_[kFrames] = {};  // バッファが前フレーム分の領域を持つか
     UINT                                   partWorldPrevOffset_[kFrames] = {}; // 直近に書いた内容の前フレーム分の先頭(0=なし)
     UINT                                   firstPartWorldIndex_ = 0;
+    // uint の構造化バッファ(フレームごとに1枚のUPLOAD)。gInstanceList と gInstanceRow で共用する。
+    struct UintTable {
+        Microsoft::WRL::ComPtr<rs::rhi::GpuResource> buffer[kFrames];
+        uint32_t* mapped[kFrames] = {};
+        UINT capacity[kFrames] = {};
+        UINT srvOffset = 0; // PartWorldTableIndex(f) からの SRV の位置
+        const char* label = "";
+    };
+    bool UpdateUintTable(UintTable& table, std::span<const uint32_t> values, UINT frameIndex);
+    UintTable instanceList_{{}, {}, {}, 1, "個体番号一覧"};
+    UintTable instanceRows_{{}, {}, {}, 2, "個体の行番号"};
     Microsoft::WRL::ComPtr<rs::rhi::GpuResource> instanceMatOverrideBuf_[kFrames];
     InstanceMatOverride*                    instanceMatOverrideMapped_[kFrames] = {};
     UINT                                    instanceMatOverrideCapacity_[kFrames] = {};

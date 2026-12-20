@@ -13,12 +13,15 @@
 
 #include <cstdint>
 #include <map>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
+#include "../plugin_session/SessionMaterialPlacement.h"
 #include "../plugin_session/PluginSession.h"
+#include "SlotRowCache.h"
 #include "StaticInstanceKey.h"
 #include "TrainPickBox.h"
 #include "../../plugins/load/TrainAssembly.h"
@@ -49,10 +52,14 @@ public:
         float carPickAabbMin[3] = {0.0f, 0.0f, 0.0f};
         float carPickAabbMax[3] = {0.0f, 0.0f, 0.0f};
         bool carPickValid = false;
-        // パーツごとのローカルAABBの覚え書き。合成メッシュが変わる(スロットの割り当て、
-        // ChangeModelでの差し替え)たびにcarPartBoundsDirtyを立てて作り直す。
+        // パーツごとのローカルAABBの覚え書き。スロットの割り当て・組み立ての作り直しのたびに
+        // carPartBoundsDirtyを立てて作り直す。定義の行から求める組(パーツ定義の添字の並び)は、
+        // 行が選んだ候補の並びのキー(carPartBoundsKey)が変わったときも作り直す。
         std::vector<PartLocalBounds> carPartBounds;
         bool carPartBoundsDirty = true;
+        // carPartBoundsKey を作ったときの行の通し番号(SlotRowCache::serial)。0は未作成。
+        std::string carPartBoundsKey;
+        uint64_t carPartBoundsRowSerial = 0;
         // TickTrainGroupsが毎tick更新する、このスロットが今のフレームで描画対象
         // (=GPUスロットがvisible)かどうか。非表示中は古い箱のままなので
         // ピッキング候補から外す(CollectTrainPickCandidates/TryGetTrainPickCandidate)。
@@ -80,11 +87,10 @@ public:
         bool wheelOdometerValid = false;
         rs::world::TrainId wheelOdometerTrainId = rs::world::NilGuid();
         uint64_t wheelOdometerGeneration = 0;
-        // SolvePartWorldsの生の戻り値(session.plugin.def.parts添字、mover適用前)。
-        // カブ視点のFrontCabin/TailCabin
-        // ピボット解決(SceneTrainController::ResolveCabinPivot)が、RailSim IIの
-        // CObjectJoint3D::GetPos等と同じくBody自身の物理解決済み姿勢(mover非適用)を
-        // 参照するために保持する。SubmitRenderSnapshot(SceneTrainRenderSubmit.cpp)が
+        // パーツ定義の添字(session.plugin.def.parts)の並びのワールド行列。可動部の変位を合成した後の値。
+        // カブ視点のFrontCabin/TailCabinのピボット解決(SceneTrainController::ResolveCabinPivot)・
+        // ピッキングの箱・発光面の光源が使う(RailSim II の CObjectJoint3D::GetPos 等も、可動部が
+        // 掛かった取り付け先の行列を使う)。SubmitRenderSnapshot(SceneTrainRenderSubmit.cpp)が
         // 毎フレーム上書きする。
         std::vector<rs::core::Mat4> carDefPartWorlds;
         bool carSnapshotValid = false;
@@ -105,11 +111,26 @@ public:
     // 大きくズレたAABBになる。slot.session.plugin.assemblyMesh本体は変更しない。
     struct SceneryPickBounds {
         bool sceneryPickAabbCached = false; // 箱が latestDynamicWorlds に合っているか
+        // 定義を持つ組の箱を作ったときの行の通し番号(SlotRowCache::serial)。変わったら(行の候補が変わったら)作り直す。
+        // 組み立てが要る組は 0。
+        uint64_t pickRowSerial = 0;
         bool hasLatestPose = false;
         std::vector<rs::core::Mat4> latestDynamicWorlds;
         bool sceneryPickHasAabb = false;
         float sceneryPickAabbMin[3] = {0.0f, 0.0f, 0.0f};
         float sceneryPickAabbMax[3] = {0.0f, 0.0f, 0.0f};
+    };
+
+    // category==Sceneryの描き方の状態。姿勢は Tick() が計算して latestDynamicWorlds と cachedEntityWorld に残し、
+    // 描く段(定義単位のバッチか、スロットの MeshPipeline)がそこから行列を作る。
+    struct ScenerySlotDraw {
+        // Tick() がパーツ行列を計算し直すたびに進める。描く側は、この版が進んだときだけ姿勢を書き直す。
+        uint64_t poseRevision = 0;
+        // スロットの MeshPipeline へ最後に書いた姿勢の版。UINT64_MAX=未書き込み。
+        uint64_t pushedPoseRevision = UINT64_MAX;
+        // 直近のフレームでスロットの MeshPipeline で描いたか。バッチで描くあいだは偽で、
+        // MeshPipeline には何も書かない(スロットで描く側へ戻った最初のフレームは、材質と姿勢を書き直す)。
+        bool drawnBySlot = false;
     };
 
     // 保管(park)/復活(revive)機構。
@@ -130,12 +151,20 @@ public:
         // 持たせておく(park登録のたびに文字列組み立てし直さなくて済むように)。
         std::string contentKey;
         // スロットが今どの配置物の内容を持っているかを記録する(復活・再利用の照合に使う)。
-        void AssignContent(const rs::world::SceneEntity& entity, const std::string& key) {
+        // switchOptionsは、SceneRegistry::DisplaySwitchOptions(entity)の値(スロットが描く値)を渡す。
+        void AssignContent(const rs::world::SceneEntity& entity, const std::vector<int32_t>& options,
+                           const std::string& key) {
             folderUtf8 = entity.folderUtf8;
             definitionFile = entity.definitionFile;
-            switchOptions = entity.switchOptions;
+            switchOptions = options;
             category = entity.category;
             contentKey = key;
+        }
+        // entityが、このスロットの内容と同じ出どころ(フォルダ・定義ファイル・種類)で、
+        // スイッチ値だけが違うか。
+        bool DiffersOnlyInSwitches(const rs::world::SceneEntity& entity, const std::vector<int32_t>& options) const {
+            return category == entity.category && folderUtf8 == entity.folderUtf8 &&
+                   definitionFile == entity.definitionFile && switchOptions != options;
         }
         // このスロットが現在parked(GPU/sessionは保持したまま非表示・未使用)かどうか。
         bool parked = false;
@@ -146,6 +175,29 @@ public:
         // このスロットが使用開始/park復活(revive)されるたびにインクリメントする。
         // 音源要求キー等、スロットindexに依存する識別子の世代識別に使う。
         uint64_t generation = 0;
+    };
+
+    // スロットの MeshPipeline へ上げたメッシュが、定義と行から作ったもの(姿勢を焼かない BuildRowMesh)のときの控え。
+    // 組み立てのメッシュを上げているあいだ(と、メッシュを持たないあいだ)は空。
+    struct SlotRowMesh {
+        // 上げたメッシュのジオメトリのキー。空なら、定義と行から作ったメッシュを上げていない。
+        std::string geometryKey;
+        // 上げ直しを要求した(または上げた)キー。失敗した上げ直しを、同じ候補の並びで繰り返し要求しないための控え。
+        std::string requestedKey;
+        // 今の行から作るキー。行を解き直したときだけ作る。
+        std::string wantedKey;
+        // wantedKey を作ったときの行の通し番号(SlotRowCache::serial)。行が解き直されたときだけ wantedKey を作り直す。
+        uint64_t checkedRowSerial = 0;
+        // 上げたメッシュへ材質を書くための、バッチと同じ配置(結合メッシュの番号)と、上げたメッシュの番号への対応表。
+        std::vector<SessionMaterialPlacement> placements;
+        std::vector<uint32_t> materialMap;
+        // placements の材質の評価結果を、スイッチの世代を鍵に控える。placements を作り直すたびに捨てる。
+        // 経路(RowMaterialRoute)が const のスロットから作られるので mutable。
+        mutable RowMaterialResultCache materialResults;
+        // このスロットのテクスチャのプールへ、先読みを済ませた候補((定義の識別キー, 候補の番号))。
+        // 材質ランタイムのアドレスは、定義を作り直すと使い回されるので鍵にしない。
+        // メッシュを手放すとき(ReleaseSlotMeshState)に rowMesh ごと消える。
+        std::set<std::pair<std::string, size_t>> preloadedCandidates;
     };
 
     struct Slot {
@@ -163,9 +215,16 @@ public:
         PluginSession session;
         // category==Trainのみ有効。
         bool isTrainCar = false;
-        // Train のスロット固有メッシュが GPU に存在するか。初回バッチ候補は
-        // false のまま保持し、同フレームのバッチ化に失敗した場合だけ遅延作成する。
+        // スロット固有のメッシュが GPU に存在するか。バッチで描ける個体は、読込のときに上げず、
+        // スロットで描くことになったときに描く段が上げる。
         bool hasGpuMesh = false;
+        SlotRowMesh rowMesh;
+        // 解いた行の控え。読む側は const Slot& なので mutable(EnsureSlotRow だけが書く)。
+        // スロットの中身が入れ替わるとき(Slot{} への作り直し)に、rowMesh と一緒に消える。
+        mutable SlotRowCache rowCache;
+        // スロットで描いたあと、バッチへ戻ってから連続して経ったフレーム数(GPUのメッシュを持つあいだだけ数える)。
+        // 一定数に達したらメッシュを解放する(ReleaseIdleBatchedSlotMesh)。スロットで描くたびに0へ戻す。
+        unsigned batchedFramesWithMesh = 0;
         CarRenderSnapshot carSnapshot;
         SceneryPickBounds sceneryPick;
         SlotResidencyState residency;
@@ -187,13 +246,14 @@ public:
         // スイッチの変更を取りこぼさない。UINT64_MAX=未適用。
         uint64_t appliedMaterialSwitchGeneration = UINT64_MAX;
         // category==SceneryのChangeModel実行時反映用(Car側carSnapshot.carGeometryDirtyと
-        // 同じ役割)。UpdateDynamicModelsがtrueを返したフレームで立て、GPU再アップロード
-        // (UploadSceneMeshToGpu)が成功したらfalseへ戻す。
+        // 同じ役割)。組み立てが要る組は UpdateSlotDynamicModels が真を返したフレームで、定義を持つ組は
+        // RequestSlotMeshIfOutdated が真を返したフレームで立て、GPU再アップロード(UploadSceneMeshToGpu)が成功したらfalseへ戻す。
         bool sceneryGeometryDirty = false;
         // sceneryGeometryDirty立ち上がり後、GPUメッシュ再アップロードに失敗し続ける状態になった
         // (assemblyMeshが空等)ことを示す。trueの間はUploadSceneMeshToGpuを再試行しない
         // (Car側carSnapshot.carGpuMeshUploadFailedと同じ役割)。
         bool sceneryGpuMeshUploadFailed = false;
+        ScenerySlotDraw sceneryDraw;
     };
 
     std::vector<Slot>& Slots() { return slots_; }
@@ -201,6 +261,13 @@ public:
     size_t Size() const { return slots_.size(); }
     // GPU資源の解放後に呼ぶ。音源などの要求キーが再一致しないよう、スロット世代は引き継ぐ。
     void InvalidatePlugins();
+    // スロットを空の状態へ作り直す。世代は +1 して引き継ぐ。世代が 0 へ戻ると、前に使った個体と
+    // (スロット番号, 世代)が重なり、その組を鍵にする控え(情景のバッチなど)が取り違える。
+    static void ResetSlotKeepingGeneration(Slot& slot);
+    // スロットを別の個体へ割り当て直すとき、前の個体の姿勢・音・灯具・粒子の状態を捨てる。
+    // 次の tick が姿勢を求め直すまで、前の配置では描かず、音・灯具・粒子も出さない。
+    // セッション・GPU のメッシュ・テクスチャは読込を省くために残す。
+    static void ResetSlotForNewEntity(Slot& slot);
 
     // used==trueかつentityIdが一致するスロットのindexを返す(無ければ-1)。
     // parked中のスロットはused==falseのため対象外。

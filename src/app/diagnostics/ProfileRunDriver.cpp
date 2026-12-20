@@ -4,6 +4,11 @@
 #include "../scene/SceneRenderer.h"
 #include "FrameProfiler.h"
 
+#include <spdlog/spdlog.h>
+
+#include <windows.h>
+#include <psapi.h>
+
 namespace rs::app {
 
 namespace {
@@ -13,6 +18,19 @@ constexpr int kMinLoadFrames = 3;
 // 読込が落ち着いてから区間を始めるまでの助走のフレーム数。落ち着いた直後も、配置物のGPU登録などで
 // 重いフレームと追いつきのtickが続くことがある。それを区間に入れないため。
 constexpr int kWarmupFrames = 240;
+
+constexpr double kBytesPerMb = 1024.0 * 1024.0;
+
+// 読込が落ち着くまでの時間と、そのときのプロセスのメモリ(ワーキングセットとコミット)を1行出す。
+void LogLoadSettled(const std::string& label, double loadMs) {
+    PROCESS_MEMORY_COUNTERS_EX counters{};
+    counters.cb = sizeof(counters);
+    GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters), sizeof(counters));
+    spdlog::info("[profile] 読込完了: {} 読込時間={:.0f}ms ワーキングセット={:.0f}MB コミット={:.0f}MB ピーク={:.0f}MB",
+                 label, loadMs, static_cast<double>(counters.WorkingSetSize) / kBytesPerMb,
+                 static_cast<double>(counters.PrivateUsage) / kBytesPerMb,
+                 static_cast<double>(counters.PeakWorkingSetSize) / kBytesPerMb);
+}
 
 std::string DisplayName(const std::string& path) {
     const size_t slash = path.find_last_of("\\/");
@@ -33,6 +51,7 @@ void ProfileRunDriver::BeginLayout(FrameProfiler& profiler) {
     framesSinceLoad_ = 0;
     warmupFrames_ = 0;
     recordedFrames_ = 0;
+    loadStart_ = std::chrono::steady_clock::now();
     if (options_.fromLoad) profiler.BeginSegment(SegmentLabel());
 }
 
@@ -49,6 +68,8 @@ void ProfileRunDriver::Tick(bool startupPending, LayoutPersistenceAction& action
         // 読込ジョブのあとの配置の反映が終わるまで(画面が「読込中」の間)は、読込のうちとして扱う。
         const bool busy = startupPending || action.HasPendingLoad() || action.IsLoading() || renderer.LoadSettling();
         if (busy || framesSinceLoad_ < kMinLoadFrames) return;
+        LogLoadSettled(SegmentLabel(),
+                       std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - loadStart_).count());
         if (options_.screen.has_value() && enterScreen) enterScreen(*options_.screen);
         // 読込から記録するときは、落ち着いた直後の重さも区間に入れる(助走を待たない)。
         phase_ = options_.fromLoad ? Phase::Recording : Phase::Warmup;

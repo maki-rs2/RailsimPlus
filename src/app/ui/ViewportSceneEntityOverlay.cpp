@@ -68,16 +68,17 @@ void DrawSceneEntityOverlay(const EditorViewportContext& ctx, const ViewProjResu
         const std::string key =
             SceneRenderer::MakeStaticInstanceKey(item.folderUtf8, item.switchOptions, item.signalModel, item.definitionFile);
         if (editor.highlightUploadedKey[slot] != key) {
-            const rs::render::Mesh* mesh = nullptr;
-            if (!ctx.sceneRenderer.TryGetStaticInstanceMesh(item.folderUtf8, item.switchOptions, &mesh,
-                                                            item.signalModel, item.definitionFile) ||
-                mesh == nullptr || mesh->Empty()) {
+            // 上げるメッシュは、定義単位で描く組では行と姿勢から組み立てる(キャッシュには持たない)。
+            rs::render::Mesh mesh;
+            if (!ctx.sceneRenderer.TryBuildStaticInstanceMesh(item.folderUtf8, item.switchOptions, &mesh,
+                                                              item.signalModel, item.definitionFile) ||
+                mesh.Empty()) {
                 ctx.app.SetHighlightActive(slot, false, rs::core::Mat4::Identity(), tint);
                 editor.highlightUploadedKey[slot].clear();
                 return false;
             }
             SlowSectionLog slow("HighlightUpload(placement_outline_toggle)", 30.0);
-            ctx.app.UploadHighlightMesh(slot, *mesh);
+            ctx.app.UploadHighlightMesh(slot, mesh);
             editor.highlightUploadedKey[slot] = key;
         }
         ctx.app.SetHighlightActive(slot, true, ctx.sceneRenderer.StaticInstanceDrawWorld(item), tint);

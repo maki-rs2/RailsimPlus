@@ -45,7 +45,14 @@ rs::core::Mat4 ViewFacingWorld(const ViewFacing& facing, const SystemJointFrames
 
 bool SameViewFacing(const ViewFacing& a, const ViewFacing& b);
 
-// メッシュの範囲を、向きを変えても収まる大きさへ広げる(選択の当たり判定用)。
+// 向きの中心から点までの距離の2乗(鉛直の軸まわりにしか回らないなら、高さは見ない)。
+float FacingDistanceSquared(const ViewFacing& facing, const float position[3]);
+
+// 範囲を、向きを変えても収まる大きさへ広げる(選択の当たり判定用)。radiusSquared は、中心から最も遠い
+// 頂点までの FacingDistanceSquared。
+void ExpandFacingBounds(const ViewFacing& facing, float radiusSquared, float aabbMin[3], float aabbMax[3]);
+
+// メッシュの頂点から radiusSquared を求めて、メッシュの範囲を広げる。
 void ExpandFacingBounds(const ViewFacing& facing, rs::render::Mesh& mesh);
 
 } // namespace rs::app

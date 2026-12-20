@@ -10,8 +10,12 @@ CameraScreenPresentation MakeCameraScreenPlaceholder() {
                       {"ISO", "", "100", "100", "bottom-center", ""},
                       {"フォーカス距離", "", "10", "10", "bottom-right", "m"}};
     const CameraScreenSteps& steps = CameraScreenSteps::Embedded();
+    // シャッター速度は分数、ISOはAUTOも受け付けるため単なる数値欄にしない。
+    constexpr bool kEditNumber[] = {true, true, false, false, true};
+    static_assert(std::size(kEditNumber) == kCameraScreenParameterCount);
     for (std::size_t i = 0; i < screen.fields_.size(); ++i) {
         CameraScreenField& field = screen.fields_[i];
+        field.editNumber_ = kEditNumber[i];
         field.steps_ = steps.values_[i];
         for (std::size_t j = 0; j < field.steps_.size(); ++j) {
             if (field.steps_[j] == field.text_) field.step_ = static_cast<int>(j);

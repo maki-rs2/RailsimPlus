@@ -1,10 +1,13 @@
 #include "MaterialRuntime.h"
+#include "AnimationRuntime.h"
+#include <algorithm>
 
 #include "../../../platform/EnvironmentVariable.h"
 #include <cstdlib>
 
 #include <spdlog/spdlog.h>
 #include "../../schema/PluginSchema.h"
+#include "../../schema/SystemSwitchAxes.h"
 
 namespace rs::legacy_plugin {
 
@@ -12,6 +15,7 @@ void PartMaterialRuntime::Build(
     const rs::legacy_pi::ModelPart& part,
     const std::vector<rs::render::Material>& baseMaterials,
     const std::vector<std::array<std::string, 3>>& resolvedTexPaths) {
+    cachedGeneration_ = ~uint64_t(0);
     texEntries_.clear();
     colorEntries_.clear();
     alphaEntries_.clear();
@@ -29,12 +33,13 @@ void PartMaterialRuntime::Build(
         for (const rs::legacy_pi::MaterialFlagCustomizer& e : *list)
             if (!e.trig.chain.empty()) hasConditionalFlags_ = true;
     baseMaterials_ = baseMaterials;
-    cachedGeneration_ = ~uint64_t(0); // 再Build後は必ず再評価させる(ChangeModelでのentry/baseMaterials差替対策)
 
     part.ForEachChangeTexture([&](size_t, const rs::legacy_pi::ChangeTextureRef& ct) {
         MaterialTexEntry e;
         e.materialId = ct.materialId;
         e.trig = ct.trig;
+        e.refs = rs::legacy_pi::BuildTriggerSwitchRefs(e.trig);
+        e.referencesSystemSwitch = e.refs.ReferencesAnyOf(rs::legacy_pi::AllSystemSwitchNames());
         texEntries_.push_back(std::move(e));
     });
     AssignTexPaths(part, resolvedTexPaths);
@@ -74,8 +79,8 @@ void PartMaterialRuntime::Rebase(
         return;
     }
     baseMaterials_ = baseMaterials;
-    cachedGeneration_ = ~uint64_t(0); // Buildと同じく、差し替え後は必ず再評価させる
     AssignTexPaths(part, resolvedTexPaths);
+    cachedGeneration_ = ~uint64_t(0);
 }
 
 void PartMaterialRuntime::AssignTexPaths(
@@ -98,32 +103,23 @@ void PartMaterialRuntime::AssignTexPaths(
 }
 
 void PartMaterialRuntime::CollectTextureCandidatesForResolver(
-    const rs::legacy_pi::SwitchResolver& resolve,
-    std::vector<std::array<std::string, 3>>& out) const {
+    const rs::legacy_pi::ActiveTriggers& activeTriggers,
+    std::vector<std::array<std::string, 3>>& out, bool allCandidates) const {
     for (const MaterialTexEntry& e : texEntries_) {
         if (e.base.empty()) continue;
-        if (!rs::legacy_pi::IsTriggerActive(e.trig, resolve)) continue;
+        if (!allCandidates && !activeTriggers(e.trig)) continue;
         out.push_back({e.base, e.normal, e.pbr});
     }
 }
 
-void PartMaterialRuntime::CollectTextureTriggerSwitches(
-    const std::vector<std::string>& candidates, std::set<std::string>& referenced) const {
-    for (const MaterialTexEntry& e : texEntries_) {
-        if (e.base.empty()) continue;
-        rs::legacy_pi::AddReferencedSwitches(e.trig, candidates, referenced);
-    }
-}
-
 void PartMaterialRuntime::ApplyTextureEntries(
-    const rs::legacy_pi::SwitchResolver& resolve, const std::vector<std::string>* excludedSwitches,
+    const rs::legacy_pi::ActiveTriggers& activeTriggers, const RuntimeTextureSwitches* runtimeSwitches,
     std::vector<MaterialApplyResult>& out) const {
     for (const MaterialTexEntry& e : texEntries_) {
         if (e.materialId < 0 || size_t(e.materialId) >= out.size()) continue;
-        if (excludedSwitches != nullptr &&
-            rs::legacy_pi::TriggerReferencesAnySwitch(e.trig, *excludedSwitches))
+        if (runtimeSwitches != nullptr && (e.referencesSystemSwitch || runtimeSwitches->Covers(e.refs)))
             continue;
-        if (!rs::legacy_pi::IsTriggerActive(e.trig, resolve)) continue;
+        if (!activeTriggers(e.trig)) continue;
         MaterialApplyResult& r = out[size_t(e.materialId)];
         r.hasTextureOverride = true;
         r.base = e.base;
@@ -133,26 +129,27 @@ void PartMaterialRuntime::ApplyTextureEntries(
 }
 
 std::vector<MaterialApplyResult> PartMaterialRuntime::ResolveTextureOverridesExcludingSwitches(
-    const rs::legacy_pi::SwitchResolver& resolve,
-    const std::vector<std::string>& excludedSwitches) const {
+    const rs::legacy_pi::ActiveTriggers& activeTriggers,
+    const RuntimeTextureSwitches& runtimeSwitches) const {
     std::vector<MaterialApplyResult> out(baseMaterials_.size());
     for (size_t i = 0; i < baseMaterials_.size(); ++i) {
         out[i].materialId = int(i);
         out[i].color = baseMaterials_[i];
     }
-    ApplyTextureEntries(resolve, &excludedSwitches, out);
+    ApplyTextureEntries(activeTriggers, &runtimeSwitches, out);
     return out;
 }
 
-std::vector<MaterialApplyResult> PartMaterialRuntime::Apply(
-    const rs::legacy_pi::SwitchResolver& resolve, uint64_t generation, float dayAlpha) const {
-    return ApplyCached(resolve, generation, dayAlpha);
+const std::vector<MaterialApplyResult>& PartMaterialRuntime::ApplyCached(
+    const rs::legacy_pi::ActiveTriggers& activeTriggers, uint64_t generation, float dayAlpha) const {
+    if (generation == cachedGeneration_) return cachedResults_;
+    cachedResults_ = Apply(activeTriggers, dayAlpha);
+    cachedGeneration_ = generation;
+    return cachedResults_;
 }
 
-const std::vector<MaterialApplyResult>& PartMaterialRuntime::ApplyCached(
-    const rs::legacy_pi::SwitchResolver& resolve, uint64_t generation, float dayAlpha) const {
-    if (generation == cachedGeneration_) return cachedResults_;
-
+std::vector<MaterialApplyResult> PartMaterialRuntime::Apply(
+    const rs::legacy_pi::ActiveTriggers& activeTriggers, float dayAlpha) const {
     std::vector<MaterialApplyResult> out(baseMaterials_.size());
     for (size_t i = 0; i < baseMaterials_.size(); ++i) {
         out[i].materialId = int(i);
@@ -160,14 +157,8 @@ const std::vector<MaterialApplyResult>& PartMaterialRuntime::ApplyCached(
     }
     if (out.empty()) return out;
 
-    // 1エントリの active 判定は共有関数 IsTriggerActive に一本化
-    // （chain の全ステップをAND評価。SwitchCase の Default は
-    // TriggerStep::declaredCaseValues 単体で完結するため、ここで
-    // switchName横断のsiblingスキャンを行う必要はない）。
-    using rs::legacy_pi::IsTriggerActive;
-
     // --- テクスチャ: 宣言順、最後に active だったもの勝ち。
-    ApplyTextureEntries(resolve, nullptr, out);
+    ApplyTextureEntries(activeTriggers, nullptr, out);
 
     // --- EnvMap / BumpMap / AlphaZeroTest / Transparent / NoCastShadow / NoReceiveShadow:
     // 条件が成り立つ指定に載った材質のフラグを立てる。baseMaterials_ は読込時の指定を反映する前の
@@ -176,7 +167,7 @@ const std::vector<MaterialApplyResult>& PartMaterialRuntime::ApplyCached(
     const auto collectActive = [&](const std::vector<rs::legacy_pi::MaterialFlagCustomizer>& entries) {
         std::vector<char> active(out.size(), 0);
         for (const rs::legacy_pi::MaterialFlagCustomizer& e : entries) {
-            if (!IsTriggerActive(e.trig, resolve)) continue;
+            if (!activeTriggers(e.trig)) continue;
             for (int mid : e.materialIds)
                 if (mid >= 0 && size_t(mid) < out.size()) active[size_t(mid)] = 1;
         }
@@ -201,7 +192,7 @@ const std::vector<MaterialApplyResult>& PartMaterialRuntime::ApplyCached(
     // --- 色/材質: 宣言順、最後に active だったもの勝ち（項目単位で上書き、
     // has* フラグが立っていない項目はベース値のまま = 前の適用結果を保持）。
     for (const auto& e : colorEntries_) {
-        if (!IsTriggerActive(e.trig, resolve)) continue;
+        if (!activeTriggers(e.trig)) continue;
         for (int mid : e.materialIds) {
             if (mid < 0 || size_t(mid) >= out.size()) continue;
             rs::render::Material& c = out[mid].color;
@@ -233,7 +224,7 @@ const std::vector<MaterialApplyResult>& PartMaterialRuntime::ApplyCached(
     const bool dumpAlpha = rs::platform::ReadEnvironmentVariable("RS_DUMP_ALPHA_CLASS") != nullptr;
     for (const auto& e : alphaEntries_) {
         if (e.materialId < 0 || size_t(e.materialId) >= out.size()) continue;
-        const bool active = IsTriggerActive(e.trig, resolve);
+        const bool active = activeTriggers(e.trig);
         const float resolvedAlpha = e.isDayAlpha ? dayAlpha :
             (e.isNightAlpha ? 1.0f - dayAlpha : e.alpha);
         // ChangeAlphaが実際に発火しているか、発火時の値は幾つかを確定する。
@@ -245,9 +236,49 @@ const std::vector<MaterialApplyResult>& PartMaterialRuntime::ApplyCached(
         out[e.materialId].color.diffuse[3] = resolvedAlpha;
     }
 
-    cachedResults_ = std::move(out);
-    cachedGeneration_ = generation;
-    return cachedResults_;
+    return out;
+}
+
+void ResolvePartMaterials(const PartMaterialRuntime& material, const PartAnimationRuntime& animation,
+                         const rs::legacy_pi::ActiveTriggers& active, float dayAlpha,
+                         bool runtimeEvaluated, const RuntimeTextureSwitches& runtimeTextureSwitches,
+                         std::span<rs::render::Material> materials) {
+    if (!material.Empty()) {
+        const std::vector<MaterialApplyResult> results = material.Apply(active, dayAlpha);
+        std::vector<MaterialApplyResult> textureResults;
+        if (runtimeEvaluated)
+            textureResults = material.ResolveTextureOverridesExcludingSwitches(active, runtimeTextureSwitches);
+        for (const MaterialApplyResult& result : results) {
+            if (result.materialId < 0 || static_cast<size_t>(result.materialId) >= materials.size()) continue;
+            rs::render::Material& target = materials[static_cast<size_t>(result.materialId)];
+            const MaterialApplyResult& texture = runtimeEvaluated &&
+                static_cast<size_t>(result.materialId) < textureResults.size()
+                ? textureResults[static_cast<size_t>(result.materialId)] : result;
+            if (texture.hasTextureOverride) {
+                target.texturePath = texture.base;
+                target.normalPath = result.AllowsNormal() ? texture.normal : std::string();
+                target.ormPath = result.AllowsOrm() ? texture.pbr : std::string();
+            }
+            target.useEnvMap = result.color.useEnvMap;
+            target.useBumpMap = result.color.useBumpMap;
+            target.forceAlphaTest = result.color.forceAlphaTest;
+            target.castShadow = result.color.castShadow;
+            target.receiveShadow = result.color.receiveShadow;
+            std::copy_n(result.color.diffuse, 4, target.diffuse);
+            std::copy_n(result.color.specular, 3, target.specular);
+            target.power = result.color.power;
+            std::copy_n(result.color.emissive, 3, target.emissive);
+        }
+    }
+    std::vector<PartAnimationRuntime::StaticUvResult> uvResults;
+    animation.CollectStaticUv(active, uvResults);
+    for (const PartAnimationRuntime::StaticUvResult& result : uvResults) {
+        if (result.materialId < 0 || static_cast<size_t>(result.materialId) >= materials.size()) continue;
+        rs::render::Material& target = materials[static_cast<size_t>(result.materialId)];
+        target.uvTransform[0] = result.uv.a; target.uvTransform[1] = result.uv.b;
+        target.uvTransform[2] = result.uv.c; target.uvTransform[3] = result.uv.d;
+        target.uvTransform[4] = result.uv.tx; target.uvTransform[5] = result.uv.ty;
+    }
 }
 
 } // namespace rs::legacy_plugin

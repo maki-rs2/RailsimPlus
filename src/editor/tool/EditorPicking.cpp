@@ -13,6 +13,7 @@
 
 #include "../../world/alignment/TrackTraversal.h"
 #include "../../world/alignment/TrackQuery.h"
+#include "../../world/geometry/EditorGeometryTuning.h"
 
 namespace rs::editor {
 
@@ -116,6 +117,10 @@ std::vector<Guid> Editor::PickEdgesInRect(float x0, float y0, float x1, float y1
     return result;
 }
 
+float Editor::DefaultEdgePickRadiusPx() {
+    return rs::world::EditorGeometryTuning::Embedded().edgePickMinRadiusPx;
+}
+
 Guid Editor::PickEdgeS(const rs::core::Ray& ray, float screenX, float screenY, const Mat4& viewProj, uint32_t width,
                        uint32_t height, double& outS, float pxRadius,
                        bool skipCenterlineOnly) const {
@@ -134,7 +139,8 @@ Guid Editor::PickEdgeS(const rs::core::Ray& ray, float screenX, float screenY, c
             float rayT = 0.0f, segmentT = 0.0f, distance = 0.0f;
             if (rs::core::RayClosestPointOnSegment(ray, a, b, rayT, segmentT, distance)) {
                 const Vec3 point = Vec3::Lerp(a, b, segmentT);
-                const float radius = radiusScale.RadiusAt(point);
+                const double radius = std::max(rs::world::EditorGeometryTuning::Embedded().edgePickHalfWidthM,
+                                               static_cast<double>(radiusScale.RadiusAt(point)));
                 if (distance <= radius && (best == NilGuid() || distance < bestDistance)) {
                     bestDistance = distance;
                     best = kv.first;

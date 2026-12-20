@@ -136,6 +136,7 @@ struct SubMesh {
                alphaClass != SubmeshAlphaClass::BlendedInPlace;
     }
     float center[3] = {0, 0, 0};   // ローカル空間の近似中心（頂点平均）
+    bool operator==(const SubMesh&) const = default;
 };
 
 struct Mesh {
@@ -143,6 +144,14 @@ struct Mesh {
     std::vector<uint32_t>   indices;
     std::vector<SubMesh>    submeshes;
     std::vector<Material>   materials;
+    // 描く順(材質アルファの降順)を決めるアルファ。材質ごとに、読込時の Diffuse.a を持つ。
+    // 実行時の材質の上書きでは並べ替えが変わらないように、materials の値とは別に持つ。空なら materials の値を使う。
+    std::vector<float>      sortAlpha;
+
+    float SortAlphaAt(uint32_t materialIndex) const {
+        if (materialIndex < sortAlpha.size()) return sortAlpha[materialIndex];
+        return materialIndex < materials.size() ? materials[materialIndex].diffuse[3] : 1.0f;
+    }
 
     // 毎フレーム書き換える頂点の範囲。頂点配列の末尾の連続した範囲(first + count == vertices.size())に限る。
     // count == 0 が通常(書き換えない)。0 でないときだけ、専用の書き換え可能な頂点バッファへ上げる。

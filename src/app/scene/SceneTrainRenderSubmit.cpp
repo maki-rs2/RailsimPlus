@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include <spdlog/spdlog.h>
 
 #include "../../plugins/load/runtime/DynamicJointPlacement.h"
 #include "../../plugins/load/runtime/HeadlightWorldTracker.h"
@@ -16,39 +17,78 @@
 #include "../../world/alignment/TrackTraversal.h"
 #include "../plugin_session/PluginRuntimeApplier.h"
 #include "../plugin_session/SessionFrameStep.h"
+#include "ParsedPluginCache.h"
 #include "SceneTrainWheelSound.h"
+#include "../diagnostics/TrainRowProfile.h"
 #include "../../world/alignment/TrackGraph.h"
 
 namespace rs::app {
+
+rs::render::PartXform MakeCarPartTransform(const rs::core::Mat4& world) {
+    rs::render::PartXform result;
+    std::memcpy(result.world, world.m, sizeof(result.world));
+    std::memcpy(result.normalMat, world.m, sizeof(result.normalMat));
+    result.normalMat[12] = result.normalMat[13] = result.normalMat[14] = 0.0f;
+    return result;
+}
+
 namespace {
 
 //車体の行列を基準に、描画と同じパーツ行列から赤枠とピッキング用の箱を作る
 //車軸は回転で箱が揺れるので対象外にする(車体や台車の内側に収まる)
-void UpdateCarPickBox(SceneSlotPool::Slot& slot) {
+void UpdateCarPickBox(SceneSlotPool::Slot& slot, const rs::legacy_plugin::PluginRenderRow* row) {
     using AnchorKind = rs::legacy_plugin::TrainVehicleTemplate::PartRenderInfo::AnchorKind;
     SceneSlotPool::CarRenderSnapshot& car = slot.carSnapshot;
-    const std::vector<rs::legacy_plugin::LoadedPlugin::PartPlacement>& placements =
-        slot.session.plugin.assemblyPlacements;
-    if (car.carPartBoundsDirty || car.carPartBounds.size() != placements.size()) {
-        car.carPartBounds = ComputePartLocalBounds(slot.session.plugin.assemblyMesh.vertices,
-                                                   placements.size());
-        car.carPartBoundsDirty = false;
-    }
     const rs::legacy_plugin::TrainVehicleTemplate& tmpl = car.trainTemplate;
+    const auto includedInBox = [&tmpl](int defIndex) {
+        return defIndex >= 0 && static_cast<size_t>(defIndex) < tmpl.partRender.size() &&
+               tmpl.partRender[static_cast<size_t>(defIndex)].anchorKind != AnchorKind::Axle;
+    };
     //基準は末尾のBody(通常は車体)。無い縮退プラグインはheadの行列
     rs::core::Mat4 frame = car.lastCarWorld;
     if (!tmpl.bodyPartIndex.empty()) {
         const size_t bodyDefIndex = static_cast<size_t>(tmpl.bodyPartIndex.back());
         if (bodyDefIndex < car.carDefPartWorlds.size()) frame = car.carDefPartWorlds[bodyDefIndex];
     }
-    std::vector<rs::core::Mat4> worlds(placements.size(), rs::core::Mat4::Identity());
-    std::vector<bool> included(placements.size(), false);
-    const size_t count = std::min(placements.size(), car.carPartWorlds.size());
-    for (size_t i = 0; i < count; ++i) {
-        std::memcpy(worlds[i].m, car.carPartWorlds[i].world, sizeof(worlds[i].m));
-        const int defIndex = placements[i].WorldPartIndex();
-        included[i] = defIndex >= 0 && static_cast<size_t>(defIndex) < tmpl.partRender.size() &&
-                      tmpl.partRender[static_cast<size_t>(defIndex)].anchorKind != AnchorKind::Axle;
+    std::vector<rs::core::Mat4> worlds;
+    std::vector<bool> included;
+    if (row != nullptr) {
+        //定義の行から決められる組: 範囲は行が選んだ候補の頂点、並びはパーツ定義の添字
+        const size_t partCount = slot.session.plugin.def.parts.size();
+        // 範囲は候補の並びだけで決まるので、並びのキー(行を解き直したときだけ作る)が変わったときだけ作り直す。
+        bool candidatesChanged = false;
+        if (car.carPartBoundsRowSerial != slot.rowCache.serial) {
+            std::string key = MakePluginRowGeometryKey(*slot.session.plugin.renderDefinition, *row);
+            candidatesChanged = key != car.carPartBoundsKey;
+            car.carPartBoundsKey = std::move(key);
+            car.carPartBoundsRowSerial = slot.rowCache.serial;
+        }
+        if (car.carPartBoundsDirty || car.carPartBounds.size() != partCount || candidatesChanged) {
+            car.carPartBounds = rs::legacy_plugin::ComputeRowPartBounds(
+                *slot.session.plugin.renderDefinition, *row, partCount);
+            car.carPartBoundsDirty = false;
+        }
+        worlds.assign(partCount, rs::core::Mat4::Identity());
+        std::copy_n(car.carDefPartWorlds.begin(), std::min(partCount, car.carDefPartWorlds.size()), worlds.begin());
+        included.resize(partCount);
+        for (size_t i = 0; i < partCount; ++i) included[i] = includedInBox(static_cast<int>(i));
+    } else {
+        //StretchZYなど定義の行から決められない組: 組み立ての並び
+        car.carPartBoundsRowSerial = 0; car.carPartBoundsKey.clear(); // 行の組へ戻ったとき作り直させる
+        const std::vector<rs::legacy_plugin::LoadedPlugin::PartPlacement>& placements =
+            slot.session.plugin.assemblyPlacements;
+        if (car.carPartBoundsDirty || car.carPartBounds.size() != placements.size()) {
+            car.carPartBounds = ComputePartLocalBounds(slot.session.plugin.assemblyMesh.vertices,
+                                                       placements.size());
+            car.carPartBoundsDirty = false;
+        }
+        worlds.assign(placements.size(), rs::core::Mat4::Identity());
+        included.assign(placements.size(), false);
+        const size_t count = std::min(placements.size(), car.carPartWorlds.size());
+        for (size_t i = 0; i < count; ++i) {
+            std::memcpy(worlds[i].m, car.carPartWorlds[i].world, sizeof(worlds[i].m));
+            included[i] = includedInBox(placements[i].WorldPartIndex());
+        }
     }
     const TrainPickBox box = BuildTrainPickBox(car.carPartBounds, worlds, included, frame);
     car.carPickFrame = frame;
@@ -74,14 +114,17 @@ void BuildCarPartTransforms(SceneSlotPool::Slot& slot, const std::vector<rs::cor
                        session.plugin, static_cast<uint32_t>(slot.carSnapshot.carPartWorlds.size())) >= 0) {
             world = slot.carSnapshot.lastCarWorld;
         }
-        rs::render::PartXform partTransform;
-        std::memcpy(partTransform.world, world.m, sizeof(partTransform.world));
-        std::memcpy(partTransform.normalMat, world.m, sizeof(partTransform.normalMat));
-        partTransform.normalMat[12] = partTransform.normalMat[13] =
-            partTransform.normalMat[14] = 0.0f;
-        slot.carSnapshot.carPartWorlds.push_back(partTransform);
+        slot.carSnapshot.carPartWorlds.push_back(MakeCarPartTransform(world));
     }
 }
+}
+
+std::vector<rs::render::PartXform> BuildCarDefinitionPartTransforms(const SceneSlotPool::Slot& slot) {
+    std::vector<rs::render::PartXform> result;
+    const std::vector<rs::core::Mat4>& worlds = slot.carSnapshot.carDefPartWorlds;
+    for (size_t i = 0; i < slot.session.plugin.def.parts.size(); ++i)
+        result.push_back(MakeCarPartTransform(i < worlds.size() ? worlds[i] : rs::core::Mat4::Identity()));
+    return result;
 }
 
 void SceneTrainController::SubmitRenderSnapshot(
@@ -113,6 +156,12 @@ void SceneTrainController::SubmitRenderSnapshot(
     }
 
     batching_.EndFrame(app);
+    if (frame.geometryUploadCount > 0)
+        spdlog::info("[scene] スロットで描く車両のメッシュを上げました: {}件", frame.geometryUploadCount);
+    if (frame.releasedMeshCount > 0)
+        spdlog::info("[scene] バッチへ戻った車両のスロットのメッシュを解放しました: {}件", frame.releasedMeshCount);
+    const SceneTrainBatching::FrameStats& groups = batching_.CurrentFrameStats();
+    RecordTrainRowFrame(frame.batchedCount, frame.fallbackCount, groups.drawGroups, groups.estimatedDraws);
 
     const SceneTrainBatching::FrameStats& batchStats = batching_.CurrentFrameStats();
     const auto milliseconds = [](std::chrono::nanoseconds duration) {
@@ -134,7 +183,6 @@ void SceneTrainController::SubmitRenderSnapshot(
     lastRenderSubmitStats_.singleCarKeys = batchStats.keysWithCount1;
     lastRenderSubmitStats_.contentKeys = batchStats.distinctContentKeys;
     lastRenderSubmitStats_.folders = batchStats.distinctFolders;
-    lastRenderSubmitStats_.modelSwaps = batchStats.batchKeyRefreshes;
     lastRenderSubmitStats_.geometryUploads = frame.geometryUploadCount;
     lastRenderSubmitStats_.ensureBatchCalls = batchStats.ensureBatchCalls;
     lastRenderSubmitStats_.ensureBatchFailures = batchStats.ensureBatchFailures;
@@ -182,13 +230,15 @@ void SceneTrainController::SubmitCarSlot(SubmitFrame& frame, size_t slotIndex, S
                                 static_cast<int>(rs::world::GuidHash{}(slot.carSnapshot.carSnapshotTrainId) & 0x7fffffffU));
     session.ApplyRoutineSwitchOverrides(slot.carSnapshot.carSnapshotRoutineSwitchOverrides);
     session.RefreshSwitchGeneration();
-    LazySwitchEvaluation evaluation(session);
-    const rs::legacy_pi::SwitchResolver switchResolver = evaluation.Resolver();
-    if (session.UpdateDynamicModels(switchResolver)) {
+    const rs::legacy_pi::ActiveTriggers& switchResolver = session.ActiveSwitchTriggers();
+    // 空の判定・箱・バッチがどれも同じ行を使う。バッチの有無に依存しないので、ここで先に解く。
+    // 行はスイッチの世代で解くので、世代の確定(RefreshSwitchGeneration)の後に引く。
+    const rs::legacy_plugin::PluginRenderRow* row = EnsureSlotRow(slot);
+    // 組み立てが要る組だけ、ChangeModel の組み立てを作り直す。定義を持つ組は、行の候補の変化を RequestSlotMeshIfOutdated が拾う。
+    if (UpdateSlotDynamicModels(slot, row)) {
         slot.carSnapshot.carGeometryDirty = true;
         slot.carSnapshot.carPartBoundsDirty = true;
         slot.carSnapshot.carGpuMeshUploadFailed = false;
-        batching_.RefreshSlotBatchKey(slotIndex, slot);
     }
 
     const ProfileClock::time_point partWorldStart = ProfileClock::now();
@@ -221,7 +271,7 @@ void SceneTrainController::SubmitCarSlot(SubmitFrame& frame, size_t slotIndex, S
     std::vector<rs::core::Mat4> dynamicWorlds;
     if (session.requiresDynamicPartWorlds) {
         dynamicWorlds = rs::app::ResolveDynamicPartWorlds(
-            session.plugin.def, session.moverRuntimes, switchResolver, session.SwitchGeneration(),
+            session.plugin.def, session.moverRuntimes, switchResolver,
             rs::render::ToGpuFloat(slot.carSnapshot.carSnapshotDeltaSeconds), kDynamicRotateSpeedScale,
             frame.clock->SecondsOfDay(), &tracking, nullptr, &partSystemFrames);
     }
@@ -268,19 +318,26 @@ void SceneTrainController::SubmitCarSlot(SubmitFrame& frame, size_t slotIndex, S
     rs::app::SetSoundEffectVelocities(
         session.soundEffectStates,
         rs::app::ComputeTrainSoundVelocity(headFrame.tangent, velocityKmh));
-    BuildCarPartTransforms(slot, partWorlds);
-    UpdateCarPickBox(slot);
+    // 組み立ての並びの行列は、組み立てで描く組と、組み立てのメッシュが GPU に残っている組だけが使う
+    // (定義の行で描く組は、パーツ定義の並びの carDefPartWorlds を使う)。
+    if (SlotUsesAssemblyPartWorlds(slot, row)) BuildCarPartTransforms(slot, partWorlds);
+    UpdateCarPickBox(slot, row);
     slot.carSnapshot.carSnapshotDeltaSeconds = 0.0;
     slot.carSnapshot.carSnapshotDistanceMeters = 0.0;
     lastRenderSubmitStats_.partWorldMs +=
         solveMs + std::chrono::duration<double, std::milli>(ProfileClock::now() - composeWorldStart).count();
 
-    const bool addedToBatch = batching_.TryAddInstance(app, slotIndex, slot, slot.carSnapshot.carPartWorlds);
+    const bool addedToBatch = batching_.TryAddInstance(app, slotIndex, slot);
     if (addedToBatch) {
         ++frame.batchedCount;
+        // バッチで描く間は、スロットのGPUのメッシュに触れない。戻ってから一定フレーム経ったら解放する。
+        if (ReleaseIdleBatchedSlotMesh(app, slot, slotIndex)) ++frame.releasedMeshCount;
         return;
     }
     ++frame.fallbackCount;
+    slot.batchedFramesWithMesh = 0;
+    if (TrainRowsEnabled())
+        ProfileTrainRow(slot.entityId, slot.residency.generation, slot.session, /*batched=*/false);
     SubmitFallbackSlot(frame, slotIndex, slot);
 }
 
@@ -289,39 +346,47 @@ void SceneTrainController::SubmitFallbackSlot(SubmitFrame& frame, size_t slotInd
     App& app = *frame.app;
     const ProfileClock::time_point fallbackStart = ProfileClock::now();
     app.SetSceneSlotFadeAlpha(static_cast<UINT>(slotIndex), slot.carSnapshot.carFadeAlpha);
+    const rs::legacy_plugin::PluginRenderRow* row = EnsureSlotRow(slot);
+    // 行が何も描かない間は、上げずに隠す。失敗の印を立てないので、行が変われば次のフレームで描ける。
+    if (RowSlotDrawsNothing(slot, row)) {
+        app.SetSceneSlotVisible(static_cast<UINT>(slotIndex), false);
+        return;
+    }
     app.SetSceneSlotVisible(static_cast<UINT>(slotIndex), true);
+    // 定義の行から描く組は、行の候補が変わったときも上げ直す(待たない差し替えに任せるので、先に解放しない)。
+    if (RequestSlotMeshIfOutdated(slot, row)) {
+        slot.carSnapshot.carGeometryDirty = true;
+        slot.carSnapshot.carGpuMeshUploadFailed = false;
+    }
     const bool forceMaterial = slot.carSnapshot.carGeometryDirty || !slot.hasGpuMesh;
     if (!slot.carSnapshot.carGpuMeshUploadFailed && (slot.carSnapshot.carGeometryDirty || !slot.hasGpuMesh)) {
-        // assemblyMeshが空(LOD非表示等でChangeModel変更のたびにcarGeometryDirty
-        // だけが立つケース)は、何度アップロードを試みても必ず失敗する。ChangeModel
-        // 側は差分検知(PluginModelVariant.cpp:111)があるため呼ばれること自体は
-        // 正常だが、ここで毎回UploadSceneMeshToGpuまで進めると空メッシュ警告
-        // (MeshUpload.cpp)が無駄に連発するので、事前に弾いて恒久失敗として
-        // 記録する(バッチ側SceneTrainBatching.cppの同種早期
-        // リターンとロジックを揃えている)。
-        if (slot.session.plugin.assemblyMesh.vertices.empty() ||
-            slot.session.plugin.assemblyMesh.indices.empty()) {
+        // 組み立てから描く組が何も描かないときは、何度上げても失敗する。空メッシュ警告が
+        // 連発しないよう、事前に弾いて失敗として記録する(バッチ側の判定と同じ関数を使う)。
+        if (SlotDrawsNothing(slot.session, row)) {
             slot.carSnapshot.carGpuMeshUploadFailed = true;
         } else {
-            const std::string geometryKey =
-                MakePluginGeometryKey(slot.residency.contentKey, slot.session);
             ++frame.geometryUploadCount;
-            if (app.UploadSceneMeshToGpu(static_cast<UINT>(slotIndex), geometryKey,
-                                         slot.session.SceneUploadMesh())) {
-                slot.hasGpuMesh = true;
+            if (UploadSlotMesh(app, slot, slotIndex, row)) {
                 slot.carSnapshot.carGeometryDirty = false;
             } else {
                 slot.carSnapshot.carGpuMeshUploadFailed = true;
             }
         }
     }
+    // 上げたメッシュが定義と行から作ったものなら、バッチと同じ評価と、パーツ定義の並びの行列で描く。
+    const std::optional<RowMaterialRoute> route = SlotRowMaterialRoute(slot);
     SessionRuntimeTimings timings;
     ApplySceneRuntime(app, app.ScenePipeline(static_cast<UINT>(slotIndex)), slot.session,
-                      slot.appliedMaterialSwitchGeneration, forceMaterial, &timings);
+                      slot.appliedMaterialSwitchGeneration, forceMaterial, &timings, route ? &*route : nullptr);
     frame.fallbackMaterialMs +=
         std::chrono::duration<double, std::milli>(timings.materials).count();
-    app.SetScenePartWorlds(static_cast<UINT>(slotIndex), slot.carSnapshot.carPartWorlds,
-                          slot.residency.generation);
+    if (route) {
+        app.SetScenePartWorlds(static_cast<UINT>(slotIndex), BuildCarDefinitionPartTransforms(slot),
+                              slot.residency.generation);
+    } else {
+        app.SetScenePartWorlds(static_cast<UINT>(slotIndex), slot.carSnapshot.carPartWorlds,
+                              slot.residency.generation);
+    }
     if (slot.hasGpuMesh && !slot.carSnapshot.carGeometryDirty && slot.session.HasDynamicStretchZy()) {
         const std::vector<rs::render::MeshVertex> vertices =
             rs::legacy_plugin::BuildStretchZyDynamicVertices(

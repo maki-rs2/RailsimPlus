@@ -19,7 +19,7 @@ void GpuContext::RecordSceneOnlyCaptureIfRequested(rs::rhi::CommandList commandL
 void GpuContext::RecordCaptureCopy(ID3D12GraphicsCommandList* cmdList) {
     captureRecorded_ = true; // 失敗しても同じ要求で再試行しない
     captureBuf_.Reset();
-    D3D12_RESOURCE_DESC bbDesc = backBuffers_[frameIndex_]->GetDesc();
+    D3D12_RESOURCE_DESC bbDesc = backBuffers_[backBufferIndex_]->GetDesc();
     UINT64 totalBytes = 0;
     device_->GetCopyableFootprints(&bbDesc, 0, 1, 0, &captureLayout_, nullptr, nullptr,
                                    &totalBytes);
@@ -52,7 +52,7 @@ void GpuContext::RecordCaptureCopy(ID3D12GraphicsCommandList* cmdList) {
     // COPY_SOURCEへ一時遷移してコピーし、元のRENDER_TARGETへ戻す。
     D3D12_RESOURCE_BARRIER toCopySrc = {};
     toCopySrc.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-    toCopySrc.Transition.pResource = backBuffers_[frameIndex_].Get();
+    toCopySrc.Transition.pResource = backBuffers_[backBufferIndex_].Get();
     toCopySrc.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
     toCopySrc.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
     toCopySrc.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
@@ -63,7 +63,7 @@ void GpuContext::RecordCaptureCopy(ID3D12GraphicsCommandList* cmdList) {
     dst.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
     dst.PlacedFootprint = captureLayout_;
     D3D12_TEXTURE_COPY_LOCATION src = {};
-    src.pResource = backBuffers_[frameIndex_].Get();
+    src.pResource = backBuffers_[backBufferIndex_].Get();
     src.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
     src.SubresourceIndex = 0;
     cmdList->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);

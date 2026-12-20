@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <map>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -23,7 +24,7 @@
 #include "../../plugins/load/runtime/SoundEffectAttachment.h"
 #include "../../plugins/load/runtime/SoundEffectWorldTracker.h"
 #include "../../plugins/load/PluginLoader.h"
-#include "../../plugins/schema/SwitchDependencyGate.h"
+#include "../../plugins/schema/SwitchProgramEvaluator.h"
 #include "../../plugins/schema/SystemSwitchAxes.h"
 #include "../../world/time/GameClock.h"
 #include "../../world/time/SceneSharedSwitches.h"
@@ -141,6 +142,8 @@ public:
     size_t movablePartCount = 0;
     size_t movableGroupCount = 0;
     bool referencesViewFrame = false;
+    // 継手の参照が解けないパーツを1つでも持つか(BuildRuntimes時に算出)。車両は、この組を組み立てから描く。
+    bool hasUnresolvedJointPart = false;
     // referencesViewFrame の内訳。姿勢の再計算を省けるかは、参照している基準姿勢だけを比べて決める。
     bool referencesCameraFrame = false;
     bool referencesLightFrame = false;
@@ -174,13 +177,7 @@ public:
 
     // userSwitches/systemSwitches の内容が前回 RefreshSwitchGeneration() 時点
     // から変化したかどうかを表す世代カウンタ(未変化なら同値のまま)。
-    // PartMaterialRuntime::Apply / PartAnimationRuntime::Update /
-    // PartMoverRuntime::UpdateActivation へ渡し、「スイッチ値が変わっていない
-    // フレームでは customizer 群の発動判定(IsTriggerActive)を丸ごとスキップし、
-    // 前回の判定結果を使い回す」ためのキー。customizerが非常に多い
-    // 発車標のようなプラグインでは、この世代キャッシュと
-    // EvalSwitchExprのAST事前コンパイル化(SwitchExpr.cpp)の組で
-    // フレーム時間を大幅に減らせる。
+    // 共通評価器が、値の配列と発動条件の集合を前回のまま使えるかを判断する。
     uint64_t& SwitchGeneration() { return switches_.switchGeneration; }
     uint64_t SwitchGeneration() const { return switches_.switchGeneration; }
 
@@ -216,16 +213,20 @@ public:
         std::optional<rs::world::SceneSharedSwitchValues> sharedState = std::nullopt) const;
 
     // 焼き込みでも実行時でも、同じ入力の優先順位と距離の量子化を使う。
-    // mode が RuntimeEvaluated のときは、システムスイッチに依存する ChangeTexture のテクスチャを
+    // mode が RuntimeEvaluated のときは、実行時に値が変わるスイッチ(システムスイッチと、
+    // runtimeTextureSwitches で指定したスイッチ)に依存する ChangeTexture のテクスチャを
     // 焼き込まない。実行時に毎フレーム評価し直すセッションでは、どの ChangeTexture も active でない
-    // 材質の戻り先が焼き込み後のテクスチャになるため、読込時の既定値で決めた差し替えが
-    // システムスイッチの値が違う個体にも残ってしまう。色・フラグは Full と同じく焼き込む。
+    // 材質の戻り先が焼き込み後のテクスチャになるため、読込時の値で決めた差し替えが
+    // 実行時に値が違う個体にも残ってしまう。色・フラグは Full と同じく焼き込む。
     enum class BakeMode {
         Full,             // 今のスイッチ値で有効なテクスチャ・色・フラグをすべて焼き込む
-        RuntimeEvaluated, // 上に加えて、システムスイッチ依存のテクスチャ差し替えは焼き込まない
+        RuntimeEvaluated, // 上に加えて、実行時に値が変わるスイッチ依存のテクスチャ差し替えは焼き込まない
     };
     void ApplySwitchEvaluation(const SwitchEvaluationInput& input);
-    void BakeSwitchMaterials(const SwitchEvaluationInput& input, BakeMode mode = BakeMode::Full);
+    void BakeSwitchMaterials(const SwitchEvaluationInput& input, BakeMode mode = BakeMode::Full,
+                             const rs::legacy_plugin::RuntimeTextureSwitches& runtimeTextureSwitches = {});
+    BakeMode MaterialBakeMode() const { return materialBakeMode_; }
+    const rs::legacy_plugin::RuntimeTextureSwitches& RuntimeTextureSwitches() const { return runtimeTextureSwitches_; }
 
     void ApplyRoutineSwitchOverrides(const std::map<std::string, int32_t>& overrides);
 
@@ -304,7 +305,13 @@ public:
     // plugin.models[]/assemblyMesh を差し替え、対応する materialRuntimes も
     // 新しいベースマテリアルで作り直す。GPUアップロードは行わない(呼び出し側
     // main.cpp が戻り値=true のときだけ表示中メッシュを再アップロードする)。
-    bool UpdateDynamicModels(const rs::legacy_pi::SwitchResolver& resolve);
+    bool UpdateDynamicModels(const rs::legacy_pi::ActiveTriggers& active);
+    // スイッチの世代で控えた、今の値での判定。
+    const rs::legacy_pi::ActiveTriggers& ActiveSwitchTriggers() const;
+    // 世代を見ずに、今のスイッチの値でその場で評価し直した判定。値を直前に書き換えた直後の呼び出し用。
+    rs::legacy_pi::ActiveTriggers EvaluateSwitchTriggers() const {
+        return rs::legacy_pi::Evaluate(*plugin.def.switchProgram, Resolver());
+    }
 
     const std::vector<uint32_t>& DynamicMaterialIndices() const {
         return dynamicMaterialIndices_;
@@ -339,7 +346,7 @@ public:
     // switches(DefineSwitch)の有無は判定に含めない: 常駐エンティティのスイッチは
     // ApplySwitchOptions()でロード直後に1回だけ.rs2のSwitchOptionへ確定させ、
     // 以後はUIからも自動更新スイッチ("_CAMDIST"等、main.cppのグローバルsessionのみ
-    // 対象)からも変化しない。つまりswitchesを持つプラグインでもTryGetStaticInstanceMesh()
+    // 対象)からも変化しない。つまりswitchesを持つプラグインでもTryGetStaticInstanceVariants()
     // がキャプチャするassemblyMesh(ApplySwitchOptionsAndBake後の状態)は以後ずっと
     // 不変であり、instance化しても安全(ただし同一folderで異なるSwitchOptionを持つ
     // 配置は別バケットにする必要がある。呼び出し側=SceneRenderer/EditorViewportが
@@ -367,6 +374,11 @@ private:
     std::optional<rs::render::Mesh> sceneUploadMesh_;
     // moverRuntimes/materialRuntimes/animationRuntimes を plugin から構築し、可動部の数を数える。
     void BuildRuntimes();
+    // assemblyPlacements の各パーツへ材質ランタイムを当てる(焼き込みと照合で共有)。
+    void ResolveAssemblyMaterials(const rs::legacy_pi::ActiveTriggers& active,
+                                  std::span<rs::render::Material> materials) const;
+    BakeMode materialBakeMode_ = BakeMode::Full;
+    rs::legacy_plugin::RuntimeTextureSwitches runtimeTextureSwitches_;
     // BakeSwitchMaterials()が上書き前に戻す「素の状態」のassemblyMesh.materials
     // スナップショット。上書き(ChangeTexture/ChangeMaterial/ChangeAlpha)はr.hasTextureOverride
     // 等の条件が立った要素にしか書かないため、セッションを使い回して2回目以降
@@ -375,35 +387,7 @@ private:
     std::vector<rs::render::Material> pristineAssemblyMaterials_;
     bool hasPristineAssemblyMaterials_ = false;
     std::vector<uint32_t> dynamicMaterialIndices_;
-    uint64_t lastDynamicModelSwitchGeneration_ = UINT64_MAX;
-    // def.parts と1:1。ChangeModel の候補全部が参照するスイッチ(先勝ちなので、どの候補の参照が
-    // 変わっても選ばれる候補が変わりうる)。値が変わっていないパーツは判定し直さない。
-    std::vector<rs::legacy_pi::SwitchDependencyGate> changeModelGates_;
-};
-
-// 評価の入力(BuildSwitchEvaluationInput)を、リゾルバが最初に引かれたときにだけ作る。
-// 入力はスイッチの表を写すので重い。使う側(可動部の発動判定・模型の差し替え)は、スイッチの世代が
-// 前回と同じなら引かずに戻るので、そのときは作らずに済む。作られる入力は、先に作った場合と同じ。
-// sessionとこのオブジェクトは、Resolverが返す関数より長く生きること。作ってからリゾルバを使い終えるまで
-// sessionのスイッチを変えないこと。
-class LazySwitchEvaluation {
-public:
-    explicit LazySwitchEvaluation(const PluginSession& session) : session_(session) {}
-    LazySwitchEvaluation(const LazySwitchEvaluation&) = delete;
-    LazySwitchEvaluation& operator=(const LazySwitchEvaluation&) = delete;
-
-    rs::legacy_pi::SwitchResolver Resolver() {
-        return [this](const std::string& name) -> int32_t { return Input().ResolveSwitch(name); };
-    }
-
-private:
-    const SwitchEvaluationInput& Input() {
-        if (!input_.has_value()) input_ = session_.BuildSwitchEvaluationInput();
-        return *input_;
-    }
-
-    const PluginSession& session_;
-    std::optional<SwitchEvaluationInput> input_;
+    mutable rs::legacy_pi::SwitchProgramEvaluator switchEvaluator_;
 };
 
 } // namespace rs::app

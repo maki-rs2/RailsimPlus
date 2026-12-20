@@ -68,8 +68,9 @@ void HandleWorkspaceBack(rmlui::RmlUiWorkspaceView* const view, rs::editor::Edit
     };
     handlers[workspace::EnumIndex(input::EscapeTarget::Tool)] = [&] {
         ToolCancelAction toolCancel(editor, viewMode);
-        const workspace::BackResult result = view->Back(toolCancel.HasCancelableOperation());
+        const workspace::BackResult result = view->Back(toolCancel.HasCancelableOperation(), toolCancel.HasSelection());
         if (result == workspace::BackResult::DeferredToTool) toolCancel.CancelOperation();
+        if (result == workspace::BackResult::DeferredToSelection) toolCancel.ClearSelection();
         if (result == workspace::BackResult::LeaveCabinView) {
             FormationAction({services.pluginSelector, services.sceneRegistry, services.sceneRenderer,
                              services.trainPlacementUi, services.layoutDocument, services.cabinCamera, services.camera, services.localization})

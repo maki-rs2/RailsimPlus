@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <utility>
 
 #include "../plugin_session/FlareTextureUpload.h"
 #include "../plugin_session/LensFlareStyleConvert.h"
@@ -11,7 +12,10 @@
 #include "../plugin_session/PluginSession.h"
 #include "../../plugins/load/ModelMeshHelpers.h"
 #include "../../render/resource/RenderTuning.h"
+#include "../plugin_session/SessionFrameStep.h"
 #include "EmissiveSourceResolve.h"
+#include "SlotBatchRow.h"
+
 
 namespace rs::app {
 
@@ -70,26 +74,49 @@ bool MarkNearClusters(const std::vector<rs::render::EmissiveCluster>& clusters,
     return any;
 }
 
-// スロットの自己発光の面の光源の元(ワールド座標)。部品の行列は描画と同じ組立の配置の並びのもの
-// (編成は車両の部品行列、情景は最後の姿勢を並べ直して配置の行列を掛けたもの)。姿勢がまだ無いか、
+// スロットの部品の行列(ワールド座標)。定義の行から描く組(byDefinition)はパーツ定義の添字の並び、
+// そうでない組は組立の配置の並び(編成は車両の部品行列、情景は最後の姿勢を並べ直して配置の行列を掛けたもの)。
+// 情景で姿勢がまだ無ければ偽。
+bool GatherSlotPartWorlds(const SceneSlotPool::Slot& slot, bool byDefinition, std::vector<rs::core::Mat4>& partWorlds) {
+    const PluginSession& session = slot.session;
+    if (slot.isTrainCar) {
+        if (byDefinition) {
+            partWorlds = slot.carSnapshot.carDefPartWorlds;
+            return true;
+        }
+        partWorlds.resize(slot.carSnapshot.carPartWorlds.size());
+        for (std::size_t i = 0; i < partWorlds.size(); ++i)
+            std::memcpy(partWorlds[i].m, slot.carSnapshot.carPartWorlds[i].world, sizeof(partWorlds[i].m));
+        return true;
+    }
+    if (!slot.sceneryPick.hasLatestPose) return false;
+    if (byDefinition) {
+        partWorlds.resize(session.plugin.def.parts.size());
+        for (std::size_t i = 0; i < partWorlds.size(); ++i)
+            partWorlds[i] = DefinitionPartWorld(i, slot.sceneryPick.latestDynamicWorlds, slot.cachedEntityWorld);
+        return true;
+    }
+    partWorlds = rs::legacy_plugin::GatherAssemblyPartWorlds(session.plugin, slot.sceneryPick.latestDynamicWorlds);
+    for (rs::core::Mat4& world : partWorlds) world = rs::core::Mat4::Mul(world, slot.cachedEntityWorld);
+    return true;
+}
+
+// スロットの自己発光の面の光源の元(ワールド座標)。row が nullptr でなければ定義の行から描く組で、clusters は
+// 定義の全候補のまとまり。nullptr なら clusters は組立メッシュのまとまり。姿勢がまだ無いか、
 // どのまとまりもカメラから遠ければ偽。カメラから遠いまとまりは出さない。
-bool CollectSlotEmissiveSources(const SceneSlotPool::Slot& slot,
+bool CollectSlotEmissiveSources(const SceneSlotPool::Slot& slot, const rs::legacy_plugin::PluginRenderRow* row,
                                 const std::vector<rs::render::EmissiveCluster>& clusters,
                                 const StaticHeadlightSource& view, const rs::render::LocalLightTuning& tuning,
                                 std::vector<rs::core::Mat4>& partWorlds, std::vector<std::uint8_t>& nearClusters,
                                 std::vector<EmissiveSource>& out) {
     const PluginSession& session = slot.session;
-    if (slot.isTrainCar) {
-        partWorlds.resize(slot.carSnapshot.carPartWorlds.size());
-        for (std::size_t i = 0; i < partWorlds.size(); ++i)
-            std::memcpy(partWorlds[i].m, slot.carSnapshot.carPartWorlds[i].world, sizeof(partWorlds[i].m));
-    } else {
-        if (!slot.sceneryPick.hasLatestPose) return false;
-        partWorlds = rs::legacy_plugin::GatherAssemblyPartWorlds(session.plugin, slot.sceneryPick.latestDynamicWorlds);
-        for (rs::core::Mat4& world : partWorlds) world = rs::core::Mat4::Mul(world, slot.cachedEntityWorld);
-    }
+    if (!GatherSlotPartWorlds(slot, row != nullptr, partWorlds)) return false;
     if (!MarkNearClusters(clusters, partWorlds, view, tuning.emissiveCullDistance, nearClusters)) return false;
-    const SessionMaterialState material{&session.plugin, &session.materialRuntimes, session.Resolver(),
+    if (row != nullptr) {
+        AppendRowEmissiveSources(*session.plugin.renderDefinition, *row, clusters, partWorlds, &nearClusters, out);
+        return true;
+    }
+    const SessionMaterialState material{&session.plugin, &session.materialRuntimes, &session.ActiveSwitchTriggers(),
                                         session.SwitchGeneration(), session.DayAlpha()};
     AppendEmissiveSources(clusters, ResolveSessionEmissive(material),
                           [&](std::size_t clusterIndex, const rs::render::EmissiveCluster& cluster) -> const rs::core::Mat4* {
@@ -117,14 +144,14 @@ void AppendEmissiveLights(const std::vector<EmissiveSource>& sources,
 void HeadlightCollector::AppendSession(const PluginSession& session, std::uint64_t ownerKey,
                                        FlareTextureSlots& textureSlots,
                                        std::vector<rs::render::HeadlightLight>& out) {
-    const rs::legacy_pi::SwitchResolver switchResolver = session.Resolver();
+    const rs::legacy_pi::ActiveTriggers& switchResolver = session.ActiveSwitchTriggers();
     const std::size_t count = std::min(session.headlightAttachments.size(), session.headlightStates.size());
     for (std::size_t i = 0; i < count; ++i) {
         const HeadlightAttachment& attachment = session.headlightAttachments[i];
         const HeadlightRuntimeState& state = session.headlightStates[i];
         // 位置をまだ求めていない灯具(Tickが走る前のスロット)は原点で光ってしまうので出さない。
         if (!state.hasWorld) continue;
-        if (!rs::legacy_pi::IsTriggerActive(attachment.trig, switchResolver)) continue;
+        if (!switchResolver(attachment.trig)) continue;
 
         out.push_back(MakeLight(attachment, state.worldPos, state.worldDir, CombineKey(ownerKey, i), textureSlots));
     }
@@ -228,12 +255,21 @@ CollectedLights HeadlightCollector::Collect(const std::vector<SceneSlotPool::Slo
         const std::uint64_t ownerKey = CombineKey(kSlotOwnerTag, slotIndex);
         const std::size_t firstHeadlight = lights.headlights.size();
         AppendSession(slot.session, ownerKey, textureSlots, lights.headlights);
-        if (!tuning.emissiveEnabled || !slot.session.plugin.emissiveClusters) continue;
+        if (!tuning.emissiveEnabled) continue;
+        // 描くときと同じ判定(SlotNeedsAssembly)で選ぶ。定義の行から描く組は定義のまとまりと行の材質、
+        // 組み立てから描く組は組立メッシュのまとまりと今の材質を使う。
+        const rs::legacy_plugin::PluginRenderRow* definitionRow =
+            EnsureSlotRow(slot);
+        const bool byAssembly = SlotNeedsAssembly(slot, definitionRow);
+        const rs::legacy_plugin::PluginRenderRow* row = byAssembly ? nullptr : definitionRow;
+        const rs::legacy_plugin::EmissiveClusterSet* clusterSet = byAssembly
+            ? slot.session.plugin.emissiveClusters.get() : slot.session.plugin.renderDefinition->emissiveClusters.get();
+        if (clusterSet == nullptr) continue;
         // 作り終える前のモデルは、出来上がるフレームから光る。
-        const std::vector<rs::render::EmissiveCluster>* clusters = slot.session.plugin.emissiveClusters->Ready();
+        const std::vector<rs::render::EmissiveCluster>* clusters = clusterSet->Ready();
         if (clusters == nullptr || clusters->empty()) continue;
         sources.clear();
-        if (!CollectSlotEmissiveSources(slot, *clusters, staticSource, tuning, scratch_.partWorlds,
+        if (!CollectSlotEmissiveSources(slot, row, *clusters, staticSource, tuning, scratch_.partWorlds,
                                         scratch_.nearClusters, sources)) continue;
         headlightPositions.clear();
         for (std::size_t i = firstHeadlight; i < lights.headlights.size(); ++i)

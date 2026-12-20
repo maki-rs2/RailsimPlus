@@ -5,6 +5,7 @@
 #include <unordered_map>
 
 #include "../diagnostics/PhaseTimes.h"
+#include "SceneSceneryBatching.h"
 #include "SceneSlotPool.h"
 #include "../../sim/PlatformApproach.h"
 #include "../../world/scene/SceneRegistry.h"
@@ -21,9 +22,7 @@ enum class SceneryTickPhase {
     Switches,       // スイッチ(時刻・視点距離・駅の接近)と、その確定
     Pose,           // 可動部とパーツ行列
     PlatformParent, // 親に追従する番線のレール
-    Geometry,       // 模型の差し替えの上げ直し
     PickBox,        // 選ぶための箱
-    Upload,         // パーツ行列の送り
 };
 
 class SceneSceneryRuntime {
@@ -44,6 +43,9 @@ public:
               const rs::world::GameClock& clock, const rs::world::SolarState& sun,
               double latitudeDeg, double nightThresholdSin, const ViewContext& view,
               bool refreshFrameSwitches);
+    // 描画フレームごとに1回、個体をバッチかスロットのどちらで描くかを決めて書く。
+    // バッチで描く個体はバッチへ登録し、変わったバッチだけを積み直す。スロットで描く個体は、
+    // GPUのメッシュを(無ければ)上げて、姿勢・材質・アニメをスロットの MeshPipeline へ書く。
     void UpdateAnimations(App& app, std::vector<SceneSlotPool::Slot>& slots);
     const TickStats& LastTickStats() const { return lastTickStats_; }
 
@@ -62,6 +64,7 @@ private:
                             const TimeSwitchFrame* timeFrame, const ViewContext& view);
 
     bool writeCalendarForTemporary_ = true;
+    SceneSceneryBatching batching_;
     TickStats lastTickStats_;
     size_t lastAnimatedSlotCount_ = SIZE_MAX;
 };

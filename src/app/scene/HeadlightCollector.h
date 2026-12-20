@@ -7,6 +7,7 @@
 //
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -19,6 +20,7 @@
 #include "../plugin_session/FlareTextureSlots.h"
 #include "EmissiveSource.h"
 #include "SceneSlotPool.h"
+#include "SlotBatchRow.h"
 #include "StaticHeadlightRoster.h"
 #include "TrackLightSources.h"
 #include "../../core/Math.h"

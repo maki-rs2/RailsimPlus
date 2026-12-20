@@ -1,8 +1,6 @@
 #include "InstanceBatchManager.h"
 
 #include <cstring>
-#include <set>
-#include <tuple>
 
 #include "../pipeline/MeshPipelineTypes.h"
 #include "../resource/RenderTuning.h"
@@ -12,20 +10,8 @@ namespace rs::render {
 
 namespace {
 
-// 静的な建物のバッチが使うテクスチャ枠数。先頭3枠のダミー表と、(base, normal, orm)の
-// 組ごとの枠(MeshTexturePool::GetOrCreateTexGroupと同じ数え方)の合計。
-// 静的バッチは読込後にテクスチャが増えないので、この数だけ確保すれば足りる。
-UINT StaticBatchTextureSlots(const Mesh& mesh) {
-    constexpr UINT kDummyTableSlots = 3;
-    std::set<std::tuple<std::string, std::string, std::string>> groups;
-    UINT slots = kDummyTableSlots;
-    for (const Material& mat : mesh.materials) {
-        if (mat.texturePath.empty()) continue;
-        if (!groups.emplace(mat.texturePath, mat.normalPath, mat.ormPath).second) continue;
-        slots += TextureSlotCost(mat.normalPath, mat.ormPath);
-    }
-    return slots;
-}
+// 静的な建物のバッチは読込後にテクスチャが増えないので、材質の画像の枠だけ確保すれば足りる。
+UINT StaticBatchTextureSlots(const Mesh& mesh) { return CountTextureSlots(mesh.materials); }
 
 } // namespace
 

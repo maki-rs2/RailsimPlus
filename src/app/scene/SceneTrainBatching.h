@@ -11,15 +11,22 @@
 #include "../../render/pipeline/MeshPipeline.h"
 #include "../plugin_session/PluginRuntimeApplier.h"
 #include "SceneSlotPool.h"
+#include "SlotBatchRow.h"
+#include "TrainRowDrawing.h"
+#include "../../plugins/load/PluginRenderDefinition.h"
+#include <map>
+
+namespace rs::render { class TrainInstanceBatch; }
 
 namespace rs::app {
 
 class App;
+std::vector<rs::render::PartXform> BuildCarDefinitionPartTransforms(const SceneSlotPool::Slot& slot);
 
 // Train の描画だけをスロットからマルチパート・インスタンスバッチへ移す責務。
 class SceneTrainBatching {
 public:
-    struct FrameStats {
+    struct FrameStats : SlotBatchResolveStats {
         size_t eligibilityChecks = 0;
         size_t indexedSlots = 0;
         // 計測用: 全体を「車両全体のジオメトリ署名」単位でキー化した場合の
@@ -43,20 +50,14 @@ public:
         // 生タプル)自体が分裂の主因(同一フォルダでも号車等の個体差スイッチが違うだけで
         // 別contentKeyになっている)と判断できる。
         size_t distinctFolders = 0;
-        size_t batchKeyRefreshes = 0;
-        size_t staticOverrideResolves = 0;
-        size_t staticOverrideCacheHits = 0;
         std::chrono::nanoseconds indexTime{};
         std::chrono::nanoseconds eligibilityTime{};
-        std::chrono::nanoseconds staticOverrideResolveTime{};
-        std::chrono::nanoseconds animationOverlayTime{};
         // 計測用: TryAddInstance内でFrameStatsの他項目に含まれない残り区間
         // (EnsureBatch/テクスチャ解決/AddInstanceのCPU側コピー)の内訳。
-        std::chrono::nanoseconds textureOverrideTime{};
+        // バッチの作成・行の解決の分は SlotBatchResolveStats が持つ。
         std::chrono::nanoseconds addInstanceTime{};
-        std::chrono::nanoseconds ensureBatchTime{};
-        size_t ensureBatchCalls = 0;
-        size_t ensureBatchFailures = 0;
+        size_t drawGroups = 0;
+        size_t estimatedDraws = 0;
     };
 
     void BeginFrame(App& app, const std::vector<SceneSlotPool::Slot>& slots);
@@ -64,9 +65,7 @@ public:
     // このフレームで実際に使われたバッチキー集合(batchInstanceCounts_)を元に
     // TrainInstanceBatchManager::PruneUnused を呼び、使われなくなったバッチをGCする。
     void EndFrame(App& app);
-    void RefreshSlotBatchKey(size_t slotIndex, const SceneSlotPool::Slot& slot);
-    bool TryAddInstance(App& app, size_t slotIndex, SceneSlotPool::Slot& slot,
-                        const std::vector<rs::render::PartXform>& partWorlds);
+    bool TryAddInstance(App& app, size_t slotIndex, SceneSlotPool::Slot& slot);
     const FrameStats& CurrentFrameStats() const { return currentFrameStats_; }
     // 内容のキーとフォルダの数(distinctContentKeys/distinctFolders)を数えるか。文字列の集合を作るので、
     // 計測中だけ立てる。
@@ -74,18 +73,11 @@ public:
 
 private:
     bool countKeyKinds_ = false;
-    static std::string MakeBatchKey(const SceneSlotPool::Slot& slot);
-    void UpdateSlotBatchKey(size_t slotIndex, const std::string& batchKey);
-
-    struct SlotStaticOverrideCache {
-        std::string batchKey;
-        uint64_t switchGeneration = 0;
-        SceneMaterialOverrides overrides;
-    };
 
     std::unordered_map<std::string, size_t> batchInstanceCounts_;
     std::vector<std::string> slotBatchKeys_;
-    std::vector<SlotStaticOverrideCache> slotStaticOverrideCaches_;
+    std::vector<SlotBatchRowCache> slotStaticOverrideCaches_;
+    std::unordered_map<std::string, std::map<size_t, std::vector<uint32_t>>> frameGroups_;
     // EnsureBatchが一度失敗したキーの負のキャッシュ。バッチ内容(mesh/switch確定値等)は
     // キーが変わらない限り不変なので、失敗は確定とみなし、EnsureBatchのGPU同期
     // アップロード試行を毎フレーム繰り返さない。

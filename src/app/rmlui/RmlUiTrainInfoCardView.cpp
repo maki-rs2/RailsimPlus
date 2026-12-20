@@ -24,6 +24,7 @@
 #include "RmlUiAnchoredElementPlacement.h"
 #include "../../world/alignment/GuidJson.h"
 #include "../action/FormationAction.h"
+#include "../action/ToastQueue.h"
 #include "../ui/FormationPanel.h"
 #include "../workspace/TrainInfoCardCatalog.h"
 #include "../workspace/AnchoredElementPlacement.h"
@@ -127,7 +128,8 @@ TrainCardModel BuildCard(const PlacedGroupViewModel& group, const FormationViewM
         out.name = def->name;
         out.carCount = static_cast<int>(def->carCount);
         if (!def->cars.empty()) {
-            out.icon = images.WantHeadIcon(def->cars.front().folderUtf8, def->cars.front().reversed);
+            const FormationCarViewModel& head = def->cars.front();
+            out.icon = images.WantHeadIcon(head.folderUtf8, head.reversed, head.switchOptions);
         }
     }
     out.speedDirection = workspace::GetSpeedPreset(workspace::DirectionOfTarget(group.targetSpeedKmh)).key;
@@ -173,8 +175,9 @@ void PublishCards(Rml::Vector<TrainCardModel>& current, Rml::Vector<TrainCardMod
 RmlUiTrainInfoCardView::RmlUiTrainInfoCardView() : model_(std::make_unique<TrainInfoCardsModel>()) {}
 RmlUiTrainInfoCardView::~RmlUiTrainInfoCardView() = default;
 
-void RmlUiTrainInfoCardView::Attach(const FormationRefs& refs) {
+void RmlUiTrainInfoCardView::Attach(const FormationRefs& refs, ToastQueue& queue) {
     refs_ = std::make_unique<FormationRefs>(refs);
+    queue_ = &queue;
 }
 
 void RmlUiTrainInfoCardView::RegisterModel(Rml::DataModelConstructor& constructor) {
@@ -188,7 +191,7 @@ void RmlUiTrainInfoCardView::RegisterModel(Rml::DataModelConstructor& constructo
             const Rml::String key = EventArgumentAt<Rml::String>(arguments, 1, Rml::String());
             if (!trainId.has_value()) return;
             for (const workspace::SpeedPreset& preset : workspace::kSpeedPresets) {
-                if (key == preset.key) FormationAction(*refs_).SetGroupSpeedPreset(*trainId, preset);
+                if (key == preset.key) NotifySpeedResult(FormationAction(*refs_).SetGroupSpeedPreset(*trainId, preset));
             }
         });
     constructor.BindEventCallback(
@@ -262,7 +265,13 @@ void RmlUiTrainInfoCardView::OnBeginStep(const std::string& cardId, int directio
 void RmlUiTrainInfoCardView::ApplySteps(const HeldStep& held, int steps) {
     if (!refs_ || steps == 0) return;
     // stepsの符号は押したボタンの向きと同じ。
-    FormationAction(*refs_).StepGroupTargetSpeedKmh(held.trainId, steps);
+    NotifySpeedResult(FormationAction(*refs_).StepGroupTargetSpeedKmh(held.trainId, steps));
+}
+
+void RmlUiTrainInfoCardView::NotifySpeedResult(bool accepted) {
+    if (!accepted && queue_ != nullptr && refs_) {
+        queue_->Post(ToastSeverity::Warning, refs_->localization.Text("train.toast.cannot_run_missing_cars"));
+    }
 }
 
 void RmlUiTrainInfoCardView::AdvanceHeldStep(double deltaSeconds) {

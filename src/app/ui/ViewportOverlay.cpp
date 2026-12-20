@@ -7,6 +7,7 @@
 
 #include "../../core/DebugDraw.h"
 #include "../../editor/tool/Editor.h"
+#include "../../world/alignment/TrackTraversal.h"
 #include "../diagnostics/SlowSectionLog.h"
 #include "../gpu/App.h"
 #include "../plugin_session/LayoutSession.h"
@@ -148,7 +149,7 @@ void DrawTrackEdges(const EditorViewportContext& ctx) {
         std::vector<rs::core::Vec3> points;
         points.reserve(edge.spline.size());
         for (const rs::world::TrackNodeSample& sample : edge.spline)
-            points.push_back(sample.pos + sample.up * edge.railTopLift);
+            points.push_back(rs::world::CurrentPosePoint(edge, sample.pos + sample.up * edge.railTopLift));
         ctx.app.DebugDrawList().AddPolyline(points.data(), points.size(), false,
                                             MakeTopStyle(color, selected ? tuning.selectedWidthPx : tuning.minWidthPx));
     }
@@ -166,7 +167,8 @@ void DrawCenterlines(const EditorViewportContext& ctx) {
             hovered ? colors.edgeHovered : colors.edgeMarkerIdle;
         std::vector<rs::core::Vec3> points;
         points.reserve(edge.spline.size());
-        for (const rs::world::TrackNodeSample& sample : edge.spline) points.push_back(sample.pos);
+        for (const rs::world::TrackNodeSample& sample : edge.spline)
+            points.push_back(rs::world::CurrentPosePoint(edge, sample.pos));
         ctx.app.DebugDrawList().AddPolyline(points.data(), points.size(), false,
                                             MakeTopStyle(color, selected ? tuning.selectedWidthPx : tuning.minWidthPx));
     }

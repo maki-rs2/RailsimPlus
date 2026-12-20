@@ -58,13 +58,24 @@ public:
     // 変更経路をこの1関数に集約しておくのは、後からUndoコマンドで包めるようにするため。
     void SetSwitchOption(const Guid& guid, size_t index, int32_t value);
 
-    // 運行に合わせた表示(行先・種別など)のように、保存しない一時的なスイッチ値を書く。
-    // 描画は保存値と同じく switchOptions を見るが、保存値は別に控えるのでPersistentRevision()は進まず、
-    // 保存には SavedSwitchOptions() の値が出る。ClearRuntimeSwitchOptions() で保存値へ戻す。
-    void SetRuntimeSwitchOption(const Guid& guid, size_t index, int32_t value);
+    // 運行に合わせた表示(行先・種別など)のように、保存しない一時的なスイッチ値(上書き)を書く。
+    // entity.switchOptionsは常に保存値で、上書きは別の表に持つ。PersistentRevision()は進まない。
+    // 車両は毎tick上書きを読むので通知しない。それ以外は、表示用の値が変わるときだけ
+    // SwitchChangeを記録してRevision()を進める。
+    // 戻り値は、表示用の値が変わって通知を記録したとき真。
+    // ClearRuntimeSwitchOptions()で上書きを消し、表示用の値を保存値へ戻す。
+    bool SetRuntimeSwitchOption(const Guid& guid, size_t index, int32_t value);
+    using RunSwitchOverrides = std::unordered_map<std::size_t, int32_t>;
+    // 個体の上書きの表を丸ごと差し替える。通知は、差し替えの前後で表示用の値が変わるときに1回だけ記録する
+    // (上書きを消してから別の値を書く2段にすると、前後の表示が同じでも通知が出る)。
+    // 表が今と同じなら何もしない。空の表はClearRuntimeSwitchOptions()と同じ。
+    // 値が保存値と同じ番号も表に残す。戻り値は、通知を記録したとき真。
+    bool ReplaceRuntimeSwitchOptions(const Guid& guid, RunSwitchOverrides overrides);
     void ClearRuntimeSwitchOptions(const Guid& guid);
-    // 保存すべきスイッチ値(一時的な値が書かれていれば、その前の保存値)。
-    const std::vector<int32_t>& SavedSwitchOptions(const SceneEntity& entity) const;
+    const RunSwitchOverrides& RuntimeSwitchOverrides(const Guid& guid) const;
+    // 表示・インスタンスのキー・ピッキング・スロットの同期に使うスイッチ値(保存値に上書きを重ねたもの)。
+    // 上書きの無い個体、通知しない種類(車両)の個体、registryに無い個体は保存値を返す。
+    const std::vector<int32_t>& DisplaySwitchOptions(const SceneEntity& entity) const;
 
     // 既存エンティティの参照先プラグインを差し替え、スイッチ確定値も渡された値にする(guid不一致時は何もしない)。
     // 構成の変化として扱い、静的バッチとスロットの作り直しを促す。保存対象の配置物ならPersistentRevision()も進む。
@@ -92,7 +103,7 @@ public:
     // レイアウトの変更あり判定(LayoutDocumentState)にはこちらを渡す。
     uint64_t PersistentRevision() const { return persistentRevision_; }
 
-    // SetSwitchOptionが値を変えた個体と、その変更より前のswitchOptions。
+    // 表示用の値が変わった個体と、その変更より前の表示用の値。
     // 同じ個体が複数回変わったときは、最初の変更前の値だけを残す。
     struct SwitchChange {
         Guid entityId;
@@ -101,6 +112,9 @@ public:
 
     // 溜まっているスイッチ変更を取り出して空にする。
     std::vector<SwitchChange> TakePendingSwitchChanges();
+    // 外部の個体の変更も同じキューへ記録する。シーンの世代は進めない。
+    void RecordSwitchChange(const Guid& guid, const std::vector<int32_t>& previousOptions);
+    bool HasPendingSwitchChanges() const { return !pendingSwitchChanges_.empty(); }
 
     struct PlacementChange {
         Guid entityId;
@@ -128,10 +142,16 @@ private:
     uint64_t revision_ = 0;
     uint64_t structureRevision_ = 0;
     uint64_t persistentRevision_ = 0;
-    // SetRuntimeSwitchOptionで一時的な値を書いた個体の、保存値の控え。
-    std::unordered_map<Guid, std::vector<int32_t>, GuidHash> savedSwitchOptions_;
-    // switchOptions を書き換え、変わったら true(pending と revision_ まで進める)。
-    bool WriteSwitchOption(SceneEntity& entity, size_t index, int32_t value);
+    // SetRuntimeSwitchOptionで書いた上書き(スイッチ番号→値)。
+    std::unordered_map<Guid, RunSwitchOverrides, GuidHash> runtimeSwitchOverrides_;
+    // 上書きのある個体(通知する種類のみ)の、保存値に上書きを重ねた表示用の値。
+    std::unordered_map<Guid, std::vector<int32_t>, GuidHash> displaySwitchOptions_;
+    // 上書きの変更をSwitchChangeで通知する種類か。
+    static bool NotifiesRunOverrideChanges(const SceneEntity& entity);
+    // 表示用の値の控えがあり、その番号が上書きされているか。
+    bool IsDisplayOverridden(const Guid& guid, size_t index) const;
+    // 個体の表示用の値の控えを、保存値と上書きから作り直す(上書きが無ければ消す)。
+    void RebuildDisplayOptions(const SceneEntity& entity);
     std::vector<SwitchChange> pendingSwitchChanges_;
     std::vector<PlacementChange> pendingPlacementChanges_;
 };

@@ -298,8 +298,8 @@ MainMenuCommand RmlUiWorkspaceView::TakeMainMenuCommand() {
     return std::exchange(mainMenuCommand_, MainMenuCommand::None);
 }
 
-rs::app::workspace::BackResult RmlUiWorkspaceView::Back(bool toolOperationPending) {
-    const rs::app::workspace::BackResult result = shell_.Back(toolOperationPending);
+rs::app::workspace::BackResult RmlUiWorkspaceView::Back(bool toolOperationPending, bool selectionPending) {
+    const rs::app::workspace::BackResult result = shell_.Back(toolOperationPending, selectionPending);
     RefreshViewModel();
     return result;
 }

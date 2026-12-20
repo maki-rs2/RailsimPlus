@@ -165,12 +165,13 @@ int RunTestPlugin(const std::string& folderUtf8, const std::string& defFile) {
             moverA[i].Build(lp.def.parts[i]);
             moverB[i].Build(lp.def.parts[i]);
         }
-        rs::legacy_pi::SwitchResolver zero = [](const std::string&) { return int32_t(0); };
-        rs::legacy_pi::SwitchResolver one = [](const std::string&) { return int32_t(1); };
+        const rs::legacy_pi::ActiveTriggers zero = rs::legacy_pi::EvaluateAllZero(*lp.def.switchProgram);
+        const rs::legacy_pi::ActiveTriggers one = rs::legacy_pi::Evaluate(
+            *lp.def.switchProgram, std::vector<int32_t>(lp.def.switchProgram->switchNames.size(), 1));
         std::vector<rs::core::Mat4> worldsA =
-            ResolveDynamicPartWorlds(lp.def, moverA, zero, /*switchGeneration=*/1, 0.0f, 0.0f, 0.0);
+            ResolveDynamicPartWorlds(lp.def, moverA, zero, 0.0f, 0.0f, 0.0);
         std::vector<rs::core::Mat4> worldsB =
-            ResolveDynamicPartWorlds(lp.def, moverB, one, /*switchGeneration=*/1, 0.0f, 0.0f, 0.0);
+            ResolveDynamicPartWorlds(lp.def, moverB, one, 0.0f, 0.0f, 0.0);
         int movedCount = 0;
         for (size_t i = 0; i < lp.def.parts.size(); ++i) {
             float dx = worldsA[i].m[12] - worldsB[i].m[12];
@@ -191,7 +192,7 @@ int RunTestPlugin(const std::string& folderUtf8, const std::string& defFile) {
     // デバイス無しで再現する。重複(同一パスの再デコード)がキャッシュ化で
     // 消せる分なので、総数/ユニーク数の両方を計測する。
     // 環境変数 RS_PROFILE_LOAD 指定時のみ実行(既定の診断出力を汚さないため)。
-    if (rs::platform::ReadEnvironmentVariable("RS_PROFILE_LOAD") != nullptr) {
+    if (rs::platform::LoadProfileEnabled()) {
         for (const auto& l : lp.log)
             if (l.rfind("[profile]", 0) == 0) std::printf("%s\n", l.c_str());
 

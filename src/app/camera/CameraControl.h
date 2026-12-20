@@ -80,14 +80,10 @@ public:
     bool HeightDragging() const { return moveDrag_ == MoveDragPhase::Moving; }
     // fastDown は倍率キー(Ctrl)の押下。基準点の移動中の倍率に使う。
     void OnMouseMove(int x, int y, bool fastDown);
+    void ApplyPointerDragDelta(double dx, double dy, bool fastDown);
     // 回転か基準点の移動が実際に動いている最中か(待ちは含まない)。呼び出し側はこの間、
-    // カーソルを隠して画面の中心へ戻し続け、画面の端で止まらないようにする。
+    // カーソルを隠してその場に固定し、生の入力から移動量を読む。
     bool PointerDragging() const { return rotating_ || moveDrag_ == MoveDragPhase::Moving; }
-    // 次の OnMouseMove の差分の基準にする位置を置き換える(カーソルを中心へ戻したとき)。
-    void SetDragPosition(int x, int y) {
-        lastDragPos_.x = x;
-        lastDragPos_.y = y;
-    }
     void ApplyLayingPointerDelta(const input::InputSource& input);
     void CancelPointerDrags();
     void OnWheel(float delta, bool shiftDown);
@@ -98,6 +94,8 @@ public:
 
     // カメラ画面の間だけ呼び、傾きの押下継続とリセットを反映する。
     void UpdateRoll(double dtSeconds, bool foreground, const input::InputSource& input);
+    // 回転キーの押下継続を、右ドラッグと同じ向きの変化として反映する。カメラ画面の外では傾きのキーでも回す。
+    void UpdateOrbitKeys(double dtSeconds, bool foreground, bool cameraScreen, const input::InputSource& input);
     // 直近の UpdateRoll で、傾きのキーを押して傾きを変えている最中か。
     bool IsRolling() const { return rolling_; }
 
@@ -140,6 +138,7 @@ private:
     // 移動ドラッグの1回分(dx, dy はpx)。
     void ApplyMoveDrag(double dx, double dy, bool vertical, bool fastDown, double distanceMeters);
     void ApplyRotateDrag(double dx, double dy);
+    void ApplyRotation(double yawRadians, double pitchRadians);
 
     // ドラッグ操作の状態(右ドラッグ=回転 / 左・中ドラッグ=基準点の移動)
     enum class MoveDragPhase { None, Pending, Moving };

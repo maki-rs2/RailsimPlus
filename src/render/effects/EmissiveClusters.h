@@ -23,10 +23,10 @@ struct EmissiveClusterTuning {
     float litThreshold = 0.1f;     // これより明るい画素を「発光している」とみなす(リニアの明るさ)
 };
 
-// まとまり1件。座標は組立メッシュの部品(partIndex)の座標。
+// まとまり1件。座標は、元にしたメッシュの部品(partIndex)の座標。
 struct EmissiveCluster {
-    std::uint32_t partIndex = 0;      // 組立メッシュの頂点の partIndex(組立の配置の並び)
-    std::uint32_t materialIndex = 0;  // 組立メッシュの材質の番号
+    std::uint32_t partIndex = 0;      // 元にしたメッシュの頂点の partIndex
+    std::uint32_t materialIndex = 0;  // 元にしたメッシュの材質の番号
     float center[3] = {0.0f, 0.0f, 0.0f};
     float normal[3] = {0.0f, 1.0f, 0.0f};
     float area = 0.0f;                // 面の向きへ射影した面積[m²](曲がった面は、広げた面積より小さい)

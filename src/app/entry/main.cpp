@@ -30,9 +30,7 @@
 #include "AppRuntimeSettingsInit.h"
 #include "LogSetup.h"
 #include "StartupFailureDialog.h"
-#ifdef RS_TUNING_HOT_RELOAD
 #include "RenderTuningHotReload.h"
-#endif
 #include "../camera/CameraControl.h"
 #include "../diagnostics/CompatScan.h"
 #include "../diagnostics/PluginTools.h"
@@ -160,10 +158,8 @@ int main(int argc, char** argv) {
     if (cli.shouldExit) return cli.exitCode;
 
     rs::app::ConfigureLogging(cli.logLevel, !IsUnattendedRun(cli) && !IsHeadlessRun(cli));
-#ifdef RS_TUNING_HOT_RELOAD
     // 調整値はログの設定の後(警告を出すため)、描画の初期化の前(起動時に1回だけ読む項目にも届けるため)に読む。
-    rs::app::LoadRenderTuningFromSource();
-#endif
+    if (rs::app::IsTuningHotReloadEnabled(cli)) rs::app::LoadRenderTuningFromSource();
 
     if (!comInitialized) {
         spdlog::error("[startup] CoInitializeExに失敗しました(hr=0x{:08X})",

@@ -84,9 +84,7 @@ void CopyBackActiveScene(LayoutSession& session, const rs::editor::Editor& edito
     for (const rs::world::SceneEntity& entity : sceneRegistry.Entities()) {
         if (entity.category != rs::world::SceneEntityCategory::Scenery) continue;
         if (!rs::world::IsUserPlacement(entity)) continue;
-        // 運行に合わせた一時的なスイッチ値は持ち出さない。
         manual.push_back(entity);
-        manual.back().switchOptions = sceneRegistry.SavedSwitchOptions(entity);
     }
     cache.manualScenery = std::move(manual);
 }

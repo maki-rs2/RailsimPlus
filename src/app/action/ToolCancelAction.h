@@ -22,6 +22,8 @@ public:
     bool HasCancelableOperation() const;
     // 取り消せる操作を取り消す。信号の仮止めと敷設の途中は1回で1段階戻る。
     void CancelOperation();
+    bool HasSelection() const;
+    void ClearSelection();
 
 private:
     rs::editor::Editor& editor_;

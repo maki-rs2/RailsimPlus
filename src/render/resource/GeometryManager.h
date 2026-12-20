@@ -9,6 +9,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <unordered_set>
 
 #include "../mesh/Mesh.h"
 #include "GeometryResource.h"
@@ -40,6 +41,7 @@ public:
 private:
     mutable std::mutex                          mutex_;
     WeakPtrCache<std::string, GeometryResource> cache_;
+    std::unordered_set<std::string> sizeWarnings_;
     std::list<std::shared_ptr<GeometryResource>> recent_; // 先頭が最後に残したもの
     size_t                                      recentBytes_ = 0;
 };

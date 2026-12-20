@@ -86,7 +86,7 @@ public:
     // Escの優先順位(WorkspaceShell::Back)を実行し、結果をデータモデルへ即時反映する。
     // toolOperationPendingは編集ツール側が判断した「取り消せる操作の途中か」。
     // ワークスペース表示時だけ呼ばれる想定。
-    rs::app::workspace::BackResult Back(bool toolOperationPending);
+    rs::app::workspace::BackResult Back(bool toolOperationPending, bool selectionPending);
     void SetUiHidden(bool hidden) { shell_.SetUiHidden(hidden); }
     // モード切替はアイコン操作と同じWorkspaceShell::SelectMode経路を通す。
     void SelectMode(rs::app::workspace::WorkMode mode);

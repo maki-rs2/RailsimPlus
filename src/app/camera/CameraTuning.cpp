@@ -24,6 +24,7 @@ CameraTuning ParseEmbedded() {
                 "flyToMaxSeconds", &CameraTuning::flyToMaxSeconds,
                 "flyToMetersPerSecond", &CameraTuning::flyToMetersPerSecond,
                 "rollRadiansPerSecond", &CameraTuning::rollRadiansPerSecond,
+                "orbitKeyRadiansPerSecond", &CameraTuning::orbitKeyRadiansPerSecond,
                 "flyMouseSensitivity", &CameraTuning::flyMouseSensitivity,
                 "flyPitchLimitRadians", &CameraTuning::flyPitchLimitRadians,
                 "viewHeightSensitivity", &CameraTuning::viewHeightSensitivity,

@@ -1,5 +1,7 @@
 #include "SignalModelSet.h"
 
+#include <algorithm>
+
 #include "../../plugins/schema/sidecar/SwitchAssignmentResolve.h"
 #include "../action/SignalPluginRules.h"
 #include "../../plugins/schema/PluginSchema.h"
@@ -43,7 +45,6 @@ void SignalModelSet::Rebuild(const rs::world::TrackGraph& graph, const SignalMod
     signals_.clear();
     lastStages_.clear();
     idToIndex_.clear();
-    pendingChanges_.clear();
     for (const rs::world::SpeedSignal& signal : graph.speedSignals) {
         if (signal.pluginFolderUtf8.empty()) continue;
         const std::optional<int> stage =
@@ -65,8 +66,8 @@ void SignalModelSet::Rebuild(const rs::world::TrackGraph& graph, const SignalMod
     }
 }
 
-bool SignalModelSet::UpdateAspects(const SignalModelSources& sources) {
-    if (!sources.displayStage) return false;
+bool SignalModelSet::UpdateAspects(const SignalModelSources& sources, const RunOverrideWriter& write) {
+    if (!sources.displayStage || !write) return false;
     bool anyChanged = false;
     for (size_t index = 0; index < entities_.size(); ++index) {
         const std::optional<int> stage = sources.displayStage(signals_[index]);
@@ -75,21 +76,25 @@ bool SignalModelSet::UpdateAspects(const SignalModelSources& sources) {
         rs::world::SceneEntity& entity = entities_[index];
         std::vector<int32_t> options = ComputeSwitchOptions(signals_[index], stage, sources);
         if (options == entity.switchOptions) continue;
-        bool alreadyPending = false;
-        for (const rs::world::SceneRegistry::SwitchChange& change : pendingChanges_) {
-            if (change.entityId == entity.guid) alreadyPending = true;
+        const std::vector<int32_t> previousOptions = entity.switchOptions;
+        const size_t count = std::max(options.size(), previousOptions.size());
+        for (size_t slot = 0; slot < count; ++slot) {
+            const int32_t value = slot < options.size() ? options[slot] : 0;
+            const int32_t previous = slot < previousOptions.size() ? previousOptions[slot] : 0;
+            if (value != previous) write(entity.guid, slot, value);
         }
-        if (!alreadyPending) pendingChanges_.push_back({entity.guid, entity.switchOptions});
-        entity.switchOptions = std::move(options);
         anyChanged = true;
     }
     return anyChanged;
 }
 
-std::vector<rs::world::SceneRegistry::SwitchChange> SignalModelSet::TakePendingSwitchChanges() {
-    std::vector<rs::world::SceneRegistry::SwitchChange> taken;
-    taken.swap(pendingChanges_);
-    return taken;
+void SignalModelSet::SetRunOverride(const rs::world::Guid& id, std::size_t index, std::int32_t value) {
+    const std::unordered_map<rs::world::Guid, size_t, rs::world::GuidHash>::const_iterator found = idToIndex_.find(id);
+    if (found == idToIndex_.end()) return;
+    std::vector<int32_t>& options = entities_[found->second].switchOptions;
+    if (index >= options.size()) options.resize(index + 1, 0);
+    options[index] = value;
+    TrimTrailingZeros(options);
 }
 
 const rs::world::SceneEntity* SignalModelSet::FindEntity(const rs::world::Guid& id) const {

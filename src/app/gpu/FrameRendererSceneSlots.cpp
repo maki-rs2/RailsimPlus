@@ -84,6 +84,8 @@ bool FrameRenderer::UploadSceneMeshWithBatch(ID3D12Device* device,
                                              DirectX::ResourceUploadBatch& upload, UINT slot,
                                              const std::string& geometryKey,
                                              const rs::render::Mesh& mesh) {
+    if (sceneMeshUploadCounts_.size() <= slot) sceneMeshUploadCounts_.resize(static_cast<size_t>(slot) + 1, 0);
+    ++sceneMeshUploadCounts_[slot];
     SceneSlotMeshBounds& meshBounds = sceneMeshBounds_[slot];
     meshBounds.hasVertices = !mesh.vertices.empty();
     std::memcpy(meshBounds.aabbMin, mesh.aabbMin, sizeof(meshBounds.aabbMin));
@@ -137,6 +139,9 @@ void FrameRenderer::FlushScenePartWorlds(UINT frameIndex) {
             dynamic.dirty[frame] = false;
         }
         if (!sceneSlotState_.PartWorldDirty()[slot][frame]) continue;
+        // 定義の並びの行列は、隠れているパーツの分も並ぶので、初期の容量(kSceneEntityMaxParts)を超えることがある。
+        // バッファは作成時の device_ で作り直す。失敗したら元の容量の分だけ書く。
+        scenePipelines_[slot].EnsurePartWorldCapacity(UINT(scenePartWorlds_[slot].size()), frameIndex);
         scenePipelines_[slot].UpdatePartWorlds(scenePartWorlds_[slot], frameIndex,
                                                sceneSlotState_.PartWorldKeys()[slot]);
         // 動いているパーツがある間は、書いた枠に前フレームの行列(速度)が残るので、両方の枠を
@@ -185,6 +190,22 @@ void FrameRenderer::ClearSceneSlotInternal(GpuContext& gpu, UINT slot, bool disc
     // 差し替える場合、テクスチャはほぼ不変なので保持すると再構築を丸ごと省ける
     // (テクスチャ再構築が切替時間の大半を占める。MeshPipeline::ResetGeometry のコメント参照)。
     if (discardTextures) scenePipelines_[slot].DiscardTexturePool();
+    ResetSceneSlotState(slot);
+    // レイアウトを閉じたときなど、シーンが空になったら残しておく理由がない。
+    const bool anySceneMesh = std::any_of(
+        scenePipelines_.begin(), scenePipelines_.end(),
+        [](const rs::render::MeshPipeline& pipeline) { return pipeline.HasMesh(); });
+    if (!anySceneMesh) rs::render::GetGeometryManager().ClearRecent();
+}
+
+void FrameRenderer::ReleaseSceneSlotMesh(UINT slot) {
+    if (slot >= scenePipelines_.size()) return;
+    scenePipelines_[slot].BeginInFlightSwap(UINT(frameCounter_));
+    scenePipelines_[slot].ResetGeometry();
+    ResetSceneSlotState(slot);
+}
+
+void FrameRenderer::ResetSceneSlotState(UINT slot) {
     sceneMeshBounds_[slot] = SceneSlotMeshBounds{};
     scenePartWorlds_[slot].clear();
     sceneDynamicVertices_[slot] = SceneDynamicVertices{};
@@ -196,11 +217,6 @@ void FrameRenderer::ClearSceneSlotInternal(GpuContext& gpu, UINT slot, bool disc
     // 別エンティティが描かれなくなるため、必ずtrueへ戻す。
     sceneSlotState_.Visible()[slot] = true;
     sceneSlotState_.FadeAlpha()[slot] = 1.0f;
-    // レイアウトを閉じたときなど、シーンが空になったら残しておく理由がない。
-    const bool anySceneMesh = std::any_of(
-        scenePipelines_.begin(), scenePipelines_.end(),
-        [](const rs::render::MeshPipeline& pipeline) { return pipeline.HasMesh(); });
-    if (!anySceneMesh) rs::render::GetGeometryManager().ClearRecent();
 }
 
 void FrameRenderer::SetSceneSlotVisible(UINT slot, bool visible) {

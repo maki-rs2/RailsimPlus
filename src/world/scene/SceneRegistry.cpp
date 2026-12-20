@@ -8,6 +8,23 @@
 
 namespace rs::world {
 
+namespace {
+
+int32_t SwitchValueAt(const std::vector<int32_t>& options, size_t index) {
+    return index < options.size() ? options[index] : 0;
+}
+
+// 範囲外の番号は0として比べる。
+bool SameSwitchValues(const std::vector<int32_t>& a, const std::vector<int32_t>& b) {
+    const size_t count = std::max(a.size(), b.size());
+    for (size_t index = 0; index < count; ++index) {
+        if (SwitchValueAt(a, index) != SwitchValueAt(b, index)) return false;
+    }
+    return true;
+}
+
+} // namespace
+
 Guid SceneRegistry::AddEntity(SceneEntity entity) {
     entity.guid = GenerateGuid();
     const Guid guid = entity.guid;
@@ -96,66 +113,121 @@ void SceneRegistry::UpdatePlacementWithScene(const Guid& guid, ScenePlacement pl
     ++entities_[found->second].placementRevision;
 }
 
-bool SceneRegistry::WriteSwitchOption(SceneEntity& entity, size_t index, int32_t value) {
-    const int32_t current = index < entity.switchOptions.size() ? entity.switchOptions[index] : 0;
-    if (current == value) return false;
+void SceneRegistry::RecordSwitchChange(const Guid& guid, const std::vector<int32_t>& previousOptions) {
     // 同じ個体が続けて変わっても、積み直しに要るのは最初の変更前の値だけ。
     bool alreadyPending = false;
     for (const SwitchChange& change : pendingSwitchChanges_) {
-        if (change.entityId == entity.guid) { alreadyPending = true; break; }
+        if (change.entityId == guid) { alreadyPending = true; break; }
     }
-    if (!alreadyPending) pendingSwitchChanges_.push_back({entity.guid, entity.switchOptions});
-    if (index >= entity.switchOptions.size()) {
-        entity.switchOptions.resize(index + 1, 0);
-    }
-    entity.switchOptions[index] = value;
-    ++revision_;
-    return true;
+    if (!alreadyPending) pendingSwitchChanges_.push_back({guid, previousOptions});
 }
 
 void SceneRegistry::SetSwitchOption(const Guid& guid, size_t index, int32_t value) {
     const std::unordered_map<Guid, size_t, GuidHash>::iterator found = guidToIndex_.find(guid);
     if (found == guidToIndex_.end()) return;
     SceneEntity& entity = entities_[found->second];
-    const auto saved = savedSwitchOptions_.find(guid);
-    if (saved != savedSwitchOptions_.end()) {
-        // 一時的な値の表示中に保存値を変えたら、控えの方を書き換える(表示は戻すときに反映される)。
-        std::vector<int32_t>& options = saved->second;
-        const int32_t current = index < options.size() ? options[index] : 0;
-        if (current == value) return;
-        if (index >= options.size()) options.resize(index + 1, 0);
-        options[index] = value;
-        if (IsUserPlacement(entity)) ++persistentRevision_;
-        return;
-    }
-    if (WriteSwitchOption(entity, index, value) && IsUserPlacement(entity)) ++persistentRevision_;
+    if (SwitchValueAt(entity.switchOptions, index) == value) return;
+    // 上書きが効いている番号は、保存値を変えても表示用の値が変わらない。
+    const bool displayFollows = !IsDisplayOverridden(guid, index);
+    std::vector<int32_t> previousDisplay;
+    if (displayFollows) previousDisplay = DisplaySwitchOptions(entity);
+    if (index >= entity.switchOptions.size()) entity.switchOptions.resize(index + 1, 0);
+    entity.switchOptions[index] = value;
+    RebuildDisplayOptions(entity);
+    if (IsUserPlacement(entity)) ++persistentRevision_;
+    if (!displayFollows) return;
+    RecordSwitchChange(guid, previousDisplay);
+    ++revision_;
 }
 
-void SceneRegistry::SetRuntimeSwitchOption(const Guid& guid, size_t index, int32_t value) {
+bool SceneRegistry::SetRuntimeSwitchOption(const Guid& guid, size_t index, int32_t value) {
     const std::unordered_map<Guid, size_t, GuidHash>::iterator found = guidToIndex_.find(guid);
-    if (found == guidToIndex_.end()) return;
-    SceneEntity& entity = entities_[found->second];
-    savedSwitchOptions_.try_emplace(guid, entity.switchOptions);
-    WriteSwitchOption(entity, index, value);
+    if (found == guidToIndex_.end()) return false;
+    const SceneEntity& entity = entities_[found->second];
+    RunSwitchOverrides& overrides = runtimeSwitchOverrides_[guid];
+    const RunSwitchOverrides::iterator existing = overrides.find(index);
+    if (existing != overrides.end() && existing->second == value) return false;
+    if (!NotifiesRunOverrideChanges(entity)) {
+        overrides[index] = value;
+        return false;
+    }
+    // 上書きの値が今の表示と同じでも、表へは残す(以降の保存値の変更で表示が動かないようにする)。
+    const bool displayChanges = SwitchValueAt(DisplaySwitchOptions(entity), index) != value;
+    std::vector<int32_t> previousDisplay;
+    if (displayChanges) previousDisplay = DisplaySwitchOptions(entity);
+    overrides[index] = value;
+    RebuildDisplayOptions(entity);
+    if (!displayChanges) return false;
+    RecordSwitchChange(guid, previousDisplay);
+    ++revision_;
+    return true;
+}
+
+bool SceneRegistry::ReplaceRuntimeSwitchOptions(const Guid& guid, RunSwitchOverrides overrides) {
+    const SceneEntity* entity = FindEntity(guid);
+    if (entity == nullptr) {
+        runtimeSwitchOverrides_.erase(guid);
+        displaySwitchOptions_.erase(guid);
+        return false;
+    }
+    const std::unordered_map<Guid, RunSwitchOverrides, GuidHash>::iterator current = runtimeSwitchOverrides_.find(guid);
+    const bool hadOverrides = current != runtimeSwitchOverrides_.end();
+    if (overrides.empty() ? !hadOverrides : (hadOverrides && current->second == overrides)) return false;
+    const bool notifies = NotifiesRunOverrideChanges(*entity);
+    std::vector<int32_t> previousDisplay;
+    if (notifies) previousDisplay = DisplaySwitchOptions(*entity);
+    if (overrides.empty()) runtimeSwitchOverrides_.erase(guid);
+    else runtimeSwitchOverrides_[guid] = std::move(overrides);
+    RebuildDisplayOptions(*entity);
+    if (!notifies || SameSwitchValues(previousDisplay, DisplaySwitchOptions(*entity))) return false;
+    RecordSwitchChange(guid, previousDisplay);
+    ++revision_;
+    return true;
 }
 
 void SceneRegistry::ClearRuntimeSwitchOptions(const Guid& guid) {
-    const auto saved = savedSwitchOptions_.find(guid);
-    if (saved == savedSwitchOptions_.end()) return;
-    std::vector<int32_t> options = std::move(saved->second);
-    savedSwitchOptions_.erase(saved);
-    const std::unordered_map<Guid, size_t, GuidHash>::iterator found = guidToIndex_.find(guid);
-    if (found == guidToIndex_.end()) return;
-    SceneEntity& entity = entities_[found->second];
-    const size_t count = std::max(options.size(), entity.switchOptions.size());
-    for (size_t index = 0; index < count; ++index) {
-        WriteSwitchOption(entity, index, index < options.size() ? options[index] : 0);
+    ReplaceRuntimeSwitchOptions(guid, {});
+}
+
+const std::vector<int32_t>& SceneRegistry::DisplaySwitchOptions(const SceneEntity& entity) const {
+    const auto shown = displaySwitchOptions_.find(entity.guid);
+    return shown == displaySwitchOptions_.end() ? entity.switchOptions : shown->second;
+}
+
+bool SceneRegistry::NotifiesRunOverrideChanges(const SceneEntity& entity) {
+    // 車両のスロットは毎tick上書きを読み直すので通知が要らない。
+    // 通知すると世代が進み、GPUの解放と再アップロードが起きる。
+    return entity.category != SceneEntityCategory::Car;
+}
+
+bool SceneRegistry::IsDisplayOverridden(const Guid& guid, size_t index) const {
+    if (!displaySwitchOptions_.contains(guid)) return false;
+    const std::unordered_map<Guid, RunSwitchOverrides, GuidHash>::const_iterator overrides = runtimeSwitchOverrides_.find(guid);
+    return overrides != runtimeSwitchOverrides_.end() && overrides->second.contains(index);
+}
+
+void SceneRegistry::RebuildDisplayOptions(const SceneEntity& entity) {
+    const std::unordered_map<Guid, RunSwitchOverrides, GuidHash>::const_iterator overrides = runtimeSwitchOverrides_.find(entity.guid);
+    if (overrides == runtimeSwitchOverrides_.end() || overrides->second.empty() || !NotifiesRunOverrideChanges(entity)) {
+        displaySwitchOptions_.erase(entity.guid);
+        return;
+    }
+    std::vector<int32_t>& display = displaySwitchOptions_[entity.guid];
+    display = entity.switchOptions;
+    for (const std::pair<const size_t, int32_t>& entry : overrides->second) {
+        // 範囲外の0は伸ばさない(末尾の0の有無で別の値として扱わないため)。
+        if (entry.first >= display.size()) {
+            if (entry.second == 0) continue;
+            display.resize(entry.first + 1, 0);
+        }
+        display[entry.first] = entry.second;
     }
 }
 
-const std::vector<int32_t>& SceneRegistry::SavedSwitchOptions(const SceneEntity& entity) const {
-    const auto saved = savedSwitchOptions_.find(entity.guid);
-    return saved == savedSwitchOptions_.end() ? entity.switchOptions : saved->second;
+const SceneRegistry::RunSwitchOverrides& SceneRegistry::RuntimeSwitchOverrides(const Guid& guid) const {
+    static const RunSwitchOverrides kEmpty;
+    const std::unordered_map<Guid, RunSwitchOverrides, GuidHash>::const_iterator found = runtimeSwitchOverrides_.find(guid);
+    return found == runtimeSwitchOverrides_.end() ? kEmpty : found->second;
 }
 
 void SceneRegistry::ReplaceEntityPlugin(const Guid& guid, std::string folderUtf8,
@@ -165,7 +237,8 @@ void SceneRegistry::ReplaceEntityPlugin(const Guid& guid, std::string folderUtf8
     SceneEntity& entity = entities_[found->second];
     entity.folderUtf8 = std::move(folderUtf8);
     entity.switchOptions = std::move(switchOptions);
-    savedSwitchOptions_.erase(guid);
+    runtimeSwitchOverrides_.erase(guid);
+    displaySwitchOptions_.erase(guid);
     MarkStructureChanged(IsUserPlacement(entity));
 }
 
@@ -211,8 +284,9 @@ void SceneRegistry::RebuildIndex() {
     for (size_t i = 0; i < entities_.size(); ++i) {
         guidToIndex_[entities_[i].guid] = i;
     }
-    // 消えた個体の保存値の控えは捨てる。
-    std::erase_if(savedSwitchOptions_, [this](const auto& entry) { return !guidToIndex_.contains(entry.first); });
+    // 消えた個体の上書きと表示用の値の控えは捨てる。
+    std::erase_if(displaySwitchOptions_, [this](const auto& entry) { return !guidToIndex_.contains(entry.first); });
+    std::erase_if(runtimeSwitchOverrides_, [this](const auto& entry) { return !guidToIndex_.contains(entry.first); });
 }
 
 } // namespace rs::world

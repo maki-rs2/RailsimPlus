@@ -93,7 +93,7 @@ void DrawSectionOverlay(const EditorViewportContext& ctx, const rs::app::ViewPro
         for (const rs::world::TrackNodeSample& sample : edge.spline) {
             const double s = static_cast<double>(sample.s);
             if (s <= sectionStart || s >= sectionEnd) continue;
-            points.push_back(sample.pos + sample.up * edge.railTopLift);
+            points.push_back(rs::world::CurrentPosePoint(edge, sample.pos + sample.up * edge.railTopLift));
         }
         const rs::world::TrackFrame last = rs::world::EvaluateAt(edge, sectionEnd, +1);
         points.push_back(last.pos + last.up * edge.railTopLift);

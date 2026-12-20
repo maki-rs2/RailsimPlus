@@ -32,6 +32,7 @@ struct CameraScreenField {
     std::vector<CameraScreenDigit> digits_;
     // 自動(text_ が AUTO)のときに7セグへ出す、決まった値の文字列。空なら基準の値を出す。
     std::string autoDisplay_;
+    bool editNumber_ = false;
     bool IsAuto() const { return text_ == kCameraScreenAutoText; }
     // 自動の表示値を変える。変わったときだけ数字を作り直してtrue。
     bool SetAutoDisplay(std::string_view value);

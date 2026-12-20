@@ -60,11 +60,8 @@ const TrainPreviewModel::CarModel& TrainPreviewModel::LoadModel(const std::strin
     CarModel model;
     rs::app::GetParsedPluginCache().LoadInto(session_, car.folderUtf8);
     if (session_.plugin.ok && session_.plugin.hasAssembly) {
-        // 配置前の見本はカメラや時刻の更新を持たないため、読込時の状態を明示して焼く。
-        const SwitchEvaluationInput input = session_.BuildSwitchEvaluationInput(&car.switchOptions);
-        session_.ApplySwitchEvaluation(input);
-        session_.BakeSwitchMaterials(input);
-        model.mesh = BakeSessionAssemblyMesh(session_);
+        // 配置前の見本はカメラや時刻の更新を持たないため、読込時の状態のまま作る。
+        model.mesh = BuildPreviewMesh(session_, car.switchOptions);
         model.tmpl = rs::legacy_plugin::BuildTrainVehicleTemplate(session_.plugin.def);
         model.ok = !model.mesh.Empty();
         if (!model.tmpl.bodyPartIndex.empty()) {
@@ -90,7 +87,7 @@ bool TrainPreviewModel::Update(const std::vector<FormationCar>& cars, size_t max
     modelKeys.reserve(carCount);
     std::string key = MakePluginMeshKey("");
     for (size_t i = 0; i < carCount; ++i) {
-        modelKeys.push_back(MakeStaticInstanceKey(cars[i].folderUtf8, cars[i].switchOptions));
+        modelKeys.push_back(MakeStaticContentKey(cars[i].folderUtf8, cars[i].switchOptions));
         key += modelKeys.back();
         key += '\n';
     }

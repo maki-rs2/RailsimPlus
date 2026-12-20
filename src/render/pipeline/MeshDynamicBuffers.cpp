@@ -11,6 +11,39 @@
 
 namespace rs::render {
 
+bool MeshDynamicBuffers::UpdateInstanceList(std::span<const uint32_t> indices, UINT frameIndex) {
+    return UpdateUintTable(instanceList_, indices, frameIndex);
+}
+
+bool MeshDynamicBuffers::UpdateInstanceRows(std::span<const uint32_t> rows, UINT frameIndex) {
+    return UpdateUintTable(instanceRows_, rows, frameIndex);
+}
+
+bool MeshDynamicBuffers::UpdateUintTable(UintTable& table, std::span<const uint32_t> values, UINT frameIndex) {
+    const UINT f = frameIndex % kFrames;
+    if (values.empty()) return true;
+    if (values.size() > table.capacity[f]) {
+        const UINT kCapacity = std::max(static_cast<UINT>(values.size()), table.capacity[f] * 2);
+        Microsoft::WRL::ComPtr<ID3D12Resource> buffer;
+        if (!CreatePooledUploadBuffer(device_, UINT64(kCapacity) * sizeof(uint32_t), buffer)) return false;
+        D3D12_RANGE noRead = {0, 0};
+        uint32_t* mapped = nullptr;
+        if (FAILED(buffer->Map(0, &noRead, reinterpret_cast<void**>(&mapped)))) {
+            spdlog::error("[mesh] {}バッファのMapに失敗しました(frame={})", table.label, f);
+            return false;
+        }
+        if (table.mapped[f]) table.buffer[f]->Unmap(0, nullptr);
+        RetireBuffer(retirementQueue_, table.buffer[f]);
+        table.buffer[f] = std::move(buffer);
+        table.mapped[f] = mapped;
+        table.capacity[f] = kCapacity;
+        WriteStructuredBufferSrv(device_, srvHeap_, srvSize_, table.buffer[f].Get(), kCapacity,
+                                 sizeof(uint32_t), PartWorldTableIndex(f) + table.srvOffset);
+    }
+    std::memcpy(table.mapped[f], values.data(), values.size_bytes());
+    return true;
+}
+
 bool MeshDynamicBuffers::Init(ID3D12Device* device, ID3D12DescriptorHeap* srvHeap, UINT srvSize,
                               UINT firstPartWorldDescriptorIndex,
                               UINT firstInstanceMatOverrideDescriptorIndex, UINT maxParts) {
@@ -26,6 +59,10 @@ bool MeshDynamicBuffers::Init(ID3D12Device* device, ID3D12DescriptorHeap* srvHea
     for (UINT f = 0; f < kFrames; ++f) {
         if (!CreatePartWorldBuffer(f, maxParts == 0 ? 1 : maxParts)) return false;
         if (!CreateInstanceMatOverrideBuffers(device, f, 1)) return false;
+        for (const UintTable* table : {&instanceList_, &instanceRows_}) {
+            WriteStructuredBufferSrv(device_, srvHeap_, srvSize_, nullptr, 1, sizeof(uint32_t),
+                                     PartWorldTableIndex(f) + table->srvOffset);
+        }
     }
 
     // 恒等行列1個で初期化しておく（未初期化の gPartWorld[0] 参照による
@@ -162,7 +199,7 @@ bool MeshDynamicBuffers::CreatePartWorldBuffer(UINT f, UINT parts, bool withPrev
     partWorldMapped_[f] = newMapped;
 
     WriteStructuredBufferSrv(device_, srvHeap_, srvSize_, partWorldBuf_[f].Get(), elements,
-                             sizeof(PartXform), firstPartWorldIndex_ + f);
+                             sizeof(PartXform), PartWorldTableIndex(f));
 
     partWorldCapacity_[f] = parts;
     partWorldHasPrev_[f] = withPrev;
@@ -170,8 +207,7 @@ bool MeshDynamicBuffers::CreatePartWorldBuffer(UINT f, UINT parts, bool withPrev
     return true;
 }
 
-bool MeshDynamicBuffers::EnsurePartWorldCapacity(ID3D12Device* /*device*/, UINT requiredParts,
-                                                 UINT frameIndex) {
+bool MeshDynamicBuffers::EnsurePartWorldCapacity(UINT requiredParts, UINT frameIndex) {
     const UINT f = frameIndex % kFrames;
     if (requiredParts <= partWorldCapacity_[f]) return true;
     // 拡張は倍々で行い、大量配置のバッチでも再作成回数を抑える。

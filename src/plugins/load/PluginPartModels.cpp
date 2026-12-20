@@ -3,6 +3,7 @@
 // ChangeModel候補1件分の動的解決用ロード(LoadModelVariant)。
 //
 #include "PluginLoadInternal.h"
+#include "../schema/SwitchProgram.h"
 
 #include "ModelMeshHelpers.h"
 #include "PluginPaths.h"
@@ -13,16 +14,17 @@ namespace rs::legacy_plugin {
 
 namespace {
 
-// ChangeModel の実行時動的解決用に、候補1件分のモデルファイルを ApplyPbr まで
-// 適用してロードする（ModelScaleは未焼込み。実行時に選ばれたscaleで
-// BakeModelScaleするのはApplyModelVariant側の責務）。relFile が空、または
+// 候補1件分のモデルファイルに ApplyPbr と候補固有の倍率を適用する。relFile が空、または
 // 読込に失敗した場合は ok=false を返す（呼び出し側はその候補が選ばれると
 // パーツを非表示にする＝RailSim II の「空モデルで消す」挙動。空文字は意図的なので
 // 警告を出さず、実ファイルが無いときだけ warn する）。
 // xMs/pbrMs は計測専用の累算先(.xロードとApplyPbrの内訳)。partCache は同じパーツの
 // 全モデルで共有する ChangeTexture の解決結果(ApplyPbr の partCache)。
-ModelVariant LoadModelVariant(const std::string& relFile,
+// animations は読込時のパーツと同じものを渡す(SetAnimation で画像が切り替わる材質の印を、
+// 候補へ切り替えたあとも同じに保つため)。
+ModelVariant LoadModelVariant(const std::string& relFile, float scale,
                               const rs::legacy_pi::ModelPart& part,
+                              const std::vector<rs::legacy_pi::AnimationDef>& animations,
                               const std::wstring& baseDir, std::vector<std::string>& log,
                               int& missing, double& xMs, double& pbrMs,
                               PartChangeTextureCache& partCache) {
@@ -31,6 +33,7 @@ ModelVariant LoadModelVariant(const std::string& relFile,
         return std::chrono::duration<double, std::milli>(b - a).count();
     };
     ModelVariant v;
+    v.scale = EffectiveModelScale(scale);
     if (relFile.empty()) return v;
     std::wstring modelPath = ResolvePath(baseDir, relFile);
     if (!FileExists(modelPath)) {
@@ -45,14 +48,15 @@ ModelVariant LoadModelVariant(const std::string& relFile,
         log.push_back("[plugin][warn] ChangeModelの候補の読込に失敗しました: " + relFile);
         return v;
     }
-    v.meshUnscaled = std::move(r.mesh);
-    v.baseMaterials = v.meshUnscaled.materials; // ApplyPbr前の素の値
+    v.mesh = std::move(r.mesh);
+    v.baseMaterials = v.mesh.materials; // ApplyPbr前の素の値
     bool anyPbr = false;
     const ProfClock::time_point tPbr0 = ProfClock::now();
-    ApplyPbr(v.meshUnscaled, part, baseDir, log, missing, anyPbr, &v.resolvedChangeTextures,
-             nullptr, &partCache);
+    ApplyPbr(v.mesh, part, baseDir, log, missing, anyPbr, &v.resolvedChangeTextures,
+             &animations, &partCache);
     pbrMs += profMs(tPbr0, ProfClock::now());
-    v.meshUnscaled.ComputeAabb();
+    BakeModelScale(v.mesh, v.scale);
+    v.mesh.ComputeAabb();
     v.ok = true;
     return v;
 }
@@ -75,6 +79,7 @@ std::vector<LoadedModel::ResolvedChangeTexture> ResolvedFromPartCache(
 
 // 各パーツのモデルを読み PBR を適用
 void LoadPartModels(LoadedPlugin& lp, const std::wstring& baseDir, LoadProfile& prof) {
+    const rs::legacy_pi::ActiveTriggers initialTriggers = rs::legacy_pi::EvaluateAllZero(*lp.def.switchProgram);
     lp.dynamicModels.resize(lp.def.parts.size());
     for (size_t partIdx = 0; partIdx < lp.def.parts.size(); ++partIdx) {
         const rs::legacy_pi::ModelPart& part = lp.def.parts[partIdx];
@@ -98,21 +103,21 @@ void LoadPartModels(LoadedPlugin& lp, const std::wstring& baseDir, LoadProfile& 
             const Clock::time_point tVariant0 = Clock::now();
             PartDynamicModel& dyn = lp.dynamicModels[partIdx];
             std::shared_ptr<PartModelVariants> variants = std::make_shared<PartModelVariants>();
-            variants->baseVariant = LoadModelVariant(part.baseModelFile, part, baseDir, lp.log,
-                                                     lp.missingFiles, prof.variantXMs,
-                                                     prof.variantPbrMs, partCache);
+            variants->baseVariant = LoadModelVariant(
+                part.baseModelFile, rs::legacy_pi::ChangeModelCandidateScale(part, -1), part, lp.def.animations, baseDir, lp.log,
+                lp.missingFiles, prof.variantXMs, prof.variantPbrMs, partCache);
             variants->changeModelVariants.reserve(part.changeModels.size());
-            for (const rs::legacy_pi::ChangeModelRef& cm : part.changeModels)
+            for (size_t ci = 0; ci < part.changeModels.size(); ++ci)
                 variants->changeModelVariants.push_back(
-                    LoadModelVariant(cm.modelFile, part, baseDir, lp.log, lp.missingFiles,
+                    LoadModelVariant(part.changeModels[ci].modelFile,
+                                     rs::legacy_pi::ChangeModelCandidateScale(part, static_cast<int>(ci)),
+                                     part, lp.def.animations, baseDir, lp.log, lp.missingFiles,
                                      prof.variantXMs, prof.variantPbrMs, partCache));
             dyn.variants = std::move(variants);
-            rs::legacy_pi::SwitchResolver zeroResolver =
-                [](const std::string&) { return int32_t(0); };
             rs::legacy_pi::ChangeModelResolveResult initial =
-                rs::legacy_pi::ResolveChangeModel(part, zeroResolver);
+                rs::legacy_pi::ResolveChangeModel(part, initialTriggers);
             dyn.currentVariantIndex = initial.variantIndex;
-            dyn.currentScale = initial.modelScale;
+            dyn.currentScale = EffectiveModelScale(initial.modelScale);
             prof.variantMs += ProfMs(tVariant0, Clock::now());
             prof.RecordVariant(part, dyn);
         }

@@ -1,4 +1,5 @@
 #include "PluginLoadInternal.h"
+#include "CandidateLayout.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -287,6 +288,8 @@ LoadedPlugin LoadPluginFolder(const std::wstring& folder, const LoadOptions& opt
     AppendPierAssembly(lp, baseDir, opt);
     prof.appendMs += ProfMs(tPier0, Clock::now());
     lp.hasAssemblyAtLoad = lp.hasAssembly;
+
+    lp.candidateLayout = std::make_shared<const CandidateLayout>(BuildCandidateLayout(lp));
 
     LogLoadProfile(lp, prof, ProfMs(tTotal0, Clock::now()));
     return lp;

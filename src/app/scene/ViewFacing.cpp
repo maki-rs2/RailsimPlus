@@ -71,22 +71,29 @@ bool SameViewFacing(const ViewFacing& a, const ViewFacing& b) {
            close(a.up.m, b.up.m, 16) && close(a.inverseBaked.m, b.inverseBaked.m, 16);
 }
 
-void ExpandFacingBounds(const ViewFacing& facing, rs::render::Mesh& mesh) {
-    if (mesh.vertices.empty()) return;
+float FacingDistanceSquared(const ViewFacing& facing, const float position[3]) {
+    const float x = position[0] - facing.pivot.x;
+    const float y = facing.tilts ? position[1] - facing.pivot.y : 0.0f;
+    const float z = position[2] - facing.pivot.z;
+    return x * x + y * y + z * z;
+}
+
+void ExpandFacingBounds(const ViewFacing& facing, float radiusSquared, float aabbMin[3], float aabbMax[3]) {
     const float pivot[3] = {facing.pivot.x, facing.pivot.y, facing.pivot.z};
-    float radiusSquared = 0.0f;
-    for (const rs::render::MeshVertex& vertex : mesh.vertices) {
-        const float x = vertex.pos[0] - pivot[0];
-        const float y = facing.tilts ? vertex.pos[1] - pivot[1] : 0.0f;
-        const float z = vertex.pos[2] - pivot[2];
-        radiusSquared = std::max(radiusSquared, x * x + y * y + z * z);
-    }
     const float radius = std::sqrt(radiusSquared);
     for (int axis = 0; axis < 3; ++axis) {
         if (axis == 1 && !facing.tilts) continue;
-        mesh.aabbMin[axis] = pivot[axis] - radius;
-        mesh.aabbMax[axis] = pivot[axis] + radius;
+        aabbMin[axis] = pivot[axis] - radius;
+        aabbMax[axis] = pivot[axis] + radius;
     }
+}
+
+void ExpandFacingBounds(const ViewFacing& facing, rs::render::Mesh& mesh) {
+    if (mesh.vertices.empty()) return;
+    float radiusSquared = 0.0f;
+    for (const rs::render::MeshVertex& vertex : mesh.vertices)
+        radiusSquared = std::max(radiusSquared, FacingDistanceSquared(facing, vertex.pos));
+    ExpandFacingBounds(facing, radiusSquared, mesh.aabbMin, mesh.aabbMax);
 }
 
 } // namespace rs::app

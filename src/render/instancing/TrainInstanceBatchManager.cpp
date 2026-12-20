@@ -1,12 +1,16 @@
 #include "TrainInstanceBatchManager.h"
 
+#include <algorithm>
+
 #include <spdlog/spdlog.h>
 
 #include "BatchResidencyEviction.h"
 
 namespace rs::render {
 namespace {
-constexpr UINT kBatchExtraSrvs = 10;
+constexpr UINT kBatchExtraSrvs = 4 + MeshDynamicBuffers::kPartWorldSrvCount + 4;
+// 共通の枠を超える列車のバッチの上限。付属の枠と合わせて SrvRangeAllocator の段(526)にちょうど入る。
+constexpr UINT kMaxGrownBatchTextures = 512;
 }
 
 void TrainInstanceBatchManager::Retire(std::unordered_map<std::string, Entry>::iterator it) {
@@ -38,8 +42,12 @@ bool TrainInstanceBatchManager::EnsureBatch(ID3D12Device* device, DirectX::Resou
     if (batches_.contains(contentKey)) return true;
     // 上書きが無ければ全バッチ共通の最大枠(列車は実行中にテクスチャが増えるため)。
     // 静的な建物は読込後にテクスチャが増えないので、呼び出し側が必要数だけを渡す。
-    const UINT maxTextures = (maxTexturesOverride != 0 && maxTexturesOverride < batchMaxTextures_)
-                                 ? maxTexturesOverride : batchMaxTextures_;
+    // 全候補の画像を先読みする列車の定義は共通の枠を超えることがあり、kMaxGrownBatchTextures まで広げる。
+    const UINT upper = std::max(batchMaxTextures_, kMaxGrownBatchTextures);
+    if (maxTexturesOverride > upper)
+        spdlog::warn("[instance_batch] テクスチャ枠が上限を超えるため切り詰めます: {}(need={} max={})",
+                     contentKey, maxTexturesOverride, upper);
+    const UINT maxTextures = maxTexturesOverride != 0 ? std::min(maxTexturesOverride, upper) : batchMaxTextures_;
     const SrvRangeAllocator::Range range = allocator_->Allocate(maxTextures + kBatchExtraSrvs);
     if (!range.ok) {
         spdlog::warn("[instance_batch] SRVプールを使い切りました: {}(need={} used={})", contentKey,
@@ -52,7 +60,9 @@ bool TrainInstanceBatchManager::EnsureBatch(ID3D12Device* device, DirectX::Resou
     if (!batch->Init(device, *shared_, srvHeap_, srvSize_, range.baseIndex, maxTextures, firstTransBuf, firstPartWorld, batchInitialInstances_) ||
         !batch->UploadModel(device, upload, contentKey, mesh, partsPerInstance)) { allocator_->Free(range); return false; }
     batch->ConfigureDynamicMaterialSlots(dynamicMaterialIndices);
-    batches_.emplace(contentKey, Entry{std::move(batch), range}); return true;
+    batches_.emplace(contentKey, Entry{std::move(batch), range});
+    ++createdBatchCount_;
+    return true;
 }
 
 bool TrainInstanceBatchManager::AddInstance(
@@ -97,10 +107,19 @@ void TrainInstanceBatchManager::ClearInstances(const std::unordered_set<std::str
         if (it != batches_.end()) it->second.batch->ClearInstances();
     }
 }
+void TrainInstanceBatchManager::ClearInstancesIn(KeyScope scope) {
+    for (auto& [key, entry] : batches_)
+        if (scope(key)) entry.batch->ClearInstances();
+}
 size_t TrainInstanceBatchManager::PruneUnused(const std::unordered_set<std::string>& liveKeys,
-                                                UINT graceFrames) {
+                                                UINT graceFrames, KeyScope scope) {
+    if (pruningHeld_) return 0;
     size_t erasedCount = 0;
     for (auto it = batches_.begin(); it != batches_.end();) {
+        if (scope != nullptr && !scope(it->first)) {
+            ++it;
+            continue;
+        }
         if (liveKeys.find(it->first) != liveKeys.end()) {
             it->second.unseenFrames = 0;
             ++it;
@@ -146,6 +165,13 @@ void TrainInstanceBatchManager::RecordVelocity(const rs::rhi::CommandList& comma
 void TrainInstanceBatchManager::RecordBlended(ID3D12GraphicsCommandList* cmdList, const MeshConstants& base, UINT frameIndex) { for (auto& [key, entry] : batches_) entry.batch->RecordBlended(cmdList, base, frameIndex); }
 void TrainInstanceBatchManager::RecordLateOpaque(ID3D12GraphicsCommandList* cmdList, const MeshConstants& base, UINT frameIndex) { for (auto& [key, entry] : batches_) entry.batch->RecordLateOpaque(cmdList, base, frameIndex); }
 void TrainInstanceBatchManager::RecordTransparent(ID3D12GraphicsCommandList* cmdList, const MeshConstants& base, UINT frameIndex) { for (auto& [key, entry] : batches_) entry.batch->RecordTransparent(cmdList, base, frameIndex); }
+std::map<std::string, size_t> TrainInstanceBatchManager::InstanceCountsByKey() const {
+    std::map<std::string, size_t> counts;
+    for (const auto& [key, entry] : batches_) {
+        if (entry.batch->InstanceCount() > 0) counts.emplace(key, entry.batch->InstanceCount());
+    }
+    return counts;
+}
 uint64_t TrainInstanceBatchManager::TotalInstanceCount() const {
     uint64_t total = 0;
     for (const auto& [key, entry] : batches_) total += uint64_t(entry.batch->InstanceCount());

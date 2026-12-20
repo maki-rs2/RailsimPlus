@@ -16,6 +16,7 @@
 // 起こさないため）。
 //
 #include "SchemaInternal.h"
+#include "SwitchProgram.h"
 
 #include "CustomizerParsers.h"
 
@@ -308,58 +309,6 @@ void WalkPart(const PiBlock& b, ModelPart& part, const WalkContext& ctx) {
     }
 }
 
-// TriggerInfo(chain)が現在activeかどうかを判定する共通関数。全ステップをAND
-// 評価する。ChangeModel/MaterialRuntime/AnimationRuntime/MoverRuntime の
-// leaf active判定はすべてこれを共有する。
-bool IsTriggerActiveImpl(const TriggerInfo& trig, const SwitchResolver& resolve) {
-    for (const auto& step : trig.chain) {
-        bool active = false;
-        if (step.trigger == TriggerKind::Condition) {
-            ExprResult r = EvalSwitchExpr(step.condition, resolve);
-            bool v = r.ok && r.value != 0;
-            active = step.negateCondition ? !v : v;
-        } else { // SwitchCase
-            // 式のラベルは評価した整数値で Case を選ぶ(RailSim II の CSwitchApplier::GetSwitchValue)。
-            // パースできない式は0として扱う。
-            int32_t v = 0;
-            if (step.switchIsExpression) {
-                const ExprResult r = EvalSwitchExpr(step.switchName, resolve);
-                v = r.ok ? r.value : 0;
-            } else if (resolve) {
-                v = resolve(step.switchName);
-            }
-            if (step.isDefaultCase) {
-                bool inDeclared = false;
-                for (int dv : step.declaredCaseValues)
-                    if (dv == v) { inDeclared = true; break; }
-                active = !inDeclared;
-            } else {
-                for (int cv : step.caseValues)
-                    if (cv == v) { active = true; break; }
-            }
-        }
-        if (!active) return false;
-    }
-    return true;
-}
-
-// 収集済み ChangeModel 候補から有効な1件を modelFile/modelScale へ反映する。
-// ロード時点はスイッチ初期値（全スイッチ 0）で評価する（実際の判定ロジックは
-// ResolveChangeModel() に一本化し、PartDynamicModel の実行時解決と共有する。
-// ロード時/実行時でロジックが乖離するとスイッチ変更で反映されるべきモデルが
-// フレーム1で一瞬別のものへ「チラつく」ため、必ず同じ関数を使うこと）。
-// baseModelFile/baseModelScale へ上書き前の素の値(ModelFileName/ModelScale)を
-// 取っておく（実行時解決が「どの候補もactiveでない」場合のベースに使う）。
-void ResolveChangeModel(ModelPart& part) {
-    part.baseModelFile = part.modelFile;
-    part.baseModelScale = part.modelScale;
-    SwitchResolver zeroResolver = [](const std::string&) { return int32_t(0); };
-    ChangeModelResolveResult r = ResolveChangeModel(part, zeroResolver);
-    if (r.variantIndex >= 0 && static_cast<size_t>(r.variantIndex) < part.changeModels.size())
-        part.modelFile = part.changeModels[static_cast<size_t>(r.variantIndex)].modelFile;
-    part.modelScale = r.modelScale;
-}
-
 } // namespace
 
 // 既存呼び出し（トップレベル/PrimaryAssembly からの走査開始）用の薄いラッパ。
@@ -367,25 +316,27 @@ void ResolveChangeModel(ModelPart& part) {
 void WalkPart(const PiBlock& b, ModelPart& part) {
     WalkContext ctx;
     WalkPart(b, part, ctx);
-    ResolveChangeModel(part);
-}
-
-bool IsTriggerActive(const TriggerInfo& trig, const SwitchResolver& resolve) {
-    return IsTriggerActiveImpl(trig, resolve);
+    part.baseModelFile = part.modelFile;
+    part.baseModelScale = part.modelScale;
 }
 
 ChangeModelResolveResult ResolveChangeModel(const ModelPart& part,
-                                            const SwitchResolver& resolve) {
+                                            const ActiveTriggers& active) {
     ChangeModelResolveResult out;
-    out.modelScale = part.baseModelScale;
     for (size_t i = 0; i < part.changeModels.size(); ++i) {
-        const ChangeModelRef& cm = part.changeModels[i];
-        if (!IsTriggerActive(cm.trig, resolve)) continue;
+        if (!active(part.changeModels[i].trig)) continue;
         out.variantIndex = static_cast<int>(i);
-        if (cm.hasScale) out.modelScale = cm.modelScale;
         break; // 先勝ち（下記コメント参照）
     }
+    out.modelScale = ChangeModelCandidateScale(part, out.variantIndex);
     return out;
+}
+
+float ChangeModelCandidateScale(const ModelPart& part, int variantIndex) {
+    if (variantIndex < 0 || static_cast<size_t>(variantIndex) >= part.changeModels.size())
+        return part.baseModelScale;
+    const ChangeModelRef& cm = part.changeModels[static_cast<size_t>(variantIndex)];
+    return cm.hasScale ? cm.modelScale : part.baseModelScale;
 }
 
 } // namespace rs::legacy_pi

@@ -126,13 +126,21 @@ bool UploadWithinBudget(const EditorViewportContext& ctx, std::vector<PendingIns
             [&](ID3D12Device* device, DirectX::ResourceUploadBatch& upload, size_t, size_t) {
                 // このサブミッション分のテクスチャを先にまとめて並列デコードする。
                 std::vector<std::string> texturePaths;
+                StaticDefinitionBatches& definitions = ctx.sceneRenderer.StaticDefinitions();
+                rs::render::TrainInstanceBatchManager& definitionBatches = ctx.app.InstanceBatches().DefinitionBatches();
                 for (size_t i = done; i < end; ++i) {
-                    ctx.app.InstanceBatches().CollectNewBatchTexturePaths(todo[i].key, *todo[i].mesh, texturePaths);
+                    if (todo[i].byDefinition)
+                        definitions.CollectTexturePaths(definitionBatches, todo[i].key, texturePaths);
+                    else
+                        ctx.app.InstanceBatches().CollectNewBatchTexturePaths(todo[i].key, *todo[i].mesh, texturePaths);
                 }
                 rs::render::PrefetchImages(texturePaths);
                 for (size_t i = done; i < end; ++i) {
                     batchOk[todo[i].key] =
-                        ctx.app.InstanceBatches().EnsureBatch(device, upload, todo[i].key, *todo[i].mesh);
+                        todo[i].byDefinition
+                            ? definitions.EnsureBatch(device, upload, definitionBatches, todo[i].key) &&
+                                  definitionBatches.HasBatch(todo[i].key)
+                            : ctx.app.InstanceBatches().EnsureBatch(device, upload, todo[i].key, *todo[i].mesh);
                 }
             });
         done = end;
@@ -149,8 +157,13 @@ bool UploadPendingBatches(const EditorViewportContext& ctx, const std::vector<Pe
                           std::unordered_map<std::string, bool>& batchOk) {
     std::vector<PendingInstanceBatch> todo;
     for (const PendingInstanceBatch& p : pending) {
-        if (ctx.app.InstanceBatches().HasBatch(p.key)) {
-            batchOk[p.key] = true;
+        // 定義のバッチは、バッチも使う行の描画資源も作成済みのときだけ飛ばす(作れなかったものは偽のまま)。
+        const rs::render::TrainInstanceBatchManager& definitionBatches = ctx.app.InstanceBatches().DefinitionBatches();
+        const bool ready = p.byDefinition
+            ? !ctx.sceneRenderer.StaticDefinitions().NeedsUpload(ctx.app.InstanceBatches().DefinitionBatches(), p.key)
+            : ctx.app.InstanceBatches().HasBatch(p.key);
+        if (ready) {
+            batchOk[p.key] = !p.byDefinition || definitionBatches.HasBatch(p.key);
         } else {
             todo.push_back(p);
         }
@@ -173,12 +186,12 @@ void PruneRebuildCaches(const EditorViewportContext& ctx,
         if (pierEntry != nullptr && pierEntry->type == rs::legacy_pi::PluginType::Pier)
             continue;  // pierAssemblyCache_側で保護される(trackPluginSeen経由)
         liveStaticKeys.insert(rs::app::SceneRenderer::MakeStaticInstanceKey(
-            entity.folderUtf8, entity.switchOptions, entity.isSignalModel, entity.definitionFile));
+            entity.folderUtf8, ctx.sceneRegistry.DisplaySwitchOptions(entity), entity.isSignalModel, entity.definitionFile));
     }
     // 信号プラグインのモデル(SceneRegistry外)のキーも残す。
     for (const rs::world::SceneEntity& entity : ctx.sceneRenderer.SignalModels().Entities()) {
         liveStaticKeys.insert(rs::app::SceneRenderer::MakeStaticInstanceKey(
-            entity.folderUtf8, entity.switchOptions, entity.isSignalModel, entity.definitionFile));
+            entity.folderUtf8, ctx.sceneRegistry.DisplaySwitchOptions(entity), entity.isSignalModel, entity.definitionFile));
     }
     ctx.sceneRenderer.PruneStaticMeshCache(liveStaticKeys);
 
@@ -230,7 +243,7 @@ bool RebuildDiscretePlacementInstances(const EditorViewportContext& ctx) {
 
     // [switchprof] 計測専用。RS_PROFILE_LOAD
     // 指定時のみ、この関数全体の所要と処理規模を1行で出す。getenvは1回だけ読む。
-    static const bool kProfileSwitch = rs::platform::ReadEnvironmentVariable("RS_PROFILE_LOAD") != nullptr;
+    const bool kProfileSwitch = rs::platform::LoadProfileEnabled();
     const ProfClock::time_point tRebuild0 = ProfClock::now();
 
     // 離散配置(Pier/Pole): GPUインスタンスバッチへ反映する。SceneRegistry経由の
@@ -295,9 +308,14 @@ bool RebuildDiscretePlacementInstances(const EditorViewportContext& ctx) {
     profRailLoopMs = std::chrono::duration<double, std::milli>(ProfClock::now() - tMesh0).count();
     // バンド管理(_CAMDIST参照の静的配置)は毎回登録し直す。リビルド後の積み直しは
     // この関数の最後のApplyBandedStaticInstancesで行う。
+    const ProfClock::time_point tReset0 = ProfClock::now();
     ctx.sceneRenderer.BandedStaticInstances().Reset();
+    ctx.sceneRenderer.StaticDefinitions().Reset();
+    const ProfClock::time_point tCollectScenery0 = ProfClock::now();
     BandedGroupIndexMap bandedGroups;
     CollectSceneryBatches(ctx, trackPluginSeen, pending, batchLights, bandedGroups, profSceneryBatches);
+    const double profResetMs = std::chrono::duration<double, std::milli>(tCollectScenery0 - tReset0).count();
+    const double profCollectSceneryMs = std::chrono::duration<double, std::milli>(ProfClock::now() - tCollectScenery0).count();
 
     // ここまでのpendingが「今回のリビルドで実際に必要なバッチキーの全集合」
     // なので、これを使って不要バッチをGCしてから配置をゼロクリアする
@@ -329,14 +347,19 @@ bool RebuildDiscretePlacementInstances(const EditorViewportContext& ctx) {
                     ctx.app.InstanceBatches().BatchCount());
     }
 
+    const ProfClock::time_point tScenery0 = ProfClock::now();
     const int sceneryInstancedCount = AddSceneryInstances(ctx, batchOk, batchLights, bandedGroups);
+    const double profAddSceneryMs = std::chrono::duration<double, std::milli>(ProfClock::now() - tScenery0).count();
     if (sceneryInstancedCount > 0) {
         spdlog::debug("[scenery] 配置{}件をインスタンス化しました(バッチ合計={})",
                     sceneryInstancedCount, ctx.app.InstanceBatches().BatchCount());
     }
     // 上で全消去したので、バンド管理の配置をここで積み直す(次のフレームまで待つと
     // _CAMDIST参照の配置が1フレーム消える)。
+    const ProfClock::time_point tBanded0 = ProfClock::now();
     ctx.sceneRenderer.ApplyBandedStaticInstances(ctx.app);
+    ctx.sceneRenderer.StaticDefinitions().FinishFullRebuild();
+    const double profBandedMs = std::chrono::duration<double, std::milli>(ProfClock::now() - tBanded0).count();
 
     PruneRebuildCaches(ctx, trackPluginSeen);
     const TrackLightList& placementLights = ctx.sceneRenderer.TrackLightSources().placements;
@@ -344,6 +367,11 @@ bool RebuildDiscretePlacementInstances(const EditorViewportContext& ctx) {
                   placementLights.lamps.size());
 
     if (kProfileSwitch) {
+        const StaticDefinitionBatches::Stats stats = ctx.sceneRenderer.StaticDefinitions().TakeStats();
+        spdlog::info("[switchprof] instRebuildScenery reset={:.2f}ms collect={:.2f}ms upload={:.2f}ms addScenery={:.2f}ms "
+                     "bandedApply={:.2f}ms rowResourcesBuilt={} rowResourcesCarried={}",
+                     profResetMs, profCollectSceneryMs, profUploadMs, profAddSceneryMs, profBandedMs,
+                     stats.rowResourcesBuilt, stats.rowResourcesCarried);
         profAddMs = std::chrono::duration<double, std::milli>(ProfClock::now() - tAdd0).count();
         const double rebuildMs =
             std::chrono::duration<double, std::milli>(ProfClock::now() - tRebuild0).count();

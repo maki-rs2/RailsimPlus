@@ -24,19 +24,25 @@ void MeshPipeline::RecordShadowInstancedMultiPart(const rs::rhi::CommandList& co
                                                   const MeshConstants& lightConstants,
                                                   UINT frameIndex, UINT shadowSlice, UINT instanceCount,
                                                   UINT partsPerInstance,
-                                                  bool includeThin) {
+                                                  bool includeThin, std::span<const MeshDrawGroup> groups) {
     if (geometry_.IndexCount() == 0 || instanceCount == 0 || partsPerInstance == 0) return;
-    const UINT casterCount = CountShadowCasters(geometry_.Submeshes());
-    if (casterCount == 0) return;
     const UINT f = frameIndex % kFrames;
+    if (!PrepareDrawGroups(f, groups)) return;
+    const DrawGroupCounts kCounts = CountDrawGroups(groups);
+    const UINT casterCount = kCounts.shadow;
+    if (casterCount == 0) return;
     // カスケード1枚ぶんが casterCount スロット。最大枚数ぶんをまとめて確保し、枚ごとに先頭をずらす。
     if (shadowSlice >= kMaxShadowCascades) return;
-    if (!EnsureShadowConstantBuffer(f, casterCount * static_cast<UINT>(kMaxShadowCascades) + kReservedTailSlots)) return;
+    if (!EnsureShadowConstantBuffer(f, casterCount * static_cast<UINT>(kMaxShadowCascades) +
+                                       2 * kCounts.prepass + kReservedTailSlots)) return;
 
     ID3D12GraphicsCommandList* cmdList = commandList.Native();
     MeshConstants base = BindInstancedMultiPart(cmdList, lightConstants, f, partsPerInstance);
     UINT cbIndex = shadowSlice * casterCount;
-    RecordDepthOnlyDraws(commandList, base, f, DepthOnlyPass::Shadow, includeThin, instanceCount, cbIndex);
+    ForEachMeshDrawGroup(groups, instanceCount, geometry_.Submeshes(), base,
+        [&](std::span<const SubMesh> submeshes, UINT count) {
+            RecordDepthOnlyDraws(commandList, base, f, DepthOnlyPass::Shadow, includeThin, count, cbIndex, submeshes);
+        });
 }
 
 } // namespace rs::render

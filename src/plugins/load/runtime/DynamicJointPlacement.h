@@ -19,6 +19,8 @@
 //
 #pragma once
 
+#include "../../schema/SwitchProgram.h"
+
 #include <vector>
 #include <cstdint>
 
@@ -35,7 +37,7 @@ namespace rs::legacy_plugin {
 std::vector<rs::core::Mat4> UpdatePartMoverLocals(
     const rs::legacy_pi::PluginDefinition& def,
     std::vector<PartMoverRuntime>& moverRuntimes,
-    const rs::legacy_pi::SwitchResolver& resolve, uint64_t switchGeneration, float dt,
+    const rs::legacy_pi::ActiveTriggers& activeTriggers, float dt,
     float dynamicRotateSpeedScale, double clockSecondsOfDay, bool deferTracking = false);
 
 } // namespace rs::legacy_plugin
@@ -53,7 +55,7 @@ struct SystemJointFrames;
 std::vector<rs::core::Mat4> ResolveDynamicPartWorlds(
     const rs::legacy_pi::PluginDefinition& def,
     std::vector<rs::legacy_plugin::PartMoverRuntime>& moverRuntimes,
-    const rs::legacy_pi::SwitchResolver& resolve, uint64_t switchGeneration, float dt,
+    const rs::legacy_pi::ActiveTriggers& activeTriggers, float dt,
     float dynamicRotateSpeedScale, double clockSecondsOfDay,
     const rs::legacy_plugin::TrackingMoveContext* tracking = nullptr,
     const SystemJointFrames* systemFrames = nullptr,
@@ -70,6 +72,6 @@ std::vector<rs::core::Mat4> ResolveDynamicPartWorlds(
 std::vector<rs::core::Mat4> ResolveSettledPartWorlds(
     const rs::legacy_pi::PluginDefinition& def,
     std::vector<rs::legacy_plugin::PartMoverRuntime>& moverRuntimes,
-    const rs::legacy_pi::SwitchResolver& resolve, uint64_t switchGeneration);
+    const rs::legacy_pi::ActiveTriggers& activeTriggers);
 
 } // namespace rs::app

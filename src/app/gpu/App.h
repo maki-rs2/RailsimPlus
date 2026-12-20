@@ -109,6 +109,7 @@ public:
         renderer_.SetScenePartWorlds(slot, xforms, continuityKey);
     }
     bool HasSceneMesh(UINT slot) const { return renderer_.HasSceneMesh(slot); }
+    uint32_t SceneMeshUploadCount(UINT slot) const { return renderer_.SceneMeshUploadCount(slot); }
     void SetSceneDynamicVertices(UINT slot, const std::vector<rs::render::MeshVertex>& vertices) {
         renderer_.SetSceneDynamicVertices(slot, vertices);
     }
@@ -124,6 +125,9 @@ public:
     bool ClearSceneSlotGeometryOnly(UINT slot, UINT requiredTexSlots) {
         return renderer_.ClearSceneSlotGeometryOnly(gpu_, slot, requiredTexSlots);
     }
+    // スロットのメッシュを、GPUの完了を待たずに外す。前フレームが使っている資源は、退避キューへ渡して
+    // 完了後に解放する。テクスチャプールは保持する。バッチで描くようになったスロットが使う。
+    void ReleaseSceneSlotMesh(UINT slot) { renderer_.ReleaseSceneSlotMesh(slot); }
     rs::render::MeshPipeline& ScenePipeline(UINT slot) { return renderer_.ScenePipeline(slot); }
     // スロット単位の表示ON/OFF(シーン間ワープで別Sceneに属する編成車両を
     // 一時的に描画から外すために使う)。
@@ -152,6 +156,7 @@ public:
     void SetSlotHighlight(UINT which, bool active, UINT slot, const float tintColor[4]) {
         renderer_.SetSlotHighlight(which, active, slot, tintColor);
     }
+    bool IsSlotHighlighted(UINT slot) const { return renderer_.IsSlotHighlighted(slot); }
 
     // ChangeTexture/ChangeMaterial の実行時反映用に MeshPipeline を
     // 直接操作したい呼び出し側（main.cpp の material_runtime 結線）向け。
@@ -238,6 +243,10 @@ public:
     void RunUploadCommands(Fn&& fn, UploadCompletion completion = UploadCompletion::Wait) {
         gpu_.RunUploadCommands(std::forward<Fn>(fn), completion);
     }
+
+    // アップロードを回した回数と、そのうち完了を待った回数(計測用)。
+    uint64_t UploadCommandCount() const { return gpu_.UploadCommandCount(); }
+    uint64_t WaitedUploadCount() const { return gpu_.WaitedUploadCount(); }
 
     template <typename Fn>
     void RunUploadCommandsChunked(size_t itemCount, size_t itemsPerBatch, Fn&& fn) {

@@ -42,4 +42,9 @@ const char* ReadEnvironmentVariable(const char* name, bool developmentOnly) {
     return value.c_str();
 }
 
+bool LoadProfileEnabled() {
+    static const bool kEnabled = ReadEnvironmentVariable("RS_PROFILE_LOAD") != nullptr;
+    return kEnabled;
+}
+
 } // namespace rs::platform

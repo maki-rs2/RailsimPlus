@@ -12,6 +12,7 @@
 #include <windows.h>
 
 #include "InputTypes.h"
+#include "RawMouseDelta.h"
 
 namespace rs::app::input {
 
@@ -27,6 +28,8 @@ public:
     bool RegisterRelativeMouse(HWND hwnd);
     void SetRelativeMouseActive(bool active);
     bool RelativeMouseActive() const { return relativeMouseActive_; }
+    PointerDelta LastRawMouseDelta() const { return lastRawMouseDelta_; }
+    void ResetRawMouseBaseline() { rawMouseDeltaTracker_.Reset(); }
 
 private:
     static constexpr std::size_t kKeyCount = static_cast<std::size_t>(InputKey::Count);
@@ -49,6 +52,8 @@ private:
     bool pointerInside_ = false;
     float wheelSteps_ = 0.0f;
     bool relativeMouseActive_ = false;
+    RawMouseDeltaTracker rawMouseDeltaTracker_;
+    PointerDelta lastRawMouseDelta_{};
     PointerDelta relativeDelta_{};
     double relativeTravel_ = 0.0;
 };

@@ -23,12 +23,12 @@ bool MeshPipelineSharedState::CreateMeshRootSignature(ID3D12Device* device) {
     transBufRange.RegisterSpace = 1;
     transBufRange.OffsetInDescriptorsFromTableStart = 0;
 
-    // param2 = space3 t0（gPartWorld）— 頂点シェーダが partIndex で引く
-    // パーツ単位ワールド行列。フレームごとに1枚を SetGraphicsRootDescriptorTable
-    // で切り替える。
+    // param2 = space3 t0-t2（gPartWorld / gInstanceList / gInstanceRow）— 頂点シェーダが引く
+    // パーツ単位ワールド行列・個体番号の一覧・個体ごとの材質の行番号。フレームごとの1組を
+    // SetGraphicsRootDescriptorTable で切り替える。
     D3D12_DESCRIPTOR_RANGE partWorldRange = {};
     partWorldRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-    partWorldRange.NumDescriptors = 1;
+    partWorldRange.NumDescriptors = 3;
     partWorldRange.BaseShaderRegister = 0;
     partWorldRange.RegisterSpace = 3;
     partWorldRange.OffsetInDescriptorsFromTableStart = 0;

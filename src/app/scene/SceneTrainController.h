@@ -28,6 +28,7 @@
 #include "SceneSlotPool.h"
 #include "SceneTrainGroupCollector.h"
 #include "StationRunInfoDispatcher.h"
+#include "TrainRunInfoSwitchCache.h"
 #include "SceneTrainBatching.h"
 #include "SceneTrainWheelSound.h"
 #include "StaticMeshCache.h"
@@ -109,7 +110,6 @@ public:
         size_t singleCarKeys = 0; // 車両が1両だけのキー(バッチにならない)
         size_t contentKeys = 0;   // 計測中だけ数える
         size_t folders = 0;       // 計測中だけ数える
-        size_t modelSwaps = 0;
         size_t geometryUploads = 0;
         size_t ensureBatchCalls = 0;
         size_t ensureBatchFailures = 0;
@@ -266,6 +266,8 @@ private:
         size_t fallbackCount = 0;
         // 計測用: 実際にGPUメッシュ再アップロードまで進んだスロット数。
         size_t geometryUploadCount = 0;
+        // バッチへ戻って、スロットのGPUのメッシュを解放した車両の数。
+        size_t releasedMeshCount = 0;
         // 計測用: フォールバック経路の内訳。
         double fallbackMaterialMs = 0.0;
     };
@@ -327,15 +329,20 @@ private:
         TrainId trainId, const rs::world::TrackGraph* trainGraph,
         const rs::sim::DiaTickResult& diaResult,
         const std::vector<rs::legacy_plugin::CarPose>& poses) const;
+    struct CarSwitchInput {
+        const rs::sim::DiaTickResult& diaResult;
+        const GroupDoorBase& doorBase;
+        const rs::world::SceneRegistry& registry;
+        const std::optional<rs::world::Guid>& cabinLeadCarEntityId;
+    };
     bool UpdateCarSlotSnapshot(
         SceneSlotPool::Slot& slot, const rs::world::SceneEntity* entity,
         const rs::legacy_plugin::CarPose& pose, size_t index, size_t carCount,
-        TrainId trainId, const rs::sim::DiaTickResult& diaResult,
-        const GroupDoorBase& doorBase, const rs::world::TrackGraph& activeGraph,
+        TrainId trainId, const CarSwitchInput& switches, const rs::world::TrackGraph& activeGraph,
         size_t activeSceneIndex,
         const std::function<const rs::world::TrackGraph*(size_t)>& constGraphForScene,
         const rs::world::WarpLinkTable& warpTable, double dt, double dsMeters,
-        bool groupMoving, const std::optional<rs::world::Guid>& cabinLeadCarEntityId);
+        bool groupMoving);
 
     // Tickが編成ごとの処理へ渡す、tick内で共通の入力(どれも呼び出し元が所有する)。
     struct TickFrame {
@@ -353,6 +360,7 @@ private:
         const rs::sim::OccupancyFootprintIndex* occupancy = nullptr;
         const SignalPhaseOutputs* signalPhase = nullptr;
         const SceneStructureKey* structureKey = nullptr;
+        StaticMeshCache* staticMeshCache = nullptr;
     };
     // 編成を順に処理する間に積み上がる、tick全体の集計(接近判定の入力・計測・車両数)。
     struct TickAccumulators {
@@ -388,6 +396,7 @@ private:
     rs::sim::TrainRuntime runtime_;
     rs::sim::DiaRuntime dia_;
     StationRunInfoDispatcher stationRunInfoDispatcher_;
+    TrainRunInfoSwitchCache trainRunInfoSwitchCache_;
     rs::sim::BlockOccupancyTracker blockOccupancyTracker_;
     // 信号の現示。毎tick在線の再構築後に計算し直す(保存しない)。手動の強制RもここへSetForceRedする。
     rs::sim::SignalAspectRuntime signalAspectRuntime_;

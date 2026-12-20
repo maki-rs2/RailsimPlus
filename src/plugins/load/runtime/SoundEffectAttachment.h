@@ -19,7 +19,7 @@ struct SoundEffectAttachment {
     int volume = 0;
     bool loop = true;
     // 発動文脈(If/ApplySwitch条件)。条件から外れたフレームは再生対象から除外する
-    // (呼び出し側=PlacedSoundRequestCollectorがrs::legacy_pi::IsTriggerActiveで判定する)。
+    // 呼び出し側は発動条件の集合から番号で判定する。
     rs::legacy_pi::TriggerInfo trig;
 };
 

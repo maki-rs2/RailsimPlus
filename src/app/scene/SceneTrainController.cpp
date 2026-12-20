@@ -144,14 +144,23 @@ void SceneTrainController::UpdateGroupCarSlots(
             cabinLeadCarEntityId = std::move(leadCarEntityId);
         }
     }
+    trainRunInfoSwitchCache_.PrepareTrain(group.trainId, dia_.RunInfoRegistry().RunInfo(group.trainId),
+                                         frame.staticMeshCache->Generation());
+    const TrainRunInfoSwitchCache::SidecarGetter getSidecar =
+        [&frame](const std::string& folder) -> const rs::legacy_pi::sidecar::TrainSidecar& {
+            return frame.staticMeshCache->TryGetTrainSidecar(folder);
+        };
     for (size_t index = 0; index < group.slotIndices.size(); ++index) {
         Slot& slot = (*frame.slots)[group.slotIndices[index]];
         const rs::world::SceneEntity* entity = frame.registry->FindEntity(slot.entityId);
+        trainRunInfoSwitchCache_.AssignmentFor(group.trainId, slot.entityId, slot.residency.folderUtf8,
+            slot.residency.definitionFile, slot.session.plugin.def.switches, getSidecar, *frame.registry);
+        const CarSwitchInput switches{motion.diaResult, doorBase, *frame.registry, cabinLeadCarEntityId};
         if (UpdateCarSlotSnapshot(
                 slot, entity, poses[index], index, group.slotIndices.size(), group.trainId,
-                motion.diaResult, doorBase, *frame.activeGraph, frame.activeSceneIndex,
+                switches, *frame.activeGraph, frame.activeSceneIndex,
                 *frame.constGraphForScene, *frame.warpTable, frame.dt, motion.dsMeters,
-                motion.groupMoving, cabinLeadCarEntityId)) {
+                motion.groupMoving)) {
             ++acc.processedVehicles;
         }
     }
@@ -220,6 +229,7 @@ void SceneTrainController::Tick(
     const SceneStructureKey structureKey =
         MakeSceneStructureKey(constGraphForScene, activeSceneIndex, editRevision, warpTable.Generation());
     frame.structureKey = &structureKey;
+    frame.staticMeshCache = &staticMeshCache;
     TickAccumulators acc;
     for (const TrainGroupSnapshot& group : groups) {
         if (group.leadEntity == nullptr || group.leadPlacement == nullptr) continue;

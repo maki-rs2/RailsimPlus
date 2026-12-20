@@ -101,7 +101,7 @@ bool GpuContext::CreateCommandQueue() {
 
 bool GpuContext::CreateSwapChain(HWND hwnd, UINT width, UINT height) {
     DXGI_SWAP_CHAIN_DESC1 sd = {};
-    sd.BufferCount = kFrameCount;
+    sd.BufferCount = kSwapChainBufferCount;
     sd.Width = width;
     sd.Height = height;
     sd.Format = kBackBufferFormat;
@@ -124,14 +124,15 @@ bool GpuContext::CreateSwapChain(HWND hwnd, UINT width, UINT height) {
         FAILED(hr)) return FailInit("CreateSwapChainForHwnd", hr);
     factory_->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
     sc1.As(&swapChain_);
-    frameIndex_ = swapChain_->GetCurrentBackBufferIndex();
+    frameIndex_ = 0;
+    backBufferIndex_ = swapChain_->GetCurrentBackBufferIndex();
 
     return true;
 }
 
 bool GpuContext::CreateDescriptorHeaps(UINT srvHeapDescriptorCount) {
     D3D12_DESCRIPTOR_HEAP_DESC rd = {};
-    rd.NumDescriptors = kFrameCount * 2;
+    rd.NumDescriptors = kSwapChainBufferCount * 2;
     rd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
     if (const HRESULT hr = device_->CreateDescriptorHeap(&rd, IID_PPV_ARGS(&rtvHeap_)); FAILED(hr))
         return FailInit("CreateDescriptorHeap(RTV)", hr);
@@ -175,7 +176,7 @@ bool GpuContext::CreateSyncResources() {
 
 bool GpuContext::CreateRenderTargets() {
     D3D12_CPU_DESCRIPTOR_HANDLE h = rtvHeap_->GetCPUDescriptorHandleForHeapStart();
-    for (UINT i = 0; i < kFrameCount; ++i) {
+    for (UINT i = 0; i < kSwapChainBufferCount; ++i) {
         if (const HRESULT hr = swapChain_->GetBuffer(i, IID_PPV_ARGS(&backBuffers_[i])); FAILED(hr))
             return FailInit("IDXGISwapChain::GetBuffer", hr);
         D3D12_RENDER_TARGET_VIEW_DESC sceneDesc = {};
@@ -184,7 +185,7 @@ bool GpuContext::CreateRenderTargets() {
         device_->CreateRenderTargetView(backBuffers_[i].Get(), &sceneDesc, h);
         h.ptr += rtvStride_;
     }
-    for (UINT i = 0; i < kFrameCount; ++i) {
+    for (UINT i = 0; i < kSwapChainBufferCount; ++i) {
         D3D12_RENDER_TARGET_VIEW_DESC uiDesc = {};
         uiDesc.Format = kBackBufferFormat;
         uiDesc.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
@@ -221,16 +222,16 @@ GpuContext::FrameTargets GpuContext::BeginFrame(D3D12_CPU_DESCRIPTOR_HANDLE dsv)
 
     D3D12_RESOURCE_BARRIER toRT = {};
     toRT.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-    toRT.Transition.pResource = backBuffers_[frameIndex_].Get();
+    toRT.Transition.pResource = backBuffers_[backBufferIndex_].Get();
     toRT.Transition.StateBefore = D3D12_RESOURCE_STATE_PRESENT;
     toRT.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
     toRT.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
     cmdList->ResourceBarrier(1, &toRT);
 
     D3D12_CPU_DESCRIPTOR_HANDLE sceneRtv = rtvHeap_->GetCPUDescriptorHandleForHeapStart();
-    sceneRtv.ptr += SIZE_T(frameIndex_) * rtvStride_;
+    sceneRtv.ptr += SIZE_T(backBufferIndex_) * rtvStride_;
     D3D12_CPU_DESCRIPTOR_HANDLE uiRtv = sceneRtv;
-    uiRtv.ptr += SIZE_T(kFrameCount) * rtvStride_;
+    uiRtv.ptr += SIZE_T(kSwapChainBufferCount) * rtvStride_;
     const float clear[] = {kBackgroundClearSrgb[0], kBackgroundClearSrgb[1], kBackgroundClearSrgb[2], 1.0f};
     cmdList->OMSetRenderTargets(1, &uiRtv, FALSE, dsv.ptr ? &dsv : nullptr);
     cmdList->ClearRenderTargetView(uiRtv, clear, 0, nullptr);
@@ -255,7 +256,7 @@ void GpuContext::EndFrame() {
 
     D3D12_RESOURCE_BARRIER toRT = {};
     toRT.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-    toRT.Transition.pResource = backBuffers_[frameIndex_].Get();
+    toRT.Transition.pResource = backBuffers_[backBufferIndex_].Get();
     toRT.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
 
     // UI込みの読み戻し: RENDER_TARGET状態のうちにREADBACKヒープへコピーする。
@@ -303,7 +304,8 @@ void GpuContext::MoveToNextFrame() {
     const UINT64 v = nextFenceValue_++;
     queue_->Signal(fence_.Get(), v);
     fenceValues_[frameIndex_] = v;
-    frameIndex_ = swapChain_->GetCurrentBackBufferIndex();
+    frameIndex_ = (frameIndex_ + 1) % kFrameCount;
+    backBufferIndex_ = swapChain_->GetCurrentBackBufferIndex();
     if (fence_->GetCompletedValue() < fenceValues_[frameIndex_]) {
         const std::chrono::steady_clock::time_point waitStart = std::chrono::steady_clock::now();
         fence_->SetEventOnCompletion(fenceValues_[frameIndex_], fenceEvent_);
@@ -347,11 +349,11 @@ bool GpuContext::OnResize(UINT width, UINT height) {
     if (deviceLost_ || !swapChain_ || width == 0 || height == 0) return false;
     if (width == width_ && height == height_) return false;
     WaitForGpu();
-    for (UINT i = 0; i < kFrameCount; ++i) backBuffers_[i].Reset();
-    swapChain_->ResizeBuffers(kFrameCount, width, height, kBackBufferFormat, swapChainFlags_);
+    for (UINT i = 0; i < kSwapChainBufferCount; ++i) backBuffers_[i].Reset();
+    swapChain_->ResizeBuffers(kSwapChainBufferCount, width, height, kBackBufferFormat, swapChainFlags_);
     width_ = width;
     height_ = height;
-    frameIndex_ = swapChain_->GetCurrentBackBufferIndex();
+    backBufferIndex_ = swapChain_->GetCurrentBackBufferIndex();
     CreateRenderTargets();
     return true;
 }

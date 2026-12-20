@@ -52,7 +52,7 @@ void HandleSignalBlockInput(const EditorViewportContext& ctx, const rs::app::Vie
     double s = 0.0;
     const rs::world::Guid edge = editor.PickEdgeS(ray, mouse.x, mouse.y, vpr.viewProj, ctx.width,
                                                  ctx.height, s,
-                                                 rs::editor::Editor::kDefaultEdgePickRadiusPx, true);
+                                                 rs::editor::Editor::DefaultEdgePickRadiusPx(), true);
     if (ctx.signalBlockLink != nullptr && !rs::world::GuidIsNil(edge)) {
         ctx.signalBlockLink->hoveredRail = workspace::RailLabelAnchor{edge, s};
     }

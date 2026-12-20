@@ -128,6 +128,11 @@ public:
     // 枠ごとに書く。カリング用の範囲(AABB)は、渡された頂点の分だけ広げる(縮めない)。
     void SetSceneDynamicVertices(UINT slot, const std::vector<rs::render::MeshVertex>& vertices);
     bool HasSceneMesh(UINT slot) const;
+    // slotへメッシュを上げた累計回数(UploadSceneMeshWithBatchの呼び出し数。診断用。
+    // スロットを解放しても戻さない)。
+    uint32_t SceneMeshUploadCount(UINT slot) const {
+        return slot < sceneMeshUploadCounts_.size() ? sceneMeshUploadCounts_[slot] : 0;
+    }
     bool UploadPlacementPreviewMesh(GpuContext& gpu, const rs::render::Mesh& mesh);
     void SetPlacementPreviewWorlds(const std::vector<rs::core::Mat4>& worlds);
     void SetPlacementPreviewActive(bool active) { placementPreviewState_.SetActive(active); }
@@ -141,6 +146,10 @@ public:
     // requiredTexSlots だけ残枠が無ければ保持を諦めて破棄する。
     // 戻り値: テクスチャプールを保持できたか。
     bool ClearSceneSlotGeometryOnly(GpuContext& gpu, UINT slot, UINT requiredTexSlots);
+
+    // スロットのメッシュを、GPUの完了を待たずに外す(UploadSceneMeshToGpu の差し替えと同じ退避の仕組み)。
+    // テクスチャプールは保持する。
+    void ReleaseSceneSlotMesh(UINT slot);
 
     // スロット単位の表示ON/OFF(シーン間ワープで、別Sceneに属する編成車両の
     // GPUスロットを一時的に描画から外すために使う。既定はtrue。範囲外slotは
@@ -167,6 +176,11 @@ public:
     // (scenePipelines_[slot]は既に自身のジオメトリ/gPartWorldを保持済み)。
     // 毎フレーム呼んでよい(状態を保持するだけ)。
     void SetSlotHighlight(UINT which, bool active, UINT slot, const float tintColor[4]);
+    bool IsSlotHighlighted(UINT slot) const {
+        for (UINT i = 0; i < kHighlightSlots; ++i)
+            if (highlightState_.SlotHighlightActive(i) && highlightState_.SlotHighlightSlot(i) == slot) return true;
+        return false;
+    }
 
     // ChangeTexture/ChangeMaterial の実行時反映用に MeshPipeline を
     // 直接操作したい呼び出し側向け。
@@ -502,6 +516,8 @@ private:
     void RestoreMainTargets(const rs::rhi::CommandList& commandList) const;
 
     void ClearSceneSlotInternal(GpuContext& gpu, UINT slot, bool discardTextures);
+    // メッシュを外したスロットの、CPU側の描画状態を初期へ戻す。
+    void ResetSceneSlotState(UINT slot);
     void FlushScenePartWorlds(UINT frameIndex);
     void RecordHighlights(rs::rhi::GpuCommandList* cmdList, const rs::render::MeshConstants& constants,
                           UINT frameIndex);
@@ -517,6 +533,7 @@ private:
     std::vector<rs::render::MeshPipeline> scenePipelines_; // 第2描画パス（シーン常駐）
     std::vector<rs::render::MeshDrawEntry> drawEntries_;    // BuildDrawEntries が毎フレーム作り直す(確保は使い回す)
     std::vector<SceneSlotMeshBounds>      sceneMeshBounds_;
+    std::vector<uint32_t>                 sceneMeshUploadCounts_; // UploadSceneMeshToGpuの累計(診断用)
     std::vector<std::vector<rs::render::PartXform>> scenePartWorlds_;
     // 書き換えモードのスロットへ毎フレーム書く頂点の写し(スロットごと)。dirty は GPU の枠ごとの書き直し待ち。
     struct SceneDynamicVertices {

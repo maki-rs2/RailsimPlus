@@ -123,6 +123,8 @@ struct AppCommandLine {
 
     // 起動時から通常のUIを隠す(F11と同じ状態)。読込中・確認ダイアログ・名前を付けて保存は表示する。
     bool hideUi = false;
+    // --tuning-hot-reload: render_tuning.json の保存を見つけて調整値を読み直す(Debugビルドは指定なしでも行う)
+    bool tuningHotReload = false;
 
     // ログ出力レベル(trace/debug/info/warn/error/critical/off、spdlog::level::from_str
     // 準拠)。未指定なら空文字のままとし、main.cpp側で環境変数RS_LOG_LEVEL・
@@ -159,6 +161,15 @@ inline rmlui::RmlUiDocumentKind RmlUiDocumentKindFor(const AppCommandLine& cli) 
     if (cli.rmluiProto) return rmlui::RmlUiDocumentKind::Proto;
     if (cli.rmluiViewer) return rmlui::RmlUiDocumentKind::Viewer;
     return rmlui::RmlUiDocumentKind::Workspace;
+}
+
+// 調整値の即時反映を行うか。Debugビルドは常に、それ以外は起動オプションを付けたときだけ行う。
+inline bool IsTuningHotReloadEnabled([[maybe_unused]] const AppCommandLine& cli) {
+#ifdef _DEBUG
+    return true;
+#else
+    return cli.tuningHotReload;
+#endif
 }
 
 // 人が見ていない検証用の起動(スモーク・PNGキャプチャなど)か。モーダルのダイアログや

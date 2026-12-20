@@ -1469,6 +1469,10 @@
     "ja": "\n配置済みの列車({count}編成)のタグが空になります。",
     "en": "\nTags will be cleared for {count} placed trains."
   },
+  "train.toast.cannot_run_missing_cars": {
+    "ja": "見つからない車両があるため走れません",
+    "en": "This train can't run because some cars are missing."
+  },
   "train.confirm.remove_unnamed": {
     "ja": "この列車を撤去しますか?",
     "en": "Remove this train?"
@@ -2001,8 +2005,8 @@
     "en": "←→: Rotate  Esc: Cancel  Delete: Remove"
   },
   "workspace.operation_hint.camera": {
-    "ja": "Q/E:傾き  R:傾きを戻す  Enter:撮影  Esc:閉じる",
-    "en": "Q/E: Roll  R: Reset roll  Enter: Take photo  Esc: Close"
+    "ja": "右ドラッグ:向き  Q/E:傾き  R:傾きを戻す  Enter:撮影  Esc:閉じる",
+    "en": "Right drag: Aim  Q/E: Roll  R: Reset roll  Enter: Take photo  Esc: Close"
   },
   "workspace.operation_hint.cabin_view": {
     "ja": "WASD:移動  ↑↓:高さ  右ドラッグ:見回す  Esc:戻る",

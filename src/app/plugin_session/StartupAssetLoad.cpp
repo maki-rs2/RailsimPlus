@@ -9,6 +9,7 @@
 #include "../entry/AppCommandLine.h"
 #include "../camera/CameraControl.h"
 #include "PluginSession.h"
+#include "../action/SwitchEditService.h"
 #include "../diagnostics/SceneInstanceSmokeTest.h"
 #include "../diagnostics/SceneResidencySmokeTest.h"
 #include "../diagnostics/TrainInstanceSmokeTest.h"
@@ -55,7 +56,11 @@ void ApplySwitchOverride(PluginSession& session, const std::string& spec) {
         spdlog::warn("[switch] 該当するスイッチがありません: {}", key);
         return;
     }
-    session.UserSwitches()[name] = value;
+    for (size_t index = 0; index < defs.size(); ++index) {
+        if (defs[index].name != name) continue;
+        SwitchEditService(SwitchEditDependencies::ForPreview(session)).Set(kPreviewSwitchTarget, SwitchLayer::Saved, index, value);
+        break;
+    }
 }
 
 } // namespace

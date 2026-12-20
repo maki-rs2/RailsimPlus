@@ -7,12 +7,12 @@
 // を担う。読込時のフォルダ走査(LoadPluginFolder)とは独立した責務。
 //
 #include "PluginLoader.h"
+#include "CandidateLayout.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <utility>
-
-#include "ModelMeshHelpers.h"
 
 namespace rs::legacy_plugin {
 
@@ -61,7 +61,76 @@ rs::render::Mesh BuildAssemblyMesh(
     return out;
 }
 
+const rs::render::Mesh* CandidateMeshSource(const LoadedPlugin& plugin, int partDefIndex, int variantIndex) {
+    const size_t partIndex = static_cast<size_t>(partDefIndex);
+    if (partIndex < plugin.dynamicModels.size() && plugin.dynamicModels[partIndex].variants) {
+        const PartModelVariants& variants = *plugin.dynamicModels[partIndex].variants;
+        const ModelVariant& candidate = variantIndex == -1 ? variants.baseVariant :
+            variants.changeModelVariants[static_cast<size_t>(variantIndex)];
+        return candidate.ok ? &candidate.mesh : nullptr;
+    }
+    const auto model = std::find_if(plugin.models.begin(), plugin.models.end(), [partDefIndex](const LoadedModel& item) {
+        return item.partDefIndex == partDefIndex;
+    });
+    return model != plugin.models.end() && model->meshOk ? &model->mesh : nullptr;
+}
+
 } // namespace
+
+size_t CandidateLayout::BufferBytes() const {
+    return vertexCount * sizeof(rs::render::MeshVertex) + indexCount * sizeof(uint32_t) +
+        materialCount * sizeof(rs::render::Material);
+}
+
+CandidateLayout BuildCandidateLayout(const LoadedPlugin& plugin) {
+    CandidateLayout layout;
+    std::vector<bool> present(plugin.def.parts.size(), false);
+    for (const LoadedModel& model : plugin.models)
+        if (model.partDefIndex >= 0 && static_cast<size_t>(model.partDefIndex) < present.size())
+            present[static_cast<size_t>(model.partDefIndex)] = true;
+    for (size_t partIndex = 0; partIndex < present.size(); ++partIndex) {
+        if (!present[partIndex]) continue;
+        const size_t candidateCount = plugin.def.parts[partIndex].changeModels.size();
+        for (int variantIndex = -1; variantIndex < static_cast<int>(candidateCount); ++variantIndex) {
+            CandidateLayoutRow row;
+            row.partDefIndex = static_cast<int>(partIndex);
+            row.variantIndex = variantIndex;
+            row.vertices.first = layout.vertexCount;
+            row.indices.first = layout.indexCount;
+            row.materials.first = layout.materialCount;
+            row.submeshes.first = layout.submeshCount;
+            const rs::render::Mesh* mesh = CandidateMeshSource(plugin, row.partDefIndex, variantIndex);
+            row.ok = mesh != nullptr;
+            if (mesh) {
+                row.vertices.count = mesh->vertices.size();
+                row.materials.count = mesh->materials.size();
+                row.submeshes.count = mesh->submeshes.size();
+                for (const rs::render::SubMesh& submesh : mesh->submeshes) row.indices.count += submesh.indexCount;
+                std::copy(std::begin(mesh->aabbMin), std::end(mesh->aabbMin), std::begin(row.aabbMin));
+                std::copy(std::begin(mesh->aabbMax), std::end(mesh->aabbMax), std::begin(row.aabbMax));
+            }
+            layout.vertexCount += row.vertices.count;
+            layout.indexCount += row.indices.count;
+            layout.materialCount += row.materials.count;
+            layout.submeshCount += row.submeshes.count;
+            layout.rows.push_back(row);
+        }
+    }
+    return layout;
+}
+
+rs::render::Mesh BuildCandidateMesh(const LoadedPlugin& plugin, const CandidateLayout& layout) {
+    std::vector<const rs::render::Mesh*> parts;
+    for (const CandidateLayoutRow& row : layout.rows) {
+        const rs::render::Mesh* mesh = CandidateMeshSource(plugin, row.partDefIndex, row.variantIndex);
+        if (mesh) parts.push_back(mesh);
+    }
+    rs::render::Mesh combined = BuildAssemblyMesh(parts);
+    for (const CandidateLayoutRow& row : layout.rows)
+        for (size_t i = row.vertices.first; i < row.vertices.first + row.vertices.count; ++i)
+            combined.vertices[i].partIndex = static_cast<uint32_t>(row.partDefIndex);
+    return combined;
+}
 
 float EffectiveModelScale(float scale) {
     return scale > 0.0f ? scale : 1.0f;
@@ -137,22 +206,22 @@ void AdoptMeshAsAssembly(LoadedPlugin& lp, rs::render::Mesh mesh) {
     RefreshEmissiveClusters(lp);
 }
 
-bool ApplyModelVariant(LoadedPlugin& lp, int partDefIndex, int variantIndex, float scale) {
-    if (!SetModelVariantWithoutRebuild(lp, partDefIndex, variantIndex, scale)) return false;
+bool ApplyModelVariant(LoadedPlugin& lp, int partDefIndex, int variantIndex) {
+    if (!SetModelVariantWithoutRebuild(lp, partDefIndex, variantIndex)) return false;
     RebuildAssembly(lp);
     return true;
 }
 
-bool SetModelVariantWithoutRebuild(LoadedPlugin& lp, int partDefIndex, int variantIndex, float scale) {
+bool SetModelVariantWithoutRebuild(LoadedPlugin& lp, int partDefIndex, int variantIndex) {
     if (partDefIndex < 0 || static_cast<size_t>(partDefIndex) >= lp.dynamicModels.size())
         return false;
     PartDynamicModel& dyn = lp.dynamicModels[static_cast<size_t>(partDefIndex)];
     if (!dyn.variants) return false; // ChangeModel 対象外のパーツ
-    if (dyn.currentVariantIndex == variantIndex && dyn.currentScale == scale)
+    if (dyn.currentVariantIndex == variantIndex)
         return false; // 変化無し
 
     const ModelVariant* src = nullptr;
-    if (variantIndex < 0) {
+    if (variantIndex == -1) {
         src = &dyn.variants->baseVariant;
     } else if (static_cast<size_t>(variantIndex) < dyn.variants->changeModelVariants.size()) {
         src = &dyn.variants->changeModelVariants[static_cast<size_t>(variantIndex)];
@@ -175,18 +244,16 @@ bool SetModelVariantWithoutRebuild(LoadedPlugin& lp, int partDefIndex, int varia
         target->mesh = rs::render::Mesh{};
         target->meshOk = false;
         dyn.currentVariantIndex = variantIndex;
-        dyn.currentScale = scale;
+        dyn.currentScale = src->scale;
         return true;
     }
 
-    target->mesh = src->meshUnscaled; // コピー(元のvariantは保持し続ける必要がある)
-    BakeModelScale(target->mesh, EffectiveModelScale(scale));
-    target->mesh.ComputeAabb();
+    target->mesh = src->mesh; // コピー(元のvariantは保持し続ける必要がある)
     target->baseMaterials = src->baseMaterials;
     target->resolvedChangeTextures = src->resolvedChangeTextures;
     target->meshOk = true;
     dyn.currentVariantIndex = variantIndex;
-    dyn.currentScale = scale;
+    dyn.currentScale = src->scale;
     return true;
 }
 

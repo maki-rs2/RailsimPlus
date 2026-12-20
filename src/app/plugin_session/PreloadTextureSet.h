@@ -9,11 +9,8 @@
 // 読込時間のいずれももたなくなる。
 //
 // そこで「実行時に変わりうるスイッチが取りうる値」だけを仮定値として総当りし、
-// activeになりうるエントリのテクスチャの和集合を求める。ユーザースイッチは既定では
-// 読込時の確定値のまま評価する。ただし呼び出し側が予算(userSwitchTextureBudget)を
-// 渡したときは、ChangeTexture/テクスチャを選ぶSetAnimationの発動条件が参照する
-// ユーザースイッチも仮定値の軸に加える(配置後にスイッチを変えた瞬間の同期ロードを
-// 避けるため)。結果が予算を超えるときは軸を足さない集合へ戻す。
+// activeになりうるエントリのテクスチャの和集合を求める。ユーザースイッチは読込時の
+// 確定値のまま評価する。
 //
 #pragma once
 
@@ -23,6 +20,9 @@
 #include <vector>
 
 #include "../../render/pipeline/MeshPipeline.h"
+#include "PluginRuntimeApplier.h"
+
+namespace rs::legacy_plugin { struct PluginRenderDefinition; }
 
 namespace rs::app {
 
@@ -30,7 +30,7 @@ struct PluginSession;
 
 // 総当りする仮定値の組合せ数の上限。これを超える場合は直積をやめ、1次元ずつ
 // 動かす(他の次元は読込時の確定値)縮退モードへ落とす。組合せ数がそのまま
-// 発動判定(customizer全件のIsTriggerActive)の反復回数になるため、読込時間が
+// 発動判定の反復回数になるため、読込時間が
 // 跳ねないように頭を抑える。
 inline constexpr size_t kMaxPreloadHypotheses = 64;
 
@@ -45,29 +45,26 @@ struct PreloadTextureSet {
     size_t hypothesisCount = 0;
     // 縮退モード(直積を諦めて1次元ずつ動かした)か。
     bool degraded = false;
-    // ユーザースイッチの軸を足した集合を採用したか(ログ・調査用)。
-    bool userSwitchAxesUsed = false;
-    // 足そうとしたユーザースイッチの軸の数(0=足す対象が無い、または予算0)。
-    size_t userSwitchAxisCount = 0;
-    // ユーザースイッチの軸を足した集合が予算を超えたため、足さない集合へ戻したか。
-    bool userSwitchAxesOverBudget = false;
 };
 
 // sessionが参照する「実行時に変わりうるスイッチ」の取りうる値を総当りし、
 // activeになりうるテクスチャの和集合を返す(重複除去済み)。該当スイッチを
 // 1つも参照しないsessionでは確定値1通りのみを評価する。
-//
-// userSwitchTextureBudget: 先読みするテクスチャがプールで使うスロット数の合計の上限
-// (3つ組ごとに、法線/ORMがあれば3スロット・無ければ1スロット。アニメ分はbaseのみで
-// 1スロット)。0ならユーザースイッチの軸を足さない。
-// 1以上なら、ユーザースイッチの軸を足した集合のスロット数が上限以内のときだけその集合
-// (軸を足さない集合との和集合)を返し、超えるときは軸を足さない集合を返す。
+// rowPlacements を渡すと、材質ランタイムは session.materialRuntimes ではなく、行の配置(定義と行から作ったメッシュを
+// 描くときの評価。BuildSessionMaterialPlacements(definition, row))の material から集める。
+// アニメの画像はパーツ定義の添字で持つので、どちらでも session.animationRuntimes から集める。
+// includeAnimations が偽なら、アニメの画像は集めない(別の呼び出しで集め済みのとき)。
 PreloadTextureSet CollectPreloadTextures(const PluginSession& session,
-                                         size_t userSwitchTextureBudget = 0);
+                                         const std::vector<SessionMaterialPlacement>* rowPlacements = nullptr,
+                                         bool includeAnimations = true);
+PreloadTextureSet CollectPreloadTextures(const rs::legacy_plugin::PluginRenderDefinition& definition);
 
 // setを1つのMeshPipelineへ積むときの件数。通し番号は「アニメ分→ChangeTexture分」の順で、
 // 空のbaseの3つ組も1件に数える(積むときに飛ばす)。呼び出し側が数フレームに分けて積むために使う。
 size_t PreloadEntryCount(const PreloadTextureSet& set);
+
+// 通し番号 index の3つ組(base/normal/pbr)。アニメ分は base だけが入る。
+std::array<std::string, 3> PreloadEntryPaths(const PreloadTextureSet& set, size_t index);
 
 // setの通し番号[begin, end)の範囲を pipeline へ積む(アニメ分はbaseのみ、ChangeTexture分は
 // base/normal/pbrの3つ組。空のbaseは飛ばす)。メッシュの UploadMesh の後に呼ぶこと
@@ -76,5 +73,14 @@ size_t PreloadEntryCount(const PreloadTextureSet& set);
 void PreloadTextureEntries(rs::render::MeshPipeline& pipeline, ID3D12Device* device,
                            DirectX::ResourceUploadBatch& upload, const PreloadTextureSet& set,
                            size_t begin, size_t end, bool warnOnFailure);
+
+// スロットで描く個体のメッシュを上げた直後に、session の先読みの集合を
+// 全部 pipeline へ積む。失敗の警告は出さない(MeshPipeline 側が出し、以後の再試行も止める)。
+// 時間で動くアニメの画像が未読込だと、毎フレームの適用で同期のアップロードが続くため。積んだ集合を返す。
+// rowPlacements は CollectPreloadTextures と同じ。includeAnimations が偽なら、アニメの画像は集めない。
+PreloadTextureSet PreloadSessionTextures(rs::render::MeshPipeline& pipeline, ID3D12Device* device,
+                                         DirectX::ResourceUploadBatch& upload, const PluginSession& session,
+                                         const std::vector<SessionMaterialPlacement>* rowPlacements = nullptr,
+                                         bool includeAnimations = true);
 
 } // namespace rs::app

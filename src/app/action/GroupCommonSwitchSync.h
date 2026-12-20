@@ -28,7 +28,7 @@ using SwitchDefsLookup =
 
 // sourceEntityId/sourceIndexのスイッチがGroupCommonを持つ場合、同一trainId(編成)に
 // 属する全Car(自分自身の他スイッチも含む)のうち、同じGroupCommon名を持つスイッチへ
-// valueをそのままコピーする(clampなし、RailSim II 互換)。GroupCommonが空、またはsourceEntityId
+// valueをそのままコピーする(clampなし、RailSim II 互換。伝播先の選択肢の数にかかわらず、編成で確定した生値を共有する)。GroupCommonが空、またはsourceEntityId
 // がCarでない場合は何もしない。呼び出し側で先にsourceEntityId自身のSetSwitchOptionを
 // 適用してから呼ぶこと(この関数は他車両・他スイッチへの伝播のみを担う)。
 void PropagateGroupCommonSwitch(rs::world::SceneRegistry& registry,

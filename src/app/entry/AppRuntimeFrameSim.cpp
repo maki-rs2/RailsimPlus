@@ -295,8 +295,10 @@ void SyncScene(FrameLoopState& loopState) {
     loopState.switchFlipSmoke.MaybeLogMeasuredSync(loopState.frame, syncMs);
     loopState.sceneCycleSmoke.RecordSync(syncMs);
 
-    // --- --switch-flip-smoke: スロット経路Sceneryのスイッチ値をGUI操作を模して変更する ---
-    loopState.switchFlipSmoke.MaybeFlip(loopState.frame, state.sceneRegistry, state.sceneRenderer);
+    // --- --switch-flip-smoke: スロット経路Sceneryと車両のスイッチ値をGUI操作を模して変更する ---
+    loopState.switchFlipSmoke.MaybeFlip(loopState.frame, state.sceneRegistry, state.sceneRenderer, globals.app);
+    loopState.switchFlipSmoke.TickCarProbe(loopState.frame, state.sceneRenderer, state.sceneRegistry, globals.app,
+                                         state.modePanels.ViewportState().placementRebuildPending);
 
     // --scene-cycle-smoke: Sceneを順に切り替えて、切替後のSyncの時間を測る。
     loopState.sceneCycleSmoke.MaybeSwitch(loopState.frame, state.LayoutAction(), state.layoutSession,

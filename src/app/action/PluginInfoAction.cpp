@@ -1,4 +1,5 @@
 #include "PluginInfoAction.h"
+#include "SwitchEditService.h"
 
 #include <algorithm>
 #include <map>
@@ -21,7 +22,7 @@ void PluginInfoAction::SetSwitch(std::size_t index, std::int32_t value) {
     if (switchIt == session_.UserSwitches().end()) {
         return;
     }
-    switchIt->second = value;
+    SwitchEditService(SwitchEditDependencies::ForPreview(session_)).Set(kPreviewSwitchTarget, SwitchLayer::Saved, index, value);
 }
 
 PluginInfoViewModel PluginInfoAction::ViewModel() const {

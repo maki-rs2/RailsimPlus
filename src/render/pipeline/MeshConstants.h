@@ -104,6 +104,9 @@ struct alignas(256) MeshConstants {
     uint32_t localLightOcclusion[4];
     // x=遮蔽をたどる距離の上限[m] y=厚み[m] zw=深度の線形化の係数(A, B)
     float localLightOcclusionParams[4];
+    // 個体番号一覧の先頭と使用する印。行列と材質上書きの並びは動かさない。
+    uint32_t instanceListOffset = 0;
+    uint32_t useInstanceList = 0;
     // ---- ここから CPU だけが読む欄(シェーダの cbuffer には宣言しない)。 ----
     // 視点の定数(ViewConstants、b2)のGPU仮想アドレス。全ての描画経路(本編・インスタンスバッチ・サムネイル・影・
     // プリパス)はこの構造体を受け取るので、b2の張り漏れが無いようにここへ載せる。0は未設定(描画しない)。
@@ -135,7 +138,9 @@ static_assert(offsetof(MeshConstants, localLights) == 416, "HLSL gLocalLights �
 static_assert(offsetof(MeshConstants, localLightGrid) == 432, "HLSL gLocalLightGrid の位置");
 static_assert(offsetof(MeshConstants, localLightOcclusion) == 448, "HLSL gLocalLightOcclusion の位置");
 static_assert(offsetof(MeshConstants, localLightOcclusionParams) == 464, "HLSL gLocalLightOcclusionParams の位置");
-static_assert(offsetof(MeshConstants, viewConstantsAddress) == 480, "CPUだけが読む視点の定数のアドレス");
+static_assert(offsetof(MeshConstants, viewConstantsAddress) == 488, "CPUだけが読む視点の定数のアドレス");
+static_assert(offsetof(MeshConstants, instanceListOffset) == 480, "HLSL gInstanceListOffset の位置");
+static_assert(offsetof(MeshConstants, useInstanceList) == 484, "HLSL gUseInstanceList の位置");
 static_assert(sizeof(MeshConstants) == 512, "MeshConstants must occupy two 256-byte CBV units");
 
 // 画面のアンビエントオクルージョン(AO。R8)の結果を引くための値を詰める。AO が走ったフレームだけ呼ぶ。

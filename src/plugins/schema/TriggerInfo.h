@@ -48,8 +48,9 @@ struct TriggerStep {
 //   末端customizerが発動する条件は「経路上の全ノードの条件が全てtrue」）。
 struct TriggerInfo {
     std::vector<TriggerStep> chain;
+    int id = -1;
 
-    bool operator==(const TriggerInfo&) const = default;
+    bool operator==(const TriggerInfo& other) const { return chain == other.chain; }
 };
 
 } // namespace rs::legacy_pi

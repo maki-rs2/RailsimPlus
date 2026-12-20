@@ -38,6 +38,7 @@
 #include "ScenePicking.h"
 #include "SceneSlotSynchronizer.h"
 #include "StaticBandedSceneryInstances.h"
+#include "StaticDefinitionBatches.h"
 #include "StaticMeshCache.h"
 #include "SceneTrainController.h"
 #include "SignalModelSet.h"
@@ -211,6 +212,7 @@ public:
     double GroupTargetSpeedKmh(TrainId trainId) const;
     // 編成内の車両の最高速[km/h]の最大値。車両の性能が取れない(未読込など)・編成が無いときは0。
     double GroupMaxVelocityKmh(const rs::world::SceneRegistry& registry, TrainId trainId) const;
+    bool GroupHasUnresolvedCars(const rs::world::SceneRegistry& registry, TrainId trainId) const;
     double GroupCurrentSpeedKmh(TrainId trainId) const;
     rs::sim::TrainRuntime& TrainRuntime();
     const rs::sim::TrainRuntime& TrainRuntime() const;
@@ -268,26 +270,30 @@ public:
 
     // folderUtf8+switchOptionsの組が静的配置(GPUインスタンス化)対象か判定する。
     // 同じ組み合わせは初回のみLoadFolder+ApplySwitchOptionsAndBakeして判定・結果を
-    // キャッシュする(2回目以降はディスク再読込しない)。eligible==trueのときのみ
-    // *outMeshへ(スイッチ確定値を焼き込み済みの)組立メッシュを返す
-    // (EditorViewport.cppのInstanceBatchManager::EnsureBatchへそのまま渡す用)。
+    // キャッシュする(2回目以降はディスク再読込しない)。
     // Sync()自身の判定にも使う(同じキャッシュを共有し二重ロードを避ける)。
     // 同一folderでもswitchOptionsが異なれば別キャッシュ・別バッチにする必要がある
     // (PluginSession::ApplySwitchOptionsAndBakeのコメント参照)。
-    bool TryGetStaticInstanceMesh(const std::string& folderUtf8,
-                                  const std::vector<int32_t>& switchOptions, const rs::render::Mesh** outMesh,
-                                  bool signalModel = false, const std::string& definitionFile = std::string());
+    // StaticMeshCache::IsStaticInstanced / TryGetStaticInstanceBounds / TryBuildStaticInstanceMesh へ委譲する。
+    bool IsStaticInstanced(const std::string& folderUtf8, const std::vector<int32_t>& switchOptions,
+                           bool signalModel = false, const std::string& definitionFile = std::string());
+    bool TryGetStaticInstanceBounds(const std::string& folderUtf8, const std::vector<int32_t>& switchOptions,
+                                    rs::legacy_plugin::PluginRenderRowBounds* outBounds, bool signalModel = false,
+                                    const std::string& definitionFile = std::string());
+    bool TryBuildStaticInstanceMesh(const std::string& folderUtf8, const std::vector<int32_t>& switchOptions,
+                                    rs::render::Mesh* outMesh, bool signalModel = false,
+                                    const std::string& definitionFile = std::string());
 
     // 静的バッチで描いている個体のうち、灯具を持つものの一覧(ViewportSceneryInstances が積み直しのたびに更新)。
     StaticHeadlightRoster& StaticHeadlights() { return staticHeadlights_; }
     const StaticHeadlightRoster& StaticHeadlights() const { return staticHeadlights_; }
     TrackLights& TrackLightSources() { return trackLights_; }
-    // TryGetStaticInstanceMeshの拡張版(StaticMeshCache::TryGetStaticInstanceVariants参照)。
+    // バリアントの集合を返す(StaticMeshCache::TryGetStaticInstanceVariants参照)。
     bool TryGetStaticInstanceVariants(const std::string& folderUtf8,
                                       const std::vector<int32_t>& switchOptions,
                                       const StaticMeshVariantSet** outVariants, bool signalModel = false, const std::string& definitionFile = std::string());
 
-    // TryGetStaticInstanceMesh/InstanceBatchManagerのキャッシュ・バッチキーとして使う
+    // TryGetStaticInstanceVariants/InstanceBatchManagerのキャッシュ・バッチキーとして使う
     // folder+スイッチ確定値の複合キー文字列を組み立てる。
     static std::string MakeStaticInstanceKey(const std::string& folderUtf8,
                                              const std::vector<int32_t>& switchOptions, bool signalModel = false, const std::string& definitionFile = std::string());
@@ -295,6 +301,10 @@ public:
     // _CAMDISTまたは共有状態(_NIGHT/_SEASON/_SHADOW/_ENVMAP)で切り替わる静的配置(バリアント複数)の管理
     // (リビルド時の登録先)。
     StaticBandedSceneryInstances& BandedStaticInstances() { return bandedStaticInstances_; }
+    // 定義単位のバッチで描く静的配置の中継(個体の一覧の操作はここを通す)。
+    StaticDefinitionBatches& StaticDefinitions();
+    // 個体の一覧が変わった定義のバッチを積み直す(描画の前に毎フレーム呼ぶ)。
+    void FlushStaticDefinitionBatches(App& app);
 
     // 視点・共有状態の値・カメラと光の基準姿勢を保存し、バンドか共有状態でバリアントが変わった静的配置の
     // バッチを積み直し、向きを変える静的配置の行列を作り直す(毎フレーム)。バリアントの更新間隔は
@@ -312,7 +322,7 @@ public:
     // folderUtf8単位でLoadFolder結果(plugin.assemblyMesh)を1回だけ読み込み、以後の
     // 再配置/リビルドではディスク再読込しない(敷設エディタで編集のたびに
     // Pier等をLoadFolderし直すと操作が固まるため)。
-    // TryGetStaticInstanceMeshと異なりIsFullyStatic()判定は行わず、switchOptionsも
+    // TryGetStaticInstanceVariantsと異なりIsFullyStatic()判定は行わず、switchOptionsも
     // 扱わない(TrackPluginPlacementItemはswitchOptionsを持たない。TrackPlugin
     // 配置ループの判定はok&&hasAssemblyとする)。
     bool TryGetTrackPluginAssemblyMesh(const std::string& folderUtf8,
@@ -329,7 +339,7 @@ public:
     const rs::legacy_pi::sidecar::StationSidecar& TryGetStationSidecar(const std::string& folderUtf8);
 
     // 静的メッシュキャッシュの上限超過分を破棄する(StaticMeshCache::PruneStaticMeshCacheへ
-    // 委譲)。TryGetStaticInstanceMeshが返した`const Mesh*`を1つも保持していない地点
+    // 委譲)。TryGetStaticInstanceVariantsが返した`const StaticMeshVariantSet*`を1つも保持していない地点
     // からのみ呼ぶこと(理由は委譲先のコメント参照)。
     // liveKeysに含まれるキーは上限超過でも破棄しない(委譲先のコメント参照)。
     void PruneStaticMeshCache(const std::unordered_set<std::string>& liveKeys);
@@ -351,7 +361,7 @@ public:
 
     // Scenery選択ピッキングの共通基盤(駅舎/施設等を含む)。registry内のcategory==Scenery全件から
     // ScreenPickCandidate(ワールド行列+モデル実寸AABB)を組み立てる。AABBの取得元は
-    // 2経路: 静的判定を通るもの(GPUインスタンスバッチ側)はTryGetStaticInstanceMesh
+    // 2経路: 静的判定を通るもの(GPUインスタンスバッチ側)はTryGetStaticInstanceBounds
     // のキャッシュ、アニメ等で非静的なもの(slots_側)はセッションの組立メッシュの
     // コピーへ静的部分ワールドを焼き込んでAABBを求めSlotへキャッシュする。メッシュ
     // 未取得の項目はhasAabb=falseのまま返す(呼び出し側のPickByScreenRectが原点+
@@ -451,6 +461,7 @@ private:
     StaticHeadlightRoster staticHeadlights_;
     TrackLights trackLights_;
     StaticBandedSceneryInstances bandedStaticInstances_;
+    StaticDefinitionBatches staticDefinitions_;
     // UpdateBandedStaticInstancesで最後に受け取った共有状態の値(リビルド直後の積み直しが使う)。
     rs::world::SceneSharedSwitchValues lastSharedSwitches_;
     SystemJointFrames lastViewFrames_; // 同じく、最後に受け取ったカメラと光の基準姿勢

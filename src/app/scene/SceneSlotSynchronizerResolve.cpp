@@ -8,6 +8,7 @@
 // 変えないこと(理由は後述のResolveExactReviveOneコメント参照)。
 #include "SceneSlotSynchronizer.h"
 #include "SceneSlotSyncInternal.h"
+#include "SlotBatchRow.h"
 
 #include <algorithm>
 #include <chrono>
@@ -80,15 +81,15 @@ void SceneSlotSynchronizer::ResolveExactReviveOne(SyncContext& ctx, const rs::wo
     // 規模ではScenery1万件超に対し毎リビジョン数百万回の文字列比較になる)。
     if (entity.category == rs::world::SceneEntityCategory::Scenery &&
         rs::world::MayUseStaticInstancing(entity)) {
-        const rs::render::Mesh* instancedMesh = nullptr;
-        if (ctx.staticMeshCache.TryGetStaticInstanceMesh(entity.folderUtf8, entity.switchOptions,
-                                     &instancedMesh, entity.isSignalModel, entity.definitionFile))
+        if (ctx.staticMeshCache.IsStaticInstanced(entity.folderUtf8, ctx.registry.DisplaySwitchOptions(entity),
+                                                  entity.isSignalModel, entity.definitionFile))
             return;
     }
     if (FindSlotByEntityId(entity.guid) >= 0) return;
     if (slotPool_.IsEntityFailed(entity.guid)) return;
 
-    const std::string contentKey = MakeSlotContentKey(entity);
+    const std::vector<int32_t>& shown = ctx.registry.DisplaySwitchOptions(entity);
+    const std::string contentKey = MakeSlotContentKey(entity, shown);
 
     // 復活(revive)経路: 同じ内容(folderUtf8+definitionFile+switchOptions+category)のparkedスロットが
     // あれば、LoadFolder/BakeSwitchMaterials/GPUアップロードを全てスキップして
@@ -99,17 +100,8 @@ void SceneSlotSynchronizer::ResolveExactReviveOne(SyncContext& ctx, const rs::wo
         Slot& s = slots[static_cast<size_t>(revived)];
         s.used = true;
         s.entityId = entity.guid;
-        s.residency.AssignContent(entity, contentKey);
-        s.carSnapshot.carVisible = true;
-        // 復活直後に前回のcachedEntityWorld/partWorldsDirty=falseのまま
-        // Tick()へ入ると、entityWorldが偶然一致した場合に再計算をスキップして
-        // 保管前のパーツ配置を引きずる。そのため必ずdirty=trueへ戻す。
-        s.partWorldsDirty = true;
-        // 音源の位置も保管前の配置のものなので、次のTickで求め直すまで鳴らさない。
-        s.session.soundEffectStates.assign(s.session.soundEffectAttachments.size(),
-                                           SoundEffectRuntimeState{});
-        s.session.headlightStates.assign(s.session.headlightAttachments.size(), HeadlightRuntimeState{});
-        s.session.particleStates.assign(s.session.particleAttachments.size(), ParticleRuntimeState{});
+        s.residency.AssignContent(entity, shown, contentKey);
+        SceneSlotPool::ResetSlotForNewEntity(s);
         if (entity.category == rs::world::SceneEntityCategory::Car) {
             // Sceneに再び映るようになった瞬間は車両中心が無関係な座標系へ飛ぶため、
             // 振り子Tiltの位置履歴を捨てる(TrainVehicle.h TiltDriverState規約、
@@ -216,7 +208,8 @@ void BakeNewSession(SyncContext& ctx, SceneSlotPool::Slot& s, const rs::world::S
 void SceneSlotSynchronizer::ResolveOneEntity(SyncContext& ctx, const rs::world::SceneEntity& entity) {
     std::vector<Slot>& slots = ctx.slots;
     using ProfClock = std::chrono::steady_clock;
-    const std::string contentKey = MakeSlotContentKey(entity);
+    const std::vector<int32_t>& shown = ctx.registry.DisplaySwitchOptions(entity);
+    const std::string contentKey = MakeSlotContentKey(entity, shown);
 
     int slot = -1;
     bool reusedSession = false;
@@ -232,9 +225,8 @@ void SceneSlotSynchronizer::ResolveOneEntity(SyncContext& ctx, const rs::world::
         if (slot >= 0) {
             reusedSession = true;
             if (ctx.profileEnabled) ++ctx.profile.reviveFolder;
-            // GPU側の解放(ClearSceneSlotGeometryOnly)とスイッチの焼き直しは、後段の
-            // RebakeReusedSlotがまとめて行う(テクスチャだけが変わるときはメッシュを
-            // 残すため、焼き直した結果を見てから解放するか決める)。
+            // GPU側の解放とスイッチの焼き直しは、後段の
+            // RebakeReusedSlotがまとめて行う。
         }
     }
 
@@ -250,7 +242,7 @@ void SceneSlotSynchronizer::ResolveOneEntity(SyncContext& ctx, const rs::world::
             if (slot >= 0) {
                 ctx.app.ClearSceneSlot(static_cast<UINT>(slot));
                 slotPool_.ReleaseParked(static_cast<size_t>(slot));
-                slots[static_cast<size_t>(slot)] = Slot{};
+                SceneSlotPool::ResetSlotKeepingGeneration(slots[static_cast<size_t>(slot)]);
             }
         }
         if (slot < 0) {
@@ -260,13 +252,12 @@ void SceneSlotSynchronizer::ResolveOneEntity(SyncContext& ctx, const rs::world::
     }
 
     Slot& s = slots[static_cast<size_t>(slot)];
-    s.carSnapshot.carVisible = true; // スロット再利用時の残留防止
-    s.partWorldsDirty = true; // reuse/新規いずれもTick()の不変スキップを避ける
+    // 保管から再利用するスロットは前の個体の状態を引きずる。新規・空きスロットは初期値なので同じ関数で足りる。
+    SceneSlotPool::ResetSlotForNewEntity(s);
 
-    bool meshKept = false;
     if (reusedSession) {
         // セッション(ディスク読込済みプラグイン)はそのまま、スイッチだけ焼き直す。
-        meshKept = RebakeReusedSlot(ctx, entity, static_cast<size_t>(slot));
+        RebakeReusedSlot(ctx, entity, static_cast<size_t>(slot));
     } else {
         if (!LoadNewSession(ctx, s, entity)) {
             if (grown) slots.pop_back();
@@ -283,10 +274,10 @@ void SceneSlotSynchronizer::ResolveOneEntity(SyncContext& ctx, const rs::world::
     if (!reusedSession) ++s.residency.generation;
     s.used = true;
     s.entityId = entity.guid;
-    s.residency.AssignContent(entity, contentKey);
+    s.residency.AssignContent(entity, shown, contentKey);
     if (entity.category == rs::world::SceneEntityCategory::Car) {
         s.isTrainCar = true;
-        s.hasGpuMesh = false;
+        ReleaseSlotMeshState(s);
         const rs::legacy_plugin::TrainVehicleTemplate newTemplate =
             rs::legacy_plugin::BuildTrainVehicleTemplate(s.session.plugin.def);
         // フォルダ一致でセッションを使い回した場合(reusedSession)、車軸数が
@@ -299,7 +290,7 @@ void SceneSlotSynchronizer::ResolveOneEntity(SyncContext& ctx, const rs::world::
         s.carSnapshot.trainTemplate = newTemplate;
         s.carSnapshot.carPartBoundsDirty = true;
         s.carSnapshot.carPickValid = false;
-        // GPU容量不足でこの後s = Slot{}へ破棄されても、性能値計算
+        // GPU容量不足でこの後スロットを作り直して破棄されても、性能値計算
         // (CollectTrainGroups)が使い続けられるようentityId単位で取っておく。
         slotPool_.RecordCarTemplate(entity.guid, s.carSnapshot.trainTemplate);
         if (axleCountUnchanged) {
@@ -320,14 +311,17 @@ void SceneSlotSynchronizer::ResolveOneEntity(SyncContext& ctx, const rs::world::
         ensuredCapacity = ctx.app.EnsureSceneSlotCapacity(static_cast<UINT>(slot));
     }
     if (!ensuredCapacity) {
-        s = Slot{};
+        SceneSlotPool::ResetSlotKeepingGeneration(s);
         if (grown) slots.pop_back();
         slotPool_.MarkEntityFailed(entity.guid, contentKey);
         return;
     }
 
-    // GPUのメッシュを残したスロットは上げ直さない(テクスチャの差し替えは済んでいる)。
-    if (meshKept) return;
+    if (DeferSlotGpuUpload(s, entity)) {
+        // 上げなかった車両は、最初のフレームでバッチを作る(公開はFinalizeの完了まで取っておく)。
+        if (s.isTrainCar) loadJob_.pendingInitialCarBatchTick = true;
+        return;
+    }
 
     // geometryKeyはfolder単独ではなくfolder+スイッチ確定値にする: GeometryManagerは
     // このキーだけでGPU頂点/インデックスバッファを使い回すため、同じfolderでも
@@ -344,35 +338,17 @@ void SceneSlotSynchronizer::ResolveOneEntity(SyncContext& ctx, const rs::world::
 
 void SceneSlotSynchronizer::TransitionToFinalize(SyncContext& ctx) {
     // ここに来る時点でctx.pendingUploadsは空である前提(StepPass2が直前に
-    // FlushNonCarUploadsを強制実行している)。Trainのアップロード候補を積み直して
-    // DeferBatchableCarUploadsへそのまま渡す。
-    ctx.pendingUploads.clear();
-    ctx.pendingUploads.reserve(loadJob_.carPendingUploads.size());
-    for (const DeferredCarUpload& deferred : loadJob_.carPendingUploads) {
-        ctx.pendingUploads.push_back(
-            {deferred.slotIndex, deferred.entityId, deferred.folderUtf8, deferred.geometryKey});
-    }
-
-    // 同一content/geometryのTrainが複数ありJoint解決にも問題が無い場合は、直後の
-    // Tickで TrainInstanceBatchManager が一度だけGPUへ送る(バッチ化分はここで
-    // pendingUploadsから除かれる)。requiresInitialCarBatchTick_はここで直接
-    // 立つが、Finalizeが複数フレームにまたがる間は公開せず取っておく
-    // (LoadJobState::pendingInitialCarBatchTickコメント参照)。
-    DeferBatchableCarUploads(ctx);
-    loadJob_.pendingInitialCarBatchTick = requiresInitialCarBatchTick_;
-    requiresInitialCarBatchTick_ = false;
-
-    loadJob_.carPendingUploads.clear();
-    loadJob_.carPendingUploads.reserve(ctx.pendingUploads.size());
-    for (const PendingUpload& pendingUpload : ctx.pendingUploads) {
-        loadJob_.carPendingUploads.push_back({pendingUpload.slotIndex, pendingUpload.entityId,
-                                              pendingUpload.folderUtf8, pendingUpload.geometryKey});
-    }
-    ctx.pendingUploads.clear();
-
+    // FlushNonCarUploadsを強制実行している)。バッチで描ける車両は読込時に除かれている
+    // (DeferSlotGpuUpload)ので、carPendingUploadsに残るのは、スロットで描く車両だけ。
+    // バッチの作成は、直後のTickで TrainInstanceBatchManager が一度だけGPUへ送る。
+    // 公開は、Finalizeが複数フレームにまたがる間は取っておく(LoadJobState::pendingInitialCarBatchTickコメント参照)。
+    size_t carCount = 0;
+    for (const Slot& slot : ctx.slots) carCount += slot.used && slot.isTrainCar ? 1 : 0;
+    spdlog::info("[scene] 読込時にメッシュを上げる車両: {}両(車両は全部で{}両、残りはバッチで描く)",
+                 loadJob_.carPendingUploads.size(), carCount);
     loadJob_.finalizeIndex = 0;
     if (loadJob_.carPendingUploads.empty()) {
-        CompleteLoadJob();
+        TransitionToPrepare(ctx);
     } else {
         loadJob_.phase = LoadJobPhase::Finalize;
     }
@@ -394,7 +370,21 @@ void SceneSlotSynchronizer::StepFinalize(SyncContext& ctx) {
     ctx.pendingUploads.clear();
 
     loadJob_.finalizeIndex = end;
-    if (loadJob_.finalizeIndex >= total) CompleteLoadJob();
+    if (loadJob_.finalizeIndex >= total) TransitionToPrepare(ctx);
+}
+
+void SceneSlotSynchronizer::TransitionToPrepare(SyncContext& ctx) {
+    loadJob_.preparation.Collect(ctx.app, ctx.slots, unfinishedBatchKeys_);
+    if (loadJob_.preparation.Done()) {
+        CompleteLoadJob();
+    } else {
+        loadJob_.phase = LoadJobPhase::Prepare;
+    }
+}
+
+void SceneSlotSynchronizer::StepPrepare(SyncContext& ctx) {
+    loadJob_.preparation.Step(ctx.app, ctx.slots, unfinishedBatchKeys_);
+    if (loadJob_.preparation.Done()) CompleteLoadJob();
 }
 
 } // namespace rs::app

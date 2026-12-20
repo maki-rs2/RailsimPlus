@@ -81,7 +81,7 @@ void ConfigureLogging(const std::string& logLevel, bool writeUserLog) {
     // 常時onの内訳/件数ログはdebugなので、既定はinfoにして必要なときだけ引き上げる。
     spdlog::level::level_enum effectiveLevel = spdlog::level::info;
     if (levelStr.empty() &&
-        rs::platform::ReadEnvironmentVariable("RS_PROFILE_LOAD") != nullptr) {
+        rs::platform::LoadProfileEnabled()) {
         effectiveLevel = spdlog::level::debug;
     }
     if (!levelStr.empty()) {

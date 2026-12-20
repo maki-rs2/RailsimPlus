@@ -15,6 +15,7 @@ struct CameraTuning {
     float flyToMaxSeconds = 1.2f;
     float flyToMetersPerSecond = 800.0f;
     double rollRadiansPerSecond = 0.7853981633974483; // 傾きキーを押している間の回転速度[rad/s]
+    double orbitKeyRadiansPerSecond = 1.5707963267948966; // 回転キーを押している間の向きの変化[rad/s]
 
     // 視点操作・視野角の可動域
     float flyMouseSensitivity = 0.005f; // 右ドラッグ視点回転の感度[rad/px]

@@ -17,6 +17,7 @@ struct ExprNode {
     enum class Kind { Const, SwitchRef, Unary, Binary, Ternary } kind = Kind::Const;
     int32_t constVal = 0;
     std::string switchName;  // SwitchRef
+    int switchIndex = -1;
     std::string op;          // Unary/Binary の演算子記号
     std::unique_ptr<ExprNode> a, b, c; // Unary:a / Binary:a,b / Ternary:cond=a,then=b,else=c
 };

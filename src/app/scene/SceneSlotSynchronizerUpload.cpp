@@ -5,63 +5,27 @@
 #include "SceneSlotSynchronizer.h"
 #include "SceneSlotSyncInternal.h"
 
-#include <algorithm>
-#include <array>
 #include <chrono>
-#include <unordered_map>
 #include <utility>
 
 #include "../plugin_session/PreloadTextureSet.h"
+#include "SlotBatchRow.h"
 #include "../../render/pipeline/MeshPipeline.h"
 
 #include <spdlog/spdlog.h>
 
 namespace rs::app {
 
-void SceneSlotSynchronizer::DeferBatchableCarUploads(SyncContext& ctx) {
-    using ProfClock = std::chrono::steady_clock;
-    std::vector<Slot>& slots = ctx.slots;
-    std::vector<PendingUpload>& pendingUploads = ctx.pendingUploads;
-
-    const ProfClock::time_point tDedup0 = ProfClock::now();
-    std::unordered_map<std::string, size_t> initialBatchCandidateCounts;
-    for (const PendingUpload& pendingUpload : pendingUploads) {
-        const Slot& slot = slots[pendingUpload.slotIndex];
-        if (!slot.isTrainCar) continue;
-        bool hasUnresolvedJoint = false;
-        for (const rs::legacy_pi::ModelPart& part : slot.session.plugin.def.parts) {
-            if (!part.hasUnresolvedJointRef) continue;
-            hasUnresolvedJoint = true;
-            break;
-        }
-        if (hasUnresolvedJoint) continue;
-        const std::string batchKey = MakePluginGeometryKey(slot.residency.contentKey, slot.session);
-        ++initialBatchCandidateCounts[batchKey];
-    }
-
-    const std::vector<PendingUpload>::iterator firstDeferredUpload = std::remove_if(
-        pendingUploads.begin(), pendingUploads.end(),
-                       [&initialBatchCandidateCounts, &slots](const PendingUpload& pendingUpload) {
-            const Slot& slot = slots[pendingUpload.slotIndex];
-            if (!slot.isTrainCar) return false;
-            const std::string batchKey = MakePluginGeometryKey(slot.residency.contentKey, slot.session);
-            const std::unordered_map<std::string, size_t>::const_iterator countIt =
-                initialBatchCandidateCounts.find(batchKey);
-            return countIt != initialBatchCandidateCounts.end() && countIt->second >= 2;
-        });
-    requiresInitialCarBatchTick_ = firstDeferredUpload != pendingUploads.end();
-    pendingUploads.erase(firstDeferredUpload, pendingUploads.end());
-    if (ctx.profileEnabled)
-        ctx.profile.dedupMs +=
-            std::chrono::duration<double, std::milli>(ProfClock::now() - tDedup0).count();
-}
-
-PreloadTextureSet SceneSlotSynchronizer::CollectPreloadTexturesCached(const Slot& slot, size_t userSwitchBudget) {
-    if (slot.isTrainCar || slot.residency.contentKey.empty()) return CollectPreloadTextures(slot.session, userSwitchBudget);
-    const std::string key = slot.residency.contentKey + "|" + std::to_string(userSwitchBudget);
-    const std::unordered_map<std::string, PreloadTextureSet>::const_iterator hit = preloadCache_.find(key);
-    if (hit != preloadCache_.end()) return hit->second;
-    return preloadCache_.emplace(key, CollectPreloadTextures(slot.session, userSwitchBudget)).first->second;
+bool DeferSlotGpuUpload(SceneSlotPool::Slot& slot, const rs::world::SceneEntity& entity) {
+    if (entity.category == rs::world::SceneEntityCategory::TrackPlugin) return false;
+    // 行で描く組が、今のスイッチ値で何も描かないだけなら、上げずに遅らせる。上げると空のメッシュで失敗し、
+    // 失敗の印が残って、あとで描く状態になっても描かれない。描く段が行の空を隠し、描けるようになってから上げる。
+    if (!CanDrawSlotByBatch(slot.session, slot.isTrainCar) && !RowSlotDrawsNothing(slot, EnsureSlotRow(slot)))
+        return false;
+    ReleaseSlotMeshState(slot);
+    slot.sceneryGpuMeshUploadFailed = false;
+    slot.carSnapshot.carGpuMeshUploadFailed = false;
+    return true;
 }
 
 void SceneSlotSynchronizer::RunPendingUploads(SyncContext& ctx) {
@@ -95,43 +59,22 @@ void SceneSlotSynchronizer::RunPendingUploads(SyncContext& ctx) {
         // ストームになる(PluginRuntimeApplier内の該当コメント参照)。normal/pbrは
         // 持たずbaseのみ。
         //
-        // 対象は「スイッチ確定値の下で現在activeなエントリ」だけに絞る。プラグインの
-        // DefineAnimation全フレームを先読みすると、多数の表示パターンを画像で持つ
-        // 情報表示系プラグインでは千枚規模になり、スロット枠(kSceneEntityMaxTextures)・
-        // VRAM・読込時間のいずれももたなくなるため。スイッチをGUIから
-        // 変更した場合はcontentKey(folder+switchOptions)が変わるためrevive経路を
-        // 通らず新規ロード(このループ)へ入り直す=active集合もその都度取り直される。
-        //
-        // ただし接近判定(_APPROACH1/2・_STOPPING)とカメラ距離LOD(_CAMDIST)は
-        // contentKeyに含まれず配置後に値が変わるため、この根拠が成立しない。切り替わった
-        // 瞬間に未ロードだと上記フォールバックへ落ちて一瞬固まる。
+        // 対象は「スイッチ確定値の下で現在activeなエントリ」と、配置後に値が変わる
+        // システムスイッチ(接近判定・カメラ距離LOD)が取りうる値でactiveになるエントリ。
         // 対象範囲の決め方はCollectPreloadTextures(PreloadTextureSet.h)を参照。
+        // バッチで描ける車両・情景はここでメッシュを上げない(DeferSlotGpuUpload)ので、ここへ来るのは
+        // 常にスロットで描くもの(定義の無い組・DynamicStretchZy など)だけ。先読みする。
         for (size_t i = begin; i < end; ++i) {
             if (!uploadOk[i]) continue;
             const size_t slotIndex = pendingUploads[i].slotIndex;
-            // ユーザースイッチの軸も足す(配置後のスイッチ変更でテクスチャ読込が挟まらない
-            // ように)。予算はスロット再利用でプールを保持する条件(kReuseTexSlotHeadroom)と
-            // 同じ値にし、超えるプラグインは軸を足さない集合へ戻す。
-            // 車両は対象外(予算0=軸を足さない集合)。編成のテクスチャは別経路(バッチ側)の
-            // 事前登録と組み合わさるため、ここでユーザースイッチ軸まで広げない。
-            const size_t userSwitchBudget =
-                slots[slotIndex].isTrainCar ? 0 : kReuseTexSlotHeadroom;
-            const PreloadTextureSet preload = CollectPreloadTexturesCached(slots[slotIndex], userSwitchBudget);
+            rs::render::MeshPipeline& pipeline = ctx.app.ScenePipeline(static_cast<UINT>(slotIndex));
+            const PreloadTextureSet preload = PreloadSessionTextures(pipeline, device, upload, slots[slotIndex].session);
             if (preload.animationTextures.empty() && preload.materialTextures.empty()) continue;
             spdlog::debug("[scene] テクスチャ事前ロード: アニメ{}枚 + ChangeTexture{}枚"
-                         "(仮定値{}通り{},ユーザースイッチ軸{}{}, 枠上限{}, {})",
+                         "(仮定値{}通り{}, 枠上限{}, {})",
                          preload.animationTextures.size(), preload.materialTextures.size(),
                          preload.hypothesisCount, preload.degraded ? "/縮退" : "",
-                         preload.userSwitchAxisCount,
-                         preload.userSwitchAxesUsed ? "(採用)"
-                         : preload.userSwitchAxesOverBudget ? "(予算超過のため不採用)" : "",
                          kSceneEntityMaxTextures, slots[slotIndex].residency.folderUtf8);
-            rs::render::MeshPipeline& pipeline = ctx.app.ScenePipeline(static_cast<UINT>(slotIndex));
-            // 失敗(枠切れ/読込失敗)はMeshPipeline側が警告を出し、以後の毎フレーム再試行も
-            // 止められる(MeshPipeline::TexBudgetExhausted)。スロット数ぶんログが膨らむのを
-            // 避けるため、ここでは件ごとの警告は出さない。
-            PreloadTextureEntries(pipeline, device, upload, preload, 0, PreloadEntryCount(preload),
-                                  /*warnOnFailure=*/false);
         }
     });
     if (ctx.profileEnabled)
@@ -143,12 +86,15 @@ void SceneSlotSynchronizer::RunPendingUploads(SyncContext& ctx) {
     // 正しさには影響しない)。
     for (size_t i = 0; i < pendingUploads.size(); ++i) {
         if (uploadOk[i]) {
-            slots[pendingUploads[i].slotIndex].hasGpuMesh = true;
+            Slot& uploaded = slots[pendingUploads[i].slotIndex];
+            uploaded.hasGpuMesh = true;
+            // ここで上げたのは組み立てのメッシュ。前の個体が持っていた、定義と行から作ったメッシュの控えは捨てる。
+            uploaded.rowMesh = {};
             continue;
         }
         const PendingUpload& pu = pendingUploads[i];
         std::string contentKey = std::move(slots[pu.slotIndex].residency.contentKey);
-        slots[pu.slotIndex] = Slot{};
+        SceneSlotPool::ResetSlotKeepingGeneration(slots[pu.slotIndex]);
         slotPool_.MarkEntityFailed(pu.entityId, std::move(contentKey));
     }
 }

@@ -34,14 +34,12 @@ struct SwitchSyncProfile {
     // 定数バッファ/gPartWorld/InstanceMatOverrideのCreateCommittedResource×6)の所要
     // 時間。調査用一時計測(copyMsと同じ切り分け目的)。
     double ensureCapMs = 0.0;
-    // pass1(revive-exact判定)・pass2(unresolved処理全体)・dedup(Trainバッチ
-    // 事前重複排除)の各区間丸ごとの所要時間。調査用一時計測。
+    // pass1(revive-exact判定)・pass2(unresolved処理全体)の各区間丸ごとの所要時間。調査用一時計測。
     // pass2Msはload/bake/copy/ensureCapMsを含む(差分が「その他」の目安になる)。
     double pass1Ms = 0.0;
     double pass2Ms = 0.0;
-    double dedupMs = 0.0;
     double uploadMs = 0.0;
-    // pass1中にStaticMeshCache::TryGetStaticInstanceMeshが行うScenery分類probeの
+    // pass1中にStaticMeshCache::TryGetStaticInstanceVariantsが行うScenery分類probeの
     // 読込(キャッシュミス時のみ)。pass1Msの大半を占めうるため内訳として別に持つ
     // (StaticMeshCache::TakeProbeLoadMs/TakeProbeLoadCount参照)。
     double staticProbeLoadMs = 0.0;
@@ -50,11 +48,8 @@ struct SwitchSyncProfile {
     int    reviveExact = 0;
     int    reviveFolder = 0;
     int    reviveNew = 0;
-    // フォルダ一致の再利用で、テクスチャだけが変わったためGPUのメッシュ(VB/IB)を
-    // 上げ直さずに済ませた件数(bakeCountの内数)。
-    int    meshSkipCount = 0;
-    // meshSkipCountのうち、マテリアルのテクスチャ割当を実際に差し替えた個数の合計。
-    int    textureRebindCount = 0;
+    // 使用中の車両のスイッチ値だけが変わり、保管せずにその場で焼き直した件数。
+    int    inPlaceRebakeCount = 0;
 };
 
 void LogSwitchSyncProfile(const SwitchSyncProfile& prof, double syncMs);
@@ -88,17 +83,26 @@ constexpr UINT kReuseTexSlotHeadroom = 64;
 struct SyncContext;
 
 // フォルダ一致のparkedスロットを再利用するときの、スイッチの焼き直しとGPU側の解放
-// (SceneSlotSynchronizerRebake.cpp)。Scenery(車両以外)で、テクスチャだけが変わる
-// スイッチ変更なら、GPUのメッシュを残したままテクスチャを差し替える。
-// 戻り値: true=GPUのメッシュを残した(呼び出し側はアップロードを積まない)。
-// false=GPU側を解放済み(呼び出し側がメッシュを上げ直す)。
-bool RebakeReusedSlot(SyncContext& ctx, const rs::world::SceneEntity& entity, size_t slotIndex);
+// (SceneSlotSynchronizerRebake.cpp)。GPUのメッシュがあれば解放する(呼び出し側が上げ直す)。
+// ふだんはGPUの完了を待たずに解放する。テクスチャ枠の残りが少なければ、プールも捨てて待つ。
+void RebakeReusedSlot(SyncContext& ctx, const rs::world::SceneEntity& entity, size_t slotIndex);
+
+// 使用中の車両のスロットを、保管せずにその場でentityのスイッチ値へ焼き直す
+// (SceneSlotSynchronizerRebake.cpp)。スロット番号・世代・表示状態・音や灯具の状態は変えない。
+// GPUのメッシュがあれば、GPUの完了を待たずに解放する。焼き込んだ材質は、スロットで描くときに
+// 既存の遅延アップロード(carGeometryDirty)で上がる。バッチで描いている間はGPUのメッシュが要らない。
+void RebakeCarInPlace(SyncContext& ctx, const rs::world::SceneEntity& entity, size_t slotIndex);
 
 // slotのsessionへentityのスイッチ確定値を焼き込む(ApplySwitchOptionsAndBake)。
 // プロファイル有効時は所要時間と回数を ctx.profile.bakeMs/bakeCount へ足す。
 // 再利用経路(RebakeReusedSlot)と新規読込経路(ResolveOneEntity)で共有する。
 void BakeSwitchOptionsWithProfile(SyncContext& ctx, SceneSlotPool::Slot& slot,
                                   const rs::world::SceneEntity& entity);
+
+// 定義単位のバッチで描ける車両・情景の個体は、GPUのメッシュを上げない(SceneSlotSynchronizerUpload.cpp)。
+// ハイライト中などでスロットで描くことになったときに、描く段が上げる。上げないなら真を返し、
+// スロットを「メッシュ無し」の状態にする(解放済みのスロットを再利用したときの古い印も戻す)。
+bool DeferSlotGpuUpload(SceneSlotPool::Slot& slot, const rs::world::SceneEntity& entity);
 
 // SceneSlotSynchronizer::Sync()の各ステージが持ち回る状態。ステージ間で
 // Slot&/Slot*等の要素参照は持たない(GrowSlot()のpush_backで無効化されるため、

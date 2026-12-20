@@ -235,16 +235,8 @@ struct TextureStep {
     TextureTransformCustomizer transform;
 
     const TriggerInfo& Trig() const;
+    TriggerInfo& Trig() { return const_cast<TriggerInfo&>(static_cast<const TextureStep&>(*this).Trig()); }
 };
-
-// TriggerInfo(発動文脈のchain)が現在activeかどうかを判定する共通関数。
-// chain の全ステップをAND評価する: SwitchCase は resolve(switchName) が
-// caseValues に含まれるか(Default時はdeclaredCaseValuesに含まれないか)、
-// Condition は EvalSwitchExpr の結果(negateCondition で反転)。
-// chain が空(Always)なら常にtrue。
-// ChangeModel(SchemaWalk.cpp)/MaterialRuntime/AnimationRuntime/MoverRuntime の
-// leaf active判定はすべてこの関数を共有する（判定ロジックの重複/乖離防止）。
-bool IsTriggerActive(const TriggerInfo& trig, const SwitchResolver& resolve);
 
 // TriggerInfo(発動文脈のchain)が names のいずれかのスイッチ/変数を参照しているか。
 // SwitchCase段は switchName が names に含まれるかで判定し、Condition段は
@@ -255,6 +247,20 @@ bool TriggerReferencesAnySwitch(const TriggerInfo& trig, const std::vector<std::
 // (判定は TriggerReferencesAnySwitch と同じ)。
 void AddReferencedSwitches(const TriggerInfo& trig, const std::vector<std::string>& candidates,
                            std::set<std::string>& referenced);
+
+// trig が参照するスイッチ名の一覧。TriggerReferencesAnySwitch と同じ判定を、毎回式をたどらずに出すために、
+// 発動条件ごとに1回だけ作って持つ。
+struct TriggerSwitchRefs {
+    std::vector<std::string> names;
+    // パースできない式。参照先を特定できないので、スイッチ名の文字列が含まれるかで判定する。
+    std::vector<std::string> unparsableExprs;
+
+    // candidates のどれかを参照しているか(TriggerReferencesAnySwitch(trig, candidates) と同じ結果)。
+    bool ReferencesAnyOf(const std::vector<std::string>& candidates) const;
+    // スイッチ・変数を1つでも参照しているか(式の中身をたどらず、作ったときの結果で答える)。
+    bool ReferencesAny() const { return !names.empty() || !unparsableExprs.empty(); }
+};
+TriggerSwitchRefs BuildTriggerSwitchRefs(const TriggerInfo& trig);
 
 // trig が参照するスイッチ名を、out にまだ無いものだけ足す。パースできない条件式があると、
 // 参照先を特定できないので false を返す。

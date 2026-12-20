@@ -19,19 +19,18 @@ namespace rs::app {
 void LogSwitchSyncProfile(const SwitchSyncProfile& prof, double syncMs) {
     if (prof.bakeCount == 0 && prof.loadCount == 0 && prof.reviveExact == 0 &&
         prof.reviveFolder == 0 && prof.reviveNew == 0 && prof.staticProbeLoadCount == 0 &&
-        prof.staticProbeCacheHitCount == 0) {
+        prof.staticProbeCacheHitCount == 0 && prof.inPlaceRebakeCount == 0) {
         return; // このSyncで更新が0件なら出さない
     }
     spdlog::info("[switchprof] sync={:.2f}ms pass1={:.1f}ms(sceneryProbeLoad={:.1f}ms(x{}) sceneryProbeHit={}) "
                 "pass2={:.1f}ms(bake={:.1f}ms(x{}) load={:.1f}ms(x{}) copy={:.1f}ms "
-                "ensureCap={:.1f}ms) dedup={:.1f}ms upload={:.1f}ms cacheHit={} "
-                "revive={}/{}/{}(exact/folder/new) meshSkip={}(rebind={})",
+                "ensureCap={:.1f}ms) upload={:.1f}ms cacheHit={} "
+                "revive={}/{}/{}(exact/folder/new) inPlace={}",
                 syncMs, prof.pass1Ms, prof.staticProbeLoadMs, prof.staticProbeLoadCount,
                 prof.staticProbeCacheHitCount,
                 prof.pass2Ms, prof.bakeMs, prof.bakeCount, prof.loadMs, prof.loadCount,
-                prof.copyMs, prof.ensureCapMs, prof.dedupMs, prof.uploadMs, prof.cacheHitCount,
-                prof.reviveExact, prof.reviveFolder, prof.reviveNew, prof.meshSkipCount,
-                prof.textureRebindCount);
+                prof.copyMs, prof.ensureCapMs, prof.uploadMs, prof.cacheHitCount,
+                prof.reviveExact, prof.reviveFolder, prof.reviveNew, prof.inPlaceRebakeCount);
 }
 
 size_t SceneSlotSynchronizer::JobPhaseDone() const {
@@ -40,6 +39,7 @@ size_t SceneSlotSynchronizer::JobPhaseDone() const {
         case LoadJobPhase::Pass1: return loadJob_.pass1Index;
         case LoadJobPhase::Pass2: return loadJob_.nextIndex;
         case LoadJobPhase::Finalize: return loadJob_.finalizeIndex;
+        case LoadJobPhase::Prepare: return loadJob_.preparation.DoneCount();
     }
     return 0;
 }
@@ -50,6 +50,7 @@ size_t SceneSlotSynchronizer::JobPhaseTotal() const {
         case LoadJobPhase::Pass1: return loadJob_.pass1Total;
         case LoadJobPhase::Pass2: return loadJob_.unresolvedIds.size();
         case LoadJobPhase::Finalize: return loadJob_.carPendingUploads.size();
+        case LoadJobPhase::Prepare: return loadJob_.preparation.TotalCount();
     }
     return 0;
 }
@@ -58,11 +59,12 @@ namespace {
 
 // 全体の進み具合でのフェーズごとの重み(LoadJobPhaseの並び順)。大規模レイアウトでの
 // おおよその所要時間の比。件数が0のフェーズは通過した時点で重みぶん進む。
-constexpr std::array<double, 4> kLoadPhaseWeights = {
+constexpr std::array<double, 5> kLoadPhaseWeights = {
     40.0, // Prefetch
     5.0,  // Pass1
     45.0, // Pass2
     10.0, // Finalize
+    30.0, // Prepare
 };
 
 } // namespace
@@ -100,11 +102,18 @@ void SceneSlotSynchronizer::ParkStaleSlots(SyncContext& ctx) {
     for (size_t i = 0; i < slots.size(); ++i) {
         if (!slots[i].used) continue;
         const rs::world::SceneEntity* e = ctx.registry.FindEntity(slots[i].entityId);
+        const std::vector<int32_t>* shown = e ? &ctx.registry.DisplaySwitchOptions(*e) : nullptr;
         const bool stale = !e || e->folderUtf8 != slots[i].residency.folderUtf8 ||
                            e->definitionFile != slots[i].residency.definitionFile ||
-                           e->switchOptions != slots[i].residency.switchOptions ||
+                           *shown != slots[i].residency.switchOptions ||
                            e->category != slots[i].residency.category;
         if (!stale) continue;
+
+        // 使用中の車両でスイッチ値だけが変わったときは、保管せずにその場で焼き直す。
+        if (e && slots[i].isTrainCar && slots[i].residency.DiffersOnlyInSwitches(*e, *shown)) {
+            RebakeCarInPlace(ctx, *e, i);
+            continue;
+        }
 
         slotPool_.ForgetEntityFailed(slots[i].entityId);
         ctx.app.SetSceneSlotVisible(static_cast<UINT>(i), false);
@@ -120,7 +129,7 @@ void SceneSlotSynchronizer::ParkStaleSlots(SyncContext& ctx) {
     const rs::world::SceneRegistry& registry = ctx.registry;
     slotPool_.PruneFailedEntities([&registry](const rs::world::Guid& id, const std::string& failedContentKey) {
         const rs::world::SceneEntity* entity = registry.FindEntity(id);
-        return entity != nullptr && MakeSlotContentKey(*entity) == failedContentKey;
+        return entity != nullptr && MakeSlotContentKey(*entity, registry.DisplaySwitchOptions(*entity)) == failedContentKey;
     });
 }
 
@@ -128,7 +137,10 @@ void SceneSlotSynchronizer::StartLoadJob(SyncContext& ctx) {
     ParkStaleSlots(ctx);
 
     requiresInitialCarBatchTick_ = false;
+    // 取り直しの前のジョブが立てた要求は引き継ぐ。取り直したジョブは、割り当て済みの車両を飛ばすので立て直せない。
+    const bool carryInitialCarBatchTick = loadJob_.pendingInitialCarBatchTick;
     loadJob_ = LoadJobState{};
+    loadJob_.pendingInitialCarBatchTick = carryInitialCarBatchTick;
     loadJob_.targetRevision = ctx.syncRevision;
     loadJob_.pass1Total = ctx.registry.Entities().size();
     loadJob_.pass1Index = 0;
@@ -176,6 +188,7 @@ void SceneSlotSynchronizer::StepLoadJobOnce(SyncContext& ctx) {
         case LoadJobPhase::Pass1: StepPass1(ctx); return;
         case LoadJobPhase::Pass2: StepPass2(ctx); return;
         case LoadJobPhase::Finalize: StepFinalize(ctx); return;
+        case LoadJobPhase::Prepare: StepPrepare(ctx); return;
     }
 }
 
@@ -199,10 +212,11 @@ void SceneSlotSynchronizer::CompleteLoadJob() {
     loadJob_ = LoadJobState{};
 }
 
-// 1回のSync()呼び出しで、時間予算が残っている限りPass1→Pass2→Finalizeを連続して
+// 1回のSync()呼び出しで、時間予算が残っている限りPass1→Pass2→Finalize→Prepareを連続して
 // 処理する(フェーズ境界で強制的にフレームを返さない)。小さい編集(スロット数件
 // 程度の変更)は1回のSync()呼び出しで完結させ、JobActive()が一瞬trueになって
-// 画面がちらつく・sim/編集入力が一時停止することを避ける。
+// 画面がちらつく・sim/編集入力が一時停止することを避ける。バッチの無い定義が増えた編集は、
+// Prepareが予算を超えると複数フレームにまたがる。
 void SceneSlotSynchronizer::RunLoadJobBudget(SyncContext& ctx,
                                              std::chrono::steady_clock::time_point budgetStart) {
     using ProfClock = std::chrono::steady_clock;
@@ -232,13 +246,12 @@ void SceneSlotSynchronizer::Sync(App& app, const rs::world::SceneRegistry& regis
         for (size_t index = 0; index < slotPool_.Slots().size(); ++index)
             app.ClearSceneSlot(static_cast<UINT>(index));
         slotPool_.InvalidatePlugins();
-        preloadCache_.clear();
         loadJob_ = LoadJobState{};
         lastSyncedRevision_ = UINT64_MAX;
         pluginGeneration_ = generation;
     }
     // [switchprof] 計測専用(RS_PROFILE_LOAD指定時のみ)。getenvは1回だけ読む。
-    static const bool kProfileSwitch = rs::platform::ReadEnvironmentVariable("RS_PROFILE_LOAD") != nullptr;
+    const bool kProfileSwitch = rs::platform::LoadProfileEnabled();
     using ProfClock = std::chrono::steady_clock;
     const ProfClock::time_point tFrame0 = ProfClock::now();
 
@@ -250,7 +263,10 @@ void SceneSlotSynchronizer::Sync(App& app, const rs::world::SceneRegistry& regis
         spdlog::warn("[scene] 読込ジョブ実行中にレイアウト構成が変化したため、ジョブを再開始します"
                     "(target={} actual={})",
                     loadJob_.targetRevision, registry.Revision());
+        // 初回のバッチの要求は残し、StartLoadJob が引き継ぐ。
+        const bool carryInitialCarBatchTick = loadJob_.pendingInitialCarBatchTick;
         loadJob_ = LoadJobState{};
+        loadJob_.pendingInitialCarBatchTick = carryInitialCarBatchTick;
     }
 
     std::vector<Slot>& slots = slotPool_.Slots();

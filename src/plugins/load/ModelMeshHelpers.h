@@ -80,7 +80,7 @@ std::vector<rs::core::Mat4> GatherAssemblyPartWorlds(
 // 再計算する。BuildAssemblyMesh は「ワールド変換は焼き込まず実行時に gPartWorld で
 // 与える」前提でメッシュを組む(PluginModelVariant.cpp参照)ため、実行時の
 // パートワールド更新を経由しない静的GPUインスタンス化パス
-// (SceneRenderer::TryGetStaticInstanceMesh等)では、キャッシュ前にこの関数で
+// (SceneRenderer::TryGetStaticInstanceVariants等)では、キャッシュ前にこの関数で
 // 1回だけ焼き込む必要がある。焼き込んだ頂点は partIndex を0へそろえる(パーツ行列を
 // 消費済みで、複数パーツのまま残すとパーツ数1のインスタンスバッチで別配置の行列を引くため)。
 // outSkippedVertexCountを渡すと、範囲外partIndexで無変換のまま残った頂点数を

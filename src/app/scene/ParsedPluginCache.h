@@ -15,6 +15,11 @@
 #include "../plugin_session/PluginSession.h"
 #include "StaticInstanceKey.h"
 
+namespace rs::legacy_plugin {
+struct PluginRenderDefinition;
+struct PluginRenderRow;
+}
+
 namespace rs::app {
 
 // キーはPluginSource(フォルダ+定義ファイル名)。同じフォルダでも読む定義ファイルが違えば別の結果になる。
@@ -60,6 +65,8 @@ private:
     struct Slot {
         std::promise<ParsedPtr> promise;
         std::shared_future<ParsedPtr> future = promise.get_future().share();
+        // 解析を始めた(枠を登録した)ときの世代。定義の識別キーに入れる。
+        uint64_t generation = 0;
     };
     // keyの枠を引く。無ければ登録して ownerOut=true を返す。ロックはこの中だけで取る。
     std::shared_ptr<Slot> AcquireSlot(const std::string& key, bool& ownerOut);
@@ -85,8 +92,15 @@ private:
 // アプリ内の読込結果と先読みの唯一の持ち主。終了時まで保持する。
 ParsedPluginCache& GetParsedPluginCache();
 std::string MakePluginMeshKey(const std::string& contentKey);
+// 世代を指定してキーを作る(MakePluginMeshKey は今の世代を指定する)。定義の識別キーが使う。
+std::string MakePluginGenerationKey(const std::string& contentKey, uint64_t generation);
 // 描画バッチ・GPUメッシュの識別キー。焼き込み内容の署名(ResolvedGeometrySignature)まで含める。
 // 署名が違う個体は見た目の形が違うので、同じキーで共有してはいけない。
 std::string MakePluginGeometryKey(const std::string& contentKey, const PluginSession& session);
+// 定義と行から作ったスロットのメッシュ(BuildRowMesh で姿勢を焼かないもの)のキー。定義の出どころと、行の各パーツが
+// 選んだ候補の並びから作る。同じ並びなら同じ頂点・索引になるので、共有してよい。行の番号は入れない
+// (バッチごとに振られる番号なので、個体の形を表さない)。
+std::string MakePluginRowGeometryKey(const rs::legacy_plugin::PluginRenderDefinition& definition,
+                                     const rs::legacy_plugin::PluginRenderRow& row);
 
 } // namespace rs::app

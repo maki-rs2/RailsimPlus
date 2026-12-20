@@ -196,21 +196,26 @@ void FormationAction::SetGroupTargetSpeedKmh(rs::world::TrainId trainId, float t
     refs_.sceneRenderer.SetGroupTargetSpeed(trainId, static_cast<double>(targetKmh));
 }
 
-void FormationAction::SetGroupSpeedPreset(rs::world::TrainId trainId, const workspace::SpeedPreset& preset) {
+bool FormationAction::SetGroupSpeedPreset(rs::world::TrainId trainId, const workspace::SpeedPreset& preset) {
     if (preset.speedRatio == 0.0f) {
         SetGroupTargetSpeedKmh(trainId, 0.0f);
-        return;
+        return true;
     }
+    if (refs_.sceneRenderer.GroupHasUnresolvedCars(refs_.sceneRegistry, trainId)) return false;
     const float maxKmh = static_cast<float>(refs_.sceneRenderer.GroupMaxVelocityKmh(refs_.sceneRegistry, trainId));
-    if (maxKmh <= 0.0f) return;
+    if (maxKmh <= 0.0f) return true;
     SetGroupTargetSpeedKmh(trainId, workspace::PresetTargetSpeedKmh(preset, maxKmh));
+    return true;
 }
 
-void FormationAction::StepGroupTargetSpeedKmh(rs::world::TrainId trainId, int steps) {
+bool FormationAction::StepGroupTargetSpeedKmh(rs::world::TrainId trainId, int steps) {
+    if (steps == 0) return true;
+    if (refs_.sceneRenderer.GroupHasUnresolvedCars(refs_.sceneRegistry, trainId)) return false;
     const float maxKmh = static_cast<float>(refs_.sceneRenderer.GroupMaxVelocityKmh(refs_.sceneRegistry, trainId));
-    if (maxKmh <= 0.0f) return;
+    if (maxKmh <= 0.0f) return true;
     const float currentKmh = static_cast<float>(refs_.sceneRenderer.GroupTargetSpeedKmh(trainId));
     SetGroupTargetSpeedKmh(trainId, workspace::StepTargetSpeedKmh(currentKmh, steps, maxKmh));
+    return true;
 }
 
 void FormationAction::SetGroupStopDistance(rs::world::TrainId trainId, float distanceM) {
@@ -301,7 +306,7 @@ FormationViewModel FormationAction::ViewModel() const {
                                   refs_.sceneRenderer.DiaRuntime().TagRegistry().HasTrainOfFormation(def.guid)};
         row.cars.reserve(def.cars.size());
         for (const FormationCar& car : def.cars) {
-            row.cars.push_back({car.displayName, car.folderUtf8, car.reversed});
+            row.cars.push_back({car.displayName, car.folderUtf8, car.reversed, car.switchOptions});
         }
         const std::vector<int>& formationTags = tagRegistry.FormationTags(def.guid);
         for (const rs::world::TrainTagDef& tagDef : tagDefs) {

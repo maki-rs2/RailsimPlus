@@ -77,7 +77,7 @@
             </div>
             <div class="form-row" data-if="row.kind == 'number'">
                 <div class="form-label">{{ row.name }}</div>
-                <input type="text" class="form-field-fill" data-attr-value="row.valueText" data-edit-commit=""
+                <input type="text" class="form-field-fill" data-attr-value="row.valueText" data-edit-commit="" data-edit-number="int"
                        data-event-blur="viewer_set_system(rowIndex)" />
             </div>
         </div>

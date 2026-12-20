@@ -47,6 +47,7 @@ void RmlUiCameraScreenView::RegisterModel(Rml::DataModelConstructor& constructor
     field.RegisterMember("draft", &CameraScreenField::draft_);
     field.RegisterMember("placement", &CameraScreenField::placement_);
     field.RegisterMember("unit", &CameraScreenField::unit_);
+    field.RegisterMember("editNumber", &CameraScreenField::editNumber_);
     field.RegisterMember("digits", &CameraScreenField::digits_);
     constructor.RegisterArray<std::vector<CameraScreenField>>();
     Rml::StructHandle<CameraScreenResolution> resolution = constructor.RegisterStruct<CameraScreenResolution>();
@@ -273,6 +274,7 @@ void RmlUiCameraScreenView::Refresh(double deltaSeconds) {
 }
 
 void RmlUiCameraScreenView::ApplyField(int index, std::string_view value) {
+    if (value == presentation_.fields_[index].text_) return;
     // 撮影カメラの状態は入力欄の値そのもの。変換できない文字列は受け付けない。
     if (!IsCameraScreenAutoText(value) && !ParsePhotoValue(static_cast<CameraScreenParameter>(index), value)) return;
     presentation_.fields_[index].SetText(value);

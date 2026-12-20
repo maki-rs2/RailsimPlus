@@ -29,7 +29,6 @@ void FrameProfileRecord::AddSubmit(const SceneTrainController::RenderSubmitStats
     (*this)[FrameMetric::SingleCarKeys] += static_cast<double>(submit.singleCarKeys);
     (*this)[FrameMetric::ContentKeys] += static_cast<double>(submit.contentKeys);
     (*this)[FrameMetric::Folders] += static_cast<double>(submit.folders);
-    (*this)[FrameMetric::ModelSwaps] += static_cast<double>(submit.modelSwaps);
     (*this)[FrameMetric::GeometryUploads] += static_cast<double>(submit.geometryUploads);
     (*this)[FrameMetric::EnsureBatchCalls] += static_cast<double>(submit.ensureBatchCalls);
     (*this)[FrameMetric::EnsureBatchFailures] += static_cast<double>(submit.ensureBatchFailures);

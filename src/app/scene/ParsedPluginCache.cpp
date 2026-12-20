@@ -9,6 +9,8 @@
 
 #include "../../platform/text/Encoding.h"
 #include "../../plugins/load/PluginPaths.h"
+#include "../../plugins/load/PluginRenderDefinition.h"
+#include "../../plugins/schema/PluginTypeTraits.h"
 
 namespace rs::app {
 
@@ -28,14 +30,27 @@ std::string ParseKey(const PluginSource& source, const rs::legacy_plugin::LoadOp
     return key;
 }
 
+// 定義単位の描画データを作る種類。車両と、情景として置く種類(Station・Struct・Surface。信号のモデルは Station)。
+// 軌道プラグイン(Pier・Pole を含む)は離散配置で描き、Pier は高さの丸めがキーに入るので、作らない。
+bool HasRenderDefinition(rs::legacy_pi::PluginType type) {
+    const rs::legacy_pi::PluginTypeTraits& traits = rs::legacy_pi::GetPluginTypeTraits(type);
+    return traits.viewerOpenable && !traits.trackPlugin;
+}
+
 rs::legacy_plugin::LoadedPlugin ParsePluginSource(
-    const PluginSource& source, rs::legacy_plugin::LoadOptions options = {}) {
+    const PluginSource& source, uint64_t generation, rs::legacy_plugin::LoadOptions options = {}) {
     const std::wstring folder = rs::platform_text::Utf8ToWide(source.folderUtf8);
     if (!source.definitionFile.empty()) {
         options.forceDefFile =
             (std::filesystem::path(folder) / rs::platform_text::Utf8ToWide(source.definitionFile)).wstring();
     }
-    return rs::legacy_plugin::LoadPluginFolder(folder, options);
+    rs::legacy_plugin::LoadedPlugin parsed = rs::legacy_plugin::LoadPluginFolder(folder, options);
+    if (options.loadMeshes && parsed.ok && HasRenderDefinition(parsed.def.header.type)) {
+        const std::string sourceKey = MakePluginSourceKey(source);
+        parsed.renderDefinition = rs::legacy_plugin::BuildPluginRenderDefinition(
+            parsed, sourceKey, MakePluginGenerationKey(sourceKey, generation));
+    }
+    return parsed;
 }
 
 } // namespace
@@ -49,12 +64,25 @@ ParsedPluginCache& GetParsedPluginCache() {
     return cache;
 }
 
+std::string MakePluginGenerationKey(const std::string& contentKey, uint64_t generation) {
+    return contentKey + "|generation=" + std::to_string(generation);
+}
+
 std::string MakePluginMeshKey(const std::string& contentKey) {
-    return contentKey + "|generation=" + std::to_string(GetParsedPluginCache().Generation());
+    return MakePluginGenerationKey(contentKey, GetParsedPluginCache().Generation());
 }
 
 std::string MakePluginGeometryKey(const std::string& contentKey, const PluginSession& session) {
     return MakePluginMeshKey(contentKey) + "|" + session.ResolvedGeometrySignature();
+}
+
+std::string MakePluginRowGeometryKey(const rs::legacy_plugin::PluginRenderDefinition& definition,
+                                     const rs::legacy_plugin::PluginRenderRow& row) {
+    // 組み立てのキーと混ざらないよう、先頭で区別する。
+    std::string key = "row|" + definition.identityKey + "|";
+    for (const rs::legacy_plugin::PluginRenderRow::Part& part : row.parts)
+        key += std::to_string(part.candidateLayoutIndex) + ",";
+    return key;
 }
 
 void ParsedPluginCache::CancelPrefetch() {
@@ -86,7 +114,12 @@ bool ParsedPluginCache::Contains(const PluginSource& source) const {
 std::shared_ptr<ParsedPluginCache::Slot> ParsedPluginCache::AcquireSlot(const std::string& key, bool& ownerOut) {
     const std::lock_guard<std::mutex> lock(mutex_);
     const auto [it, inserted] = entries_.try_emplace(key, nullptr);
-    if (inserted) it->second = std::make_shared<Slot>();
+    if (inserted) {
+        it->second = std::make_shared<Slot>();
+        // 世代は枠を登録したのと同じロックの中で読む(Invalidate は同じロックの中で表を空にして世代を進める)。
+        // 無効化の前に登録した枠は表から消えるので、古い世代の定義が新しい世代の表へ入ることは無い。
+        it->second->generation = generation_.load(std::memory_order_acquire);
+    }
     ownerOut = inserted;
     return it->second;
 }
@@ -95,7 +128,8 @@ void ParsedPluginCache::FillSlot(const std::string& key, const std::shared_ptr<S
                                  const PluginSource& source, const rs::legacy_plugin::LoadOptions& options) {
     try {
         slot->promise.set_value(
-            std::make_shared<const rs::legacy_plugin::LoadedPlugin>(ParsePluginSource(source, options)));
+            std::make_shared<const rs::legacy_plugin::LoadedPlugin>(
+                ParsePluginSource(source, slot->generation, options)));
     } catch (...) {
         slot->promise.set_exception(std::current_exception());
         // 失敗を表に残すと再試行できなくなるので外す(無効化で別の枠に替わっていれば触らない)。

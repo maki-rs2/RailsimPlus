@@ -41,6 +41,10 @@ public:
     // まだ割り当てがなければ空。
     std::string MoveMember(size_t memberIndex, const float position[3]);
 
+    // メンバを抜く。番号は詰めず、抜けた印だけを付ける(次の AddMember がその番号を使い回す)。返すのは抜く前の
+    // バッチキーで、まだ割り当てがなければ空。そのキーの所属の一覧からも外す。抜いたメンバは Update の対象にならない。
+    std::string RemoveMember(size_t memberIndex);
+
     // グループもメンバも割り当ても全部消す。次のDueForUpdateは必ず真になる。
     void Clear();
 
@@ -65,7 +69,8 @@ public:
     // メンバの位置(float[3])。
     const float* MemberPosition(size_t memberIndex) const;
 
-    size_t MemberCount() const { return members_.size(); }
+    // 抜いていないメンバの数。
+    size_t MemberCount() const { return members_.size() - removedCount_; }
 
 private:
     struct Group {
@@ -77,6 +82,7 @@ private:
         size_t group = 0;
         float position[3] = {0.0f, 0.0f, 0.0f};
         int64_t assignedVariant = -1; // -1=まだ割り当てなし
+        bool removed = false;         // 抜けた印
     };
 
     // 全グループの共有状態の軸の和集合に対する、現在値の状態スロット番号。
@@ -85,6 +91,8 @@ private:
     std::vector<Group> groups_;
     std::vector<Member> members_;
     std::unordered_map<std::string, std::vector<size_t>> membersByKey_;
+    size_t removedCount_ = 0;
+    std::vector<size_t> freeMembers_; // 抜いて空いたメンバ番号(AddMember が使い回す)
     uint32_t unionSharedMask_ = 0; // 全グループのsharedStateMaskの和集合
     size_t lastSharedSlot_ = 0;    // 最後のUpdateで使ったUnionSharedSlot
     bool needsUpdate_ = true;

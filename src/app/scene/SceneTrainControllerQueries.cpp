@@ -102,6 +102,7 @@ void SceneTrainController::RestoreTrainTag(rs::world::TrainTagDef tag) { dia_.Ta
 void SceneTrainController::ResetForNewLayout() {
     warnedEntityIds_.clear();
     carOrderIndex_.Clear();
+    trainRunInfoSwitchCache_.Clear();
     leadCarSlotIndices_.clear();
     runtime_.Clear();
     dia_.Clear();
@@ -113,6 +114,7 @@ void SceneTrainController::ResetForNewLayout() {
     signalAspectRuntime_.Clear();
     cachedForwardConstraints_.clear();
     lastKnownTargetPlatform_.clear();
+    stationRunInfoDispatcher_.Clear();
     lastStopLabels_.clear();
     lastApproachMasks_.clear();
 }
@@ -131,7 +133,9 @@ void SceneTrainController::RemoveGroup(TrainId trainId, rs::world::SceneRegistry
     for (const rs::world::Guid& id : idsToRemove) registry.RemoveEntity(id);
     runtime_.RemoveGroup(trainId);
     dia_.RemoveGroup(trainId);
+    trainRunInfoSwitchCache_.Remove(trainId);
     lastKnownTargetPlatform_.erase(trainId);
+    stationRunInfoDispatcher_.RemoveTrain(trainId);
     lastStopLabels_.erase(trainId);
     cachedForwardConstraints_.erase(trainId);
     routeReservation_.RemoveTrain(trainId);
